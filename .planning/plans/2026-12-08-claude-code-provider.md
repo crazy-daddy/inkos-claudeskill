@@ -108,6 +108,7 @@ Every gate test uses the vitest helpers from Task 1 (`gateAssertions`, `gateTest
   - `part6: final turn lists only the result tool with the recorded enum`: `{"names":null,"keyEnum":null}`.
   - `part6: submission is accepted`: `{"outcome":{"error":"CLAUDE_CODE_SUPPORTING_TOOLS_UNSUPPORTED"}}`.
 - Planted violation: never call `notifyToolsChanged` (run at graduation, Task 11).
+- Graduated by Task 11 (2026-12-08). Step 1 with `notifyToolsChanged` disabled: the first two tests XFAIL, `part6: submission is accepted` still XPASSes (calls are gated by their own response's plan, so the stale list does not stop the submission); for it, the supporting-tools refusal (`CLAUDE_CODE_SUPPORTING_TOOLS_UNSUPPORTED`) was put back, and it XFAILed.
 - Differs from the spec wording: no.
 
 ### Part 6b: HTTP override beside claude-code
@@ -244,7 +245,7 @@ Spec: "the stub receives one request with `Authorization: Bearer k1` and the oth
   - `--allowedTools` at spawn lists the result tool and every supporting tool (the permission list is fixed for the run; `listFor` decides what is offered).
   - The `CLAUDE_CODE_SUPPORTING_TOOLS_UNSUPPORTED` throw is removed.
 
-- [ ] Write the failing tests, each with a synthetic result tool built as in Task 9's `part6()` (vary `maxTurns`, `finalParameters`, `pendingInputs` per test) on the fake:
+- [x] Write the failing tests, each with a synthetic result tool built as in Task 9's `part6()` (vary `maxTurns`, `finalParameters`, `pendingInputs` per test) on the fake:
   - one response calling `lookup` then a second response submitting: `--allowedTools` is `mcp__inkos__submit_probe,mcp__inkos__lookup,mcp__inkos__record_input`; the first `toolLists` entry names `["submit_probe", "lookup", "record_input"]` with each tool's TypeBox schema as `inputSchema`; the result is accepted;
   - a supporting result with content `[{ type: "text", text: "T" }, { type: "image", data: "AAA", mimeType: "image/png" }]` reaches the fake with those two blocks first in `content`;
   - a supporting tool that throws `new Error(JSON.stringify({ code: "LOOKUP_EMPTY" }))`: the call is `isError` with text containing `LOOKUP_EMPTY`; schema-invalid supporting arguments: `isError` with `WORKER_SCHEMA_INVALID`;
@@ -252,10 +253,10 @@ Spec: "the stub receives one request with `Authorization: Bearer k1` and the oth
   - a supporting call in a final-turn response (`maxTurns: 2`, no `finalParameters`, response 2 calls `lookup`): `isError` with `WORKER_FINAL_SUBMISSION_REQUIRED`;
   - no list push when the list does not change (`maxTurns: 6`, no `pendingInputs`, two `lookup` responses then a submit): `listChangedPushes: 0`;
   - Task 8's tests (no supporting tools) still pass unchanged.
-- [ ] Run `pnpm --filter @actalk/inkos-core exec vitest run src/__tests__/claude-code-worker.flow.test.ts`; expect FAIL.
-- [ ] Implement.
-- [ ] Run; expect PASS. Run `src/__tests__/claude-code.flow.test.ts`: the three part-6 tests XPASS. Graduate them by the graduation table of `harness:build` (planted violation: never call `notifyToolsChanged`; the first two part-6 tests go red).
-- [ ] `pnpm check`; commit.
+- [x] Run `pnpm --filter @actalk/inkos-core exec vitest run src/__tests__/claude-code-worker.flow.test.ts`; expect FAIL.
+- [x] Implement.
+- [x] Run; expect PASS. Run `src/__tests__/claude-code.flow.test.ts`: the three part-6 tests XPASS. Graduate them by the graduation table of `harness:build` (planted violation: never call `notifyToolsChanged`; the first two part-6 tests go red).
+- [x] `pnpm check`; commit.
 
 ### Task 12: Budget text, readback and the minors of wave 1
 
@@ -267,16 +268,16 @@ Spec: "the stub receives one request with `Authorization: Bearer k1` and the oth
 - Consumes: Task 11's `TurnPlan`, `planFor`, `turnPlans`.
 - Produces: module-local `BUDGET_SENTENCE = "Complete the task within the response budget below. Batch independent supporting calls and leave a later response to read their results and submit the final tool. Do not claim incomplete work is complete."` and `COLLECT_INSTRUCTION = "Record the missing inputs using the supplied evidence. You may submit independent calls together. Do not invent evidence."` (the Pi texts, `worker-agent.ts:432-438`); `WorkerToolSession.budgetBlock(turn: number): string` = the parts joined with `"\n\n"`: `JSON.stringify({ requiredInputs: plan.pending, instruction: COLLECT_INSTRUCTION })` when `planFor(turn).collect`, then `JSON.stringify({ workerBudget: { response: turn, maxResponses: maxTurns, remainingResponses: maxTurns - turn, finalTool: resultTool.name } })`. Only when supporting tools exist: the spawn system prompt is `[...system messages, "Finish by calling …", BUDGET_SENTENCE, budgetBlock(1)].join("\n\n")`; every tool result (success or error) gets a last text block `budgetBlock(turn + 1)` for the call's own `turn`; the re-prompt line is two text blocks, `repromptText(...)` and `budgetBlock(modelTurns + 1)`. Without supporting tools nothing changes.
 
-- [ ] Write the failing tests:
+- [x] Write the failing tests:
   - with Task 9's `part6()` tool and script: `argValue(argv, "--system-prompt")` contains `BUDGET_SENTENCE` and ends with `{"workerBudget":{"response":1,"maxResponses":4,"remainingResponses":3,"finalTool":"submit_probe"}}`; the `lookup` call's last content block is the text `{"requiredInputs":{"toolName":"record_input","keys":["Q1"]},"instruction":"Record the missing inputs using the supplied evidence. You may submit independent calls together. Do not invent evidence."}\n\n{"workerBudget":{"response":2,"maxResponses":4,"remainingResponses":2,"finalTool":"submit_probe"}}`; the `record_input` call's last block is `{"workerBudget":{"response":3,"maxResponses":4,"remainingResponses":1,"finalTool":"submit_probe"}}`;
   - readback: the `part6()` tool with `maxTurns: 6`; response 1 `record_input {key:"Q1"}`; response 2 `lookup {q:"Q1"}` and `submit_probe {key:"Q1"}`; response 3 `submit_probe {key:"Q1"}`: the response-2 submit is `isError` with `WORKER_RESULT_READBACK_REQUIRED`, the response-3 submit is accepted;
   - re-prompt with supporting tools: a text-only response, then (second stdin line) a submit: stdin line 2 has two text blocks, the re-prompt sentence and `budgetBlock(2)`;
   - Task 8's chapter-length tests: the system prompt has no `workerBudget`;
   - wave-1 minor: two `submit_chapter_length_bounds` calls in one response with a `validate` that awaits 50 ms (wrap the real tool): the first is accepted, the second gets `WORKER_RESULT_ALREADY_FINALIZED`, the result is the first;
   - wave-1 minor: entry `{ crash: true, stderr: "login expired", responses: [{ text: "x" }] }` rejects with `WORKER_MODEL_ERROR` whose message contains `login expired`.
-- [ ] Run `pnpm --filter @actalk/inkos-core exec vitest run src/__tests__/claude-code-worker.flow.test.ts`; expect FAIL.
-- [ ] Implement.
-- [ ] Run; expect PASS. `pnpm check`; commit.
+- [x] Run `pnpm --filter @actalk/inkos-core exec vitest run src/__tests__/claude-code-worker.flow.test.ts`; expect FAIL.
+- [x] Implement.
+- [x] Run; expect PASS. `pnpm check`; commit.
 
 ### Task 13: Second demonstration: the continuity audit through `claude -p`
 
@@ -288,9 +289,9 @@ Spec: "the stub receives one request with `Authorization: Bearer k1` and the oth
 - Consumes: Task 9's `claudeCodeClient` pattern and museum-book setup; `PipelineRunner.reviewChapter`.
 - Produces: nothing new. The wave 2 result lists every tool name `reviewChapter` sent to the fake, for the wave-3 scripts of gate parts 1-3.
 
-- [ ] Write the test: the museum book with no prior findings, `ComposerAgent.prototype.selectTaskContext` mocked to `{ chapter: 1, selectedContext: [] }` (as `longform-harness.flow.test.ts:129`), a `PipelineRunner` on `claudeCodeClient()`, fake script `[{ when: { tool: "submit_chapter_review" }, responses: [{ toolCalls: [{ name: "record_review_observation", args: { code: "COUNT", summary: "A pair lists three names.", category: "quality", assessment: "issue", sourceRefs: [{ sourceId: "chapter-1", startLine: 1, endLine: 1 }] } }, { name: "submit_chapter_review", args: { summary: "Reviewed.", observationCodes: ["COUNT"] } }] }, { toolCalls: [{ name: "submit_chapter_review", args: { summary: "Reviewed.", observationCodes: ["COUNT"] } }] }] }]`. Assert: `calls[0]` (`record_review_observation`) not `isError`; `calls[1]` `isError` with text containing `WORKER_RESULT_READBACK_REQUIRED`; `calls[2]` text `"Structured result received by the host."`; `review.observations` `toMatchObject([{ code: "COUNT", assessment: "issue" }])`; the chapter index's observations equal `review.observations`; `--model opus` on every invocation; `anthropicKeys: []`.
-- [ ] Run `pnpm --filter @actalk/inkos-core exec vitest run src/__tests__/claude-code-review.flow.test.ts`. If `reviewChapter` makes other model calls, add a `when.tool` script entry for each and name them in the wave result. Expect PASS; a failure that is not a script gap is a defect in Tasks 11-12: fix it there with a test in `claude-code-worker.flow.test.ts` first.
-- [ ] `pnpm check`; commit.
+- [x] Write the test: the museum book with no prior findings, `ComposerAgent.prototype.selectTaskContext` mocked to `{ chapter: 1, selectedContext: [] }` (as `longform-harness.flow.test.ts:129`), a `PipelineRunner` on `claudeCodeClient()`, fake script `[{ when: { tool: "submit_chapter_review" }, responses: [{ toolCalls: [{ name: "record_review_observation", args: { code: "COUNT", summary: "A pair lists three names.", category: "quality", assessment: "issue", sourceRefs: [{ sourceId: "chapter-1", startLine: 1, endLine: 1 }] } }, { name: "submit_chapter_review", args: { summary: "Reviewed.", observationCodes: ["COUNT"] } }] }, { toolCalls: [{ name: "submit_chapter_review", args: { summary: "Reviewed.", observationCodes: ["COUNT"] } }] }] }]`. Assert: `calls[0]` (`record_review_observation`) not `isError`; `calls[1]` `isError` with text containing `WORKER_RESULT_READBACK_REQUIRED`; `calls[2]` text `"Structured result received by the host."`; `review.observations` `toMatchObject([{ code: "COUNT", assessment: "issue" }])`; the chapter index's observations equal `review.observations`; `--model opus` on every invocation; `anthropicKeys: []`.
+- [x] Run `pnpm --filter @actalk/inkos-core exec vitest run src/__tests__/claude-code-review.flow.test.ts`. If `reviewChapter` makes other model calls, add a `when.tool` script entry for each and name them in the wave result. Expect PASS; a failure that is not a script gap is a defect in Tasks 11-12: fix it there with a test in `claude-code-worker.flow.test.ts` first.
+- [x] `pnpm check`; commit.
 
 ### Task 14: Text path
 

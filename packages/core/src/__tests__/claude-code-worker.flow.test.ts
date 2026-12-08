@@ -192,3 +192,205 @@ describe("runClaudeCodeWorkerTool: chapter-length classifier", () => {
 function lengthSchema() {
   return Type.Object({ target: Type.Integer(), minimum: Type.Integer(), maximum: Type.Integer(), sourceQuote: Type.String() });
 }
+
+type ProbeOptions = {
+  maxTurns?: number;
+  pending?: boolean;
+  final?: boolean;
+  lookup?: (params: { q: string }) => Promise<{ content: Array<Record<string, unknown>>; details: unknown }>;
+};
+
+function probeTool(options: ProbeOptions = {}) {
+  const recorded = new Set<string>();
+  const parameters = Type.Object({ key: Type.String() });
+  const tool: WorkerResultTool<typeof parameters> = {
+    name: "submit_probe", label: "Probe", description: "Submit the probe result.", parameters,
+    validate: (value) => {
+      if (!recorded.has(value.key)) throw Object.assign(new Error("unrecorded"), { code: "PROBE_UNRECORDED" });
+      return value;
+    },
+    supportingTools: [
+      {
+        name: "lookup", label: "Lookup", description: "Look up evidence.", parameters: Type.Object({ q: Type.String() }),
+        execute: async (_id: string, params: unknown) => (options.lookup
+          ? options.lookup(params as { q: string })
+          : { content: [{ type: "text", text: "evidence for Q1" }], details: {} }) as never,
+      },
+      {
+        name: "record_input", label: "Record", description: "Record an input.", parameters: Type.Object({ key: Type.String() }),
+        execute: async (_id: string, params: unknown) => {
+          recorded.add((params as { key: string }).key);
+          return { content: [{ type: "text", text: "recorded" }], details: {} };
+        },
+      },
+    ],
+    ...(options.pending === false ? {} : { pendingInputs: () => ({ toolName: "record_input", keys: recorded.has("Q1") ? [] : ["Q1"] }) }),
+    ...(options.final === false ? {} : { finalParameters: () => Type.Object({ key: Type.String({ enum: [...recorded] }) }) }),
+    maxTurns: options.maxTurns ?? 4,
+  };
+  return { tool, recorded };
+}
+
+const call = (name: string, args: unknown) => ({ name, args });
+const PROBE_MESSAGES = [{ role: "system" as const, content: "S" }, { role: "user" as const, content: "Probe." }];
+
+describe("runClaudeCodeWorkerTool: supporting tools", () => {
+  it("offers the result tool and every supporting tool, and accepts a later submission", async () => {
+    const logPath = await install([{ responses: [
+      { toolCalls: [call("record_input", { key: "Q1" })] },
+      { toolCalls: [call("submit_probe", { key: "Q1" })] },
+    ] }]);
+    const { tool } = probeTool({ maxTurns: 6, pending: false, final: false });
+    await expect(runWorkerAgentTool(client(), "opus", PROBE_MESSAGES, tool)).resolves.toEqual({ key: "Q1" });
+    const [invocation] = readFakeLog(logPath);
+    expect(argValue(invocation!.argv, "--allowedTools")).toBe("mcp__inkos__submit_probe,mcp__inkos__lookup,mcp__inkos__record_input");
+    expect(invocation!.toolLists[0]!.map((t) => t.name)).toEqual(["submit_probe", "lookup", "record_input"]);
+    expect(invocation!.toolLists[0]![1]!.inputSchema).toMatchObject({ type: "object", properties: { q: { type: "string" } }, required: ["q"] });
+    expect(invocation!.calls.map((c) => c.isError)).toEqual([false, false]);
+  });
+
+  it("maps a supporting result's text and image blocks to MCP content", async () => {
+    const logPath = await install([{ responses: [
+      { toolCalls: [call("lookup", { q: "Q1" })] },
+      { text: "done" },
+    ] }]);
+    const { tool } = probeTool({ maxTurns: 6, pending: false, final: false, lookup: async () => ({
+      content: [{ type: "text", text: "T" }, { type: "image", data: "AAA", mimeType: "image/png" }], details: {},
+    }) });
+    await runWorkerAgentTool(client(), "opus", PROBE_MESSAGES, tool).catch(() => undefined);
+    const [first] = readFakeLog(logPath)[0]!.calls;
+    expect(first!.content!.slice(0, 2)).toEqual([{ type: "text", text: "T" }, { type: "image", data: "AAA", mimeType: "image/png" }]);
+  });
+
+  it("returns a thrown supporting error and schema-invalid arguments as error results", async () => {
+    const logPath = await install([{ responses: [
+      { toolCalls: [call("lookup", { q: "Q1" })] },
+      { toolCalls: [call("lookup", { q: 7 })] },
+      { text: "done" },
+    ] }]);
+    const { tool } = probeTool({ maxTurns: 6, pending: false, final: false, lookup: async () => {
+      throw new Error(JSON.stringify({ code: "LOOKUP_EMPTY" }));
+    } });
+    await runWorkerAgentTool(client(), "opus", PROBE_MESSAGES, tool).catch(() => undefined);
+    const [first, second] = readFakeLog(logPath)[0]!.calls;
+    expect(first).toMatchObject({ isError: true });
+    expect(first!.text).toContain("LOOKUP_EMPTY");
+    expect(second).toMatchObject({ isError: true });
+    expect(second!.text).toContain("WORKER_SCHEMA_INVALID");
+  });
+
+  it("gates a call by its own response's list, not by the list pushed after an earlier call", async () => {
+    const logPath = await install([{ responses: [
+      { toolCalls: [call("lookup", { q: "Q1" })] },
+      { toolCalls: [call("record_input", { key: "Q1" }), call("submit_probe", { key: "Q1" })] },
+      { toolCalls: [call("submit_probe", { key: "Q1" })] },
+    ] }]);
+    const { tool } = probeTool({ maxTurns: 4 });
+    await expect(runWorkerAgentTool(client(), "opus", PROBE_MESSAGES, tool)).resolves.toEqual({ key: "Q1" });
+    const [invocation] = readFakeLog(logPath);
+    const [, record, early, last] = invocation!.calls;
+    expect(record).toMatchObject({ name: "record_input", isError: false, response: 2 });
+    expect(early).toMatchObject({ name: "submit_probe", isError: true, response: 2 });
+    expect(JSON.parse(early!.text.split("\n")[0]!)).toMatchObject({ code: "WORKER_TOOL_UNAVAILABLE", tool: "submit_probe", allowedTools: ["record_input"] });
+    expect(invocation!.toolLists.at(-1)!.map((t) => t.name)).toEqual(["submit_probe"]);
+    expect(last).toMatchObject({ name: "submit_probe", isError: false, response: 3 });
+  });
+
+  it("refuses a supporting call on a final-turn response", async () => {
+    const logPath = await install([{ responses: [
+      { toolCalls: [call("record_input", { key: "Q1" })] },
+      { toolCalls: [call("lookup", { q: "Q1" })] },
+    ] }]);
+    const { tool } = probeTool({ maxTurns: 2, pending: false, final: false });
+    await runWorkerAgentTool(client(), "opus", PROBE_MESSAGES, tool).catch(() => undefined);
+    const [, second] = readFakeLog(logPath)[0]!.calls;
+    expect(second).toMatchObject({ name: "lookup", isError: true });
+    expect(second!.text).toContain("WORKER_FINAL_SUBMISSION_REQUIRED");
+  });
+
+  it("pushes no list change when the list does not change", async () => {
+    const logPath = await install([{ responses: [
+      { toolCalls: [call("record_input", { key: "Q1" })] },
+      { toolCalls: [call("lookup", { q: "Q1" })] },
+      { toolCalls: [call("submit_probe", { key: "Q1" })] },
+    ] }]);
+    const { tool } = probeTool({ maxTurns: 6, pending: false, final: false });
+    await expect(runWorkerAgentTool(client(), "opus", PROBE_MESSAGES, tool)).resolves.toEqual({ key: "Q1" });
+    expect(readFakeLog(logPath)[0]!.listChangedPushes).toBe(0);
+  });
+});
+
+const BUDGET = "Complete the task within the response budget below. Batch independent supporting calls and leave a later response to read their results and submit the final tool. Do not claim incomplete work is complete.";
+const budget = (response: number, max: number) => JSON.stringify({ workerBudget: { response, maxResponses: max, remainingResponses: max - response, finalTool: "submit_probe" } });
+const lastText = (content: unknown[] | undefined) => (content?.at(-1) as { text?: string } | undefined)?.text;
+
+describe("runClaudeCodeWorkerTool: budget text and readback", () => {
+  it("carries the budget in the system prompt and at the end of every tool result", async () => {
+    const logPath = await install([{ responses: [
+      { toolCalls: [call("lookup", { q: "Q1" })] },
+      { toolCalls: [call("record_input", { key: "Q1" })] },
+      { toolCalls: [call("submit_probe", { key: "Q1" })] },
+    ] }]);
+    await expect(runWorkerAgentTool(client(), "opus", PROBE_MESSAGES, probeTool().tool)).resolves.toEqual({ key: "Q1" });
+    const [invocation] = readFakeLog(logPath);
+    const system = argValue(invocation!.argv, "--system-prompt")!;
+    expect(system).toContain(BUDGET);
+    expect(system.endsWith(budget(1, 4))).toBe(true);
+    const [lookup, record] = invocation!.calls;
+    expect(lastText(lookup!.content)).toBe(`${JSON.stringify({ requiredInputs: { toolName: "record_input", keys: ["Q1"] },
+      instruction: "Record the missing inputs using the supplied evidence. You may submit independent calls together. Do not invent evidence." })}\n\n${budget(2, 4)}`);
+    expect(lastText(record!.content)).toBe(budget(3, 4));
+  });
+
+  it("refuses a submission in the same response as a supporting call", async () => {
+    const logPath = await install([{ responses: [
+      { toolCalls: [call("record_input", { key: "Q1" })] },
+      { toolCalls: [call("lookup", { q: "Q1" }), call("submit_probe", { key: "Q1" })] },
+      { toolCalls: [call("submit_probe", { key: "Q1" })] },
+    ] }]);
+    await expect(runWorkerAgentTool(client(), "opus", PROBE_MESSAGES, probeTool({ maxTurns: 6 }).tool)).resolves.toEqual({ key: "Q1" });
+    const [, , early, last] = readFakeLog(logPath)[0]!.calls;
+    expect(early).toMatchObject({ name: "submit_probe", isError: true });
+    expect(early!.text).toContain("WORKER_RESULT_READBACK_REQUIRED");
+    expect(last).toMatchObject({ name: "submit_probe", isError: false });
+  });
+
+  it("re-prompts with the budget block when supporting tools exist", async () => {
+    const logPath = await install([{ responses: [{ text: "Thinking." }, { toolCalls: [call("submit_probe", { key: "Q1" })] }] }]);
+    const { tool, recorded } = probeTool({ maxTurns: 6, pending: false, final: false });
+    recorded.add("Q1");
+    await expect(runWorkerAgentTool(client(), "opus", PROBE_MESSAGES, tool)).resolves.toEqual({ key: "Q1" });
+    expect(readFakeLog(logPath)[0]!.stdinLines[1]).toEqual({ type: "user", message: { role: "user", content: [
+      { type: "text", text: "You did not call submit_probe. Call it now with the complete result." },
+      { type: "text", text: budget(2, 6) },
+    ] } });
+  });
+
+  it("adds no budget text without supporting tools", async () => {
+    const logPath = await install([{ responses: [submit(VALID)] }]);
+    await (await resolveLength()).run;
+    expect(argValue(readFakeLog(logPath)[0]!.argv, "--system-prompt")).not.toContain("workerBudget");
+  });
+
+  it("accepts the first of two submissions in one response while validate() is still running", async () => {
+    const logPath = await install([{ responses: [{ toolCalls: [
+      { name: TOOL, args: VALID }, { name: TOOL, args: { ...VALID, maximum: 11 } },
+    ] }] }]);
+    const tool: WorkerResultTool<ReturnType<typeof lengthSchema>> = {
+      name: TOOL, label: "Length", description: "Length.", parameters: lengthSchema(),
+      validate: async (value) => { await new Promise((resolve) => setTimeout(resolve, 50)); return value; },
+    };
+    await expect(runWorkerAgentTool(client(), "opus", [{ role: "user", content: "go" }], tool)).resolves.toMatchObject({ maximum: 12 });
+    const [first, second] = readFakeLog(logPath)[0]!.calls;
+    expect(first).toMatchObject({ isError: false });
+    expect(second).toMatchObject({ isError: true });
+    expect(second!.text).toContain("WORKER_RESULT_ALREADY_FINALIZED");
+  });
+
+  it("names the CLI's stderr when the child crashes", async () => {
+    await install([{ crash: true, stderr: "login expired", responses: [{ text: "x" }] }]);
+    const failure = (await resolveLength()).run;
+    await expect(failure).rejects.toMatchObject({ code: "WORKER_MODEL_ERROR" });
+    await expect(failure).rejects.toThrow(/login expired/);
+  });
+});

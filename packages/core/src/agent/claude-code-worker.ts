@@ -3,18 +3,19 @@
 // worker-agent.ts is not changed (upstream mergeability); this file keeps its
 // own copy of the worker-loop rules (spec decision 11, Q6a).
 // Spec: .planning/specs/2026-12-08-claude-code-skills-design.md, "Structured path".
-// Wave 1 covers rules 1 and 5-9 for result tools without supporting tools.
+// Rules 1-3 and 5-9; supporting tools follow the Pi path's tool-list rules.
 import { AsyncResource } from "node:async_hooks";
 import { isDeepStrictEqual } from "node:util";
 import type { Static, TSchema } from "@sinclair/typebox";
 import { Value } from "@sinclair/typebox/value";
 import type { ImageContent } from "@mariozechner/pi-ai";
+import type { AgentTool, AgentToolResult } from "@mariozechner/pi-agent-core";
 import { recordExecutionEvidence } from "../harness/execution-evidence.js";
 import { beginAgentModelCall } from "../llm/agent-trajectory.js";
 import { createStreamMonitor, type LLMClient, type LLMMessage } from "../llm/provider.js";
 import { TextModelCall } from "../llm/text-call-evidence.js";
 import { toClaudePrompt } from "../llm/claude-code/messages.js";
-import { startToolServer, type McpCallResult, type McpTool } from "../llm/claude-code/mcp-server.js";
+import { startToolServer, type McpCallResult, type McpContent, type McpTool } from "../llm/claude-code/mcp-server.js";
 import { bareToolName, startClaude, type ClaudeRun, type ClaudeRunResult } from "../llm/claude-code/spawn.js";
 import { decodeStructuredFields } from "./structured-arguments.js";
 import { toolArgumentIssues } from "./tool-arguments.js";
@@ -22,9 +23,20 @@ import type { WorkerAgentOptions, WorkerResultTool } from "./worker-agent.js";
 
 const RESULT_RECEIVED = "Structured result received by the host.";
 const MATCH_WAIT_MS = 2_000;
+// The Pi path's budget texts (worker-agent.ts:432-438).
+const BUDGET_SENTENCE = "Complete the task within the response budget below. Batch independent supporting calls and leave a later response to read their results and submit the final tool. Do not claim incomplete work is complete.";
+const COLLECT_INSTRUCTION = "Record the missing inputs using the supplied evidence. You may submit independent calls together. Do not invent evidence.";
 
 type WorkerError = Error & { code?: string; issues?: ReturnType<typeof toolArgumentIssues> };
 type PendingToolUse = { messageId: string; name: string; args: unknown };
+
+/** What the Pi `streamFn` computes for one response (worker-agent.ts:421-430). */
+export type TurnPlan = {
+  readonly turn: number;
+  readonly collect: boolean;
+  readonly finalTurn: boolean;
+  readonly pending?: { toolName: string; keys: readonly string[] };
+};
 
 const textResult = (text: string, isError = false): McpCallResult => ({
   content: [{ type: "text", text }],
@@ -66,6 +78,9 @@ export class WorkerToolSession<T extends TSchema> {
   exhausted = false;
   results = 0;
   reprompted = false;
+  readonly turnPlans = new Map<number, TurnPlan & { allowed: readonly string[] }>();
+  private lastList?: string;
+  private callCount = 0;
   private readonly waiters = new Set<() => void>();
   /** Calls run one at a time, as the Pi path's sequential tool execution does. */
   private queue: Promise<unknown> = Promise.resolve();
@@ -74,7 +89,60 @@ export class WorkerToolSession<T extends TSchema> {
     readonly resultTool: WorkerResultTool<T>,
     readonly maxTurns: number,
     private readonly onExhausted: () => void,
+    private readonly onListChanged: () => void = () => undefined,
   ) {}
+
+  private get supportingTools(): ReadonlyArray<AgentTool> {
+    return this.resultTool.supportingTools ?? [];
+  }
+
+  /** The Pi `streamFn` computation for response `turn` with the current pending inputs. */
+  planFor(turn: number): TurnPlan {
+    const pending = this.resultTool.pendingInputs?.();
+    const remaining = this.maxTurns - turn;
+    const collect = Boolean(turn > 1 && remaining > 0 && pending && pending.keys.length > 0 && remaining <= pending.keys.length + 1);
+    const finalTurn = remaining === 0 || (!collect && this.resultTool.finalParameters !== undefined && turn > 1 && remaining === 1);
+    return { turn, collect, finalTurn, ...(pending ? { pending } : {}) };
+  }
+
+  /** The tool list the Pi path would offer on response `turn`. */
+  listFor(turn: number): McpTool[] {
+    const { resultTool } = this;
+    const result = (schema: TSchema): McpTool => ({ name: resultTool.name, description: resultTool.description, inputSchema: jsonSchema(schema) });
+    const supporting = (tool: AgentTool): McpTool => ({ name: tool.name, description: tool.description, inputSchema: jsonSchema(tool.parameters) });
+    if (!this.supportingTools.length) return [result(resultTool.parameters)];
+    const plan = this.planFor(turn);
+    if (plan.finalTurn) return [result(resultTool.finalParameters ? resultTool.finalParameters() : resultTool.parameters)];
+    if (plan.collect) return this.supportingTools.filter((tool) => tool.name === plan.pending?.toolName).map(supporting);
+    return [result(resultTool.parameters), ...this.supportingTools.map(supporting)];
+  }
+
+  /** Rule 4: the per-response budget parts for response `turn`, as Pi computes them. */
+  budgetBlock(turn: number): string {
+    const plan = this.planFor(turn);
+    const { maxTurns, resultTool } = this;
+    return [
+      ...(plan.collect ? [JSON.stringify({ requiredInputs: plan.pending, instruction: COLLECT_INSTRUCTION })] : []),
+      JSON.stringify({ workerBudget: { response: turn, maxResponses: maxTurns, remainingResponses: maxTurns - turn, finalTool: resultTool.name } }),
+    ].join("\n\n");
+  }
+
+  get hasSupportingTools(): boolean {
+    return this.supportingTools.length > 0;
+  }
+
+  /** Every tool the run may call; what is offered per response is listFor's. */
+  permittedTools(): string[] {
+    return [this.resultTool.name, ...this.supportingTools.map((tool) => tool.name)];
+  }
+
+  /** Re-pushes the list for response `turn` when it differs from the last one pushed or served. */
+  checkListChanged(turn: number): void {
+    const next = JSON.stringify(this.listFor(turn));
+    if (next === this.lastList) return;
+    this.lastList = next;
+    this.onListChanged();
+  }
 
   /** Rule 1: a `message.id` not seen before starts a new model response. */
   onAssistantBlock(messageId: string, block: unknown): void {
@@ -101,20 +169,24 @@ export class WorkerToolSession<T extends TSchema> {
     this.modelTurns += 1;
     this.responseTurns.set(messageId, this.modelTurns);
     this.currentResponseId = messageId;
-    const pending = this.resultTool.pendingInputs?.();
-    const remaining = this.maxTurns - this.modelTurns;
-    this.collect = Boolean(this.modelTurns > 1 && remaining > 0 && pending && pending.keys.length > 0 && remaining <= pending.keys.length + 1);
-    this.finalTurn = remaining === 0 || (!this.collect && this.resultTool.finalParameters !== undefined && this.modelTurns > 1 && remaining === 1);
+    const plan = this.planFor(this.modelTurns);
+    this.collect = plan.collect;
+    this.finalTurn = plan.finalTurn;
+    this.turnPlans.set(this.modelTurns, { ...plan, allowed: this.listFor(this.modelTurns).map((tool) => tool.name) });
   }
 
   /** Rule 2 (matching only): the response a `tools/call` belongs to. */
   async responseOf(name: string, args: unknown): Promise<number> {
+    return (await this.matchCall(name, args)).turn;
+  }
+
+  private async matchCall(name: string, args: unknown): Promise<{ turn: number; messageId: string }> {
     const deadline = Date.now() + MATCH_WAIT_MS;
     for (;;) {
       const index = this.pendingToolUses.findIndex((use) => use.name === name && isDeepStrictEqual(use.args, args));
       if (index >= 0) {
         const [use] = this.pendingToolUses.splice(index, 1);
-        return this.responseTurns.get(use!.messageId) ?? this.modelTurns;
+        return { turn: this.responseTurns.get(use!.messageId) ?? this.modelTurns, messageId: use!.messageId };
       }
       const wait = deadline - Date.now();
       if (wait <= 0) break;
@@ -125,7 +197,7 @@ export class WorkerToolSession<T extends TSchema> {
       });
     }
     recordExecutionEvidence("worker-tool-call-unmatched", { resultTool: this.resultTool.name, tool: name, response: this.modelTurns });
-    return this.modelTurns;
+    return { turn: this.modelTurns, messageId: this.currentResponseId ?? "unmatched" };
   }
 
   private prepareArguments(schema: TSchema, toolName: string, params: unknown): unknown {
@@ -166,30 +238,64 @@ export class WorkerToolSession<T extends TSchema> {
 
   /** Rule 5: results. Calls of a response past the budget are never answered. */
   callTool(name: string, args: unknown): Promise<McpCallResult> {
-    const turn = this.responseOf(name, args);
-    const next = this.queue.then(async () => this.answerCall(name, args, await turn));
+    const match = this.matchCall(name, args);
+    const next = this.queue.then(async () => {
+      const { turn, messageId } = await match;
+      const result = await this.answerCall(name, args, turn, messageId);
+      this.checkListChanged(turn + 1);
+      if (!this.hasSupportingTools) return result;
+      return { ...result, content: [...result.content, { type: "text" as const, text: this.budgetBlock(turn + 1) }] };
+    });
     this.queue = next.catch(() => undefined);
     return next;
   }
 
-  private async answerCall(name: string, args: unknown, turn: number): Promise<McpCallResult> {
+  private async answerCall(name: string, args: unknown, turn: number, messageId: string): Promise<McpCallResult> {
     if (this.exhausted && turn > this.maxTurns) return new Promise<McpCallResult>(() => undefined);
     if (this.hasSubmitted) {
       return textResult(errorText(coded("The final result is already recorded; later tool calls cannot change it.", "WORKER_RESULT_ALREADY_FINALIZED")), true);
     }
-    if (name !== this.resultTool.name) {
-      return textResult(JSON.stringify({ code: "WORKER_TOOL_UNAVAILABLE", tool: name, allowedTools: [this.resultTool.name] }), true);
+    const plan = this.turnPlans.get(turn);
+    const supporting = this.supportingTools.find((tool) => tool.name === name);
+    if (supporting && plan?.finalTurn) {
+      this.lastValidationError = coded(`The last response must submit ${this.resultTool.name}.`, "WORKER_FINAL_SUBMISSION_REQUIRED");
+      return textResult(errorText(this.lastValidationError), true);
+    }
+    const allowed = plan?.allowed ?? this.listFor(turn).map((tool) => tool.name);
+    if (!allowed.includes(name)) {
+      return textResult(JSON.stringify({ code: "WORKER_TOOL_UNAVAILABLE", tool: name, allowedTools: allowed }), true);
     }
     try {
-      return await this.submit(args, turn);
+      if (name === this.resultTool.name) return await this.submit(args, turn);
+      return await this.runSupporting(supporting!, args, turn, messageId);
     } catch (error) {
       return textResult(errorText(error), true);
     }
   }
 
-  listTools(): McpTool[] {
-    return [{ name: this.resultTool.name, description: this.resultTool.description, inputSchema: jsonSchema(this.resultTool.parameters) }];
+  private async runSupporting(tool: AgentTool, args: unknown, turn: number, messageId: string): Promise<McpCallResult> {
+    const prepared = this.prepareArguments(tool.parameters, tool.name, args);
+    this.callCount += 1;
+    const result = await tool.execute(`${messageId}:${this.callCount}`, prepared as never);
+    this.lastSupportingTurn = turn;
+    return { content: toMcpContent(result) };
   }
+
+  listTools(): McpTool[] {
+    const list = this.listFor(this.modelTurns + 1);
+    this.lastList = JSON.stringify(list);
+    return list;
+  }
+}
+
+/** pi-ai content blocks to MCP content: text to text, image to image. */
+function toMcpContent(result: AgentToolResult<unknown>): McpContent[] {
+  const content: McpContent[] = [];
+  for (const block of result.content ?? []) {
+    if (block.type === "text") content.push({ type: "text", text: block.text });
+    else if (block.type === "image") content.push({ type: "image", data: block.data, mimeType: block.mimeType });
+  }
+  return content;
 }
 
 function jsonSchema(schema: TSchema): unknown {
@@ -209,7 +315,11 @@ function onRunResult<T extends TSchema>(session: WorkerToolSession<T>, run: () =
     return;
   }
   session.reprompted = true;
-  current?.sendUser([{ type: "text", text: repromptText(session.resultTool.name) }]);
+  session.checkListChanged(session.modelTurns + 1);
+  current?.sendUser([
+    { type: "text", text: repromptText(session.resultTool.name) },
+    ...(session.hasSupportingTools ? [{ type: "text" as const, text: session.budgetBlock(session.modelTurns + 1) }] : []),
+  ]);
 }
 
 function workerFailure<T extends TSchema>(session: WorkerToolSession<T>, result: ClaudeRunResult, modelId: string): WorkerError {
@@ -249,22 +359,26 @@ type WorkerRunSetup<T extends TSchema> = {
 };
 
 /** Runs the child against a fresh tool server and returns its final result. */
-async function runChild<T extends TSchema>(setup: WorkerRunSetup<T>, setKill: (kill: () => void) => void): Promise<ClaudeRunResult> {
+type RunHooks = { kill: () => void; notify: () => void };
+
+async function runChild<T extends TSchema>(setup: WorkerRunSetup<T>, hooks: RunHooks): Promise<ClaudeRunResult> {
   const { session, options } = setup;
   const server = await startToolServer({
     listTools: AsyncResource.bind(() => session.listTools()),
     callTool: AsyncResource.bind((name: string, args: unknown) => session.callTool(name, args)),
   });
+  hooks.notify = () => server.notifyToolsChanged();
   try {
     const system = [
       ...setup.messages.filter((message) => message.role === "system").map((message) => message.content),
       `Finish by calling ${session.resultTool.name} exactly once. Do not print the result as prose or JSON.`,
+      ...(session.hasSupportingTools ? [BUDGET_SENTENCE, session.budgetBlock(1)] : []),
     ].join("\n\n");
     const prompt = toClaudePrompt(setup.messages.filter((message) => message.role !== "system"), options.inputImages);
     let run: ClaudeRun | undefined;
     run = startClaude({
       model: setup.modelId, systemPrompt: system, userContent: prompt.userContent, mcpUrl: server.url,
-      allowedTools: session.listTools().map((tool) => tool.name),
+      allowedTools: session.permittedTools(),
       ...(options.maxTokens !== undefined ? { maxOutputTokens: options.maxTokens } : {}),
       ...(options.signal ? { signal: options.signal } : {}),
     }, {
@@ -272,7 +386,7 @@ async function runChild<T extends TSchema>(setup: WorkerRunSetup<T>, setKill: (k
       onTextDelta: setup.onTextDelta,
       onResult: (result) => onRunResult(session, () => run, result),
     });
-    setKill(() => run?.kill());
+    hooks.kill = () => run?.kill();
     return await run.done;
   } finally {
     await server.close();
@@ -291,11 +405,8 @@ export async function runClaudeCodeWorkerTool<T extends TSchema>(
   options: WorkerAgentOptions & { readonly inputImages?: readonly ImageContent[] } = {},
 ): Promise<Static<T>> {
   options.signal?.throwIfAborted();
-  if (resultTool.supportingTools?.length) {
-    throw coded(`Supporting tools are not yet available on the claude-code provider (${resultTool.name}).`, "CLAUDE_CODE_SUPPORTING_TOOLS_UNSUPPORTED");
-  }
-  let kill: () => void = () => undefined;
-  const session = new WorkerToolSession(resultTool, resultTool.maxTurns ?? 3, () => kill());
+  const hooks: RunHooks = { kill: () => undefined, notify: () => undefined };
+  const session = new WorkerToolSession(resultTool, resultTool.maxTurns ?? 3, () => hooks.kill(), () => hooks.notify());
   const call = new TextModelCall(beginAgentModelCall(), modelId, options.maxTokens ?? client.defaults.maxTokens);
   const attempt = call.start();
   const monitor = createStreamMonitor((progress) => {
@@ -303,7 +414,7 @@ export async function runClaudeCodeWorkerTool<T extends TSchema>(
     recordExecutionEvidence("model-stream-progress", { resultTool: resultTool.name, ...progress });
   });
   try {
-    const result = await runChild({ session, modelId, messages, options, onTextDelta: (delta) => monitor.onChunk(delta) }, (next) => { kill = next; });
+    const result = await runChild({ session, modelId, messages, options, onTextDelta: (delta) => monitor.onChunk(delta) }, hooks);
     attempt.observeUsage("anthropic", result.rawUsage);
     options.signal?.throwIfAborted();
     if (!session.hasSubmitted) throw workerFailure(session, result, modelId);

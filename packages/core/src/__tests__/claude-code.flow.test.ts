@@ -150,14 +150,14 @@ describe("claude-code goal gate, part 6: tool list follows the review state", ()
     return { outcome, inv, lists };
   }
 
-  markedGateTest("part6: collect mode lists only record_input after lookup", async () => {
+  gateTest("part6: collect mode lists only record_input after lookup", async () => {
     const { inv, lists } = await part6();
     gateAssertions(() => {
       expect({ pushed: (inv?.listChangedPushes ?? 0) >= 1, second: lists[1] ?? null }).toEqual({ pushed: true, second: ["record_input"] });
     });
   }, 30_000);
 
-  markedGateTest("part6: final turn lists only the result tool with the recorded enum", async () => {
+  gateTest("part6: final turn lists only the result tool with the recorded enum", async () => {
     const { inv } = await part6();
     const third = inv?.toolLists[2];
     gateAssertions(() => {
@@ -168,7 +168,7 @@ describe("claude-code goal gate, part 6: tool list follows the review state", ()
     });
   }, 30_000);
 
-  markedGateTest("part6: submission is accepted", async () => {
+  gateTest("part6: submission is accepted", async () => {
     const { outcome } = await part6();
     gateAssertions(() => {
       expect({ outcome }).toEqual({ outcome: { key: "Q1" } });
