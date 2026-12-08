@@ -96,6 +96,7 @@ Every gate test uses the vitest helpers from Task 1 (`gateAssertions`, `gateTest
   - `part5: second invocation carries the previous output and the continue sentence`: `{"previous":false,"continues":false}`.
   - `part5: second invocation carries CLAUDE_CODE_MAX_OUTPUT_TOKENS`: `{"carries":false}`.
 - Planted violation: return the run's text without checking `apiError` (run at graduation, Task 14).
+- Graduated by Task 14 (2026-12-08). Step 1 with the `isError` check removed from `chatCompletionViaClaudeCode`: all three tests XFAIL (the capped run returns "PART-ONE" as success, so no second invocation happens).
 - Differs from the spec wording: no.
 
 ### Part 6: Tool list follows the review state
@@ -308,7 +309,7 @@ Spec: "the stub receives one request with `Authorization: Bearer k1` and the oth
   - Behaviour of `chatCompletionViaClaudeCode`: `toClaudePrompt(messages)`; `runClaude({ model, systemPrompt, userContent, maxOutputTokens: resolved.maxTokens, signal }, { onTextDelta: d => { monitor.onChunk(d); onTextDelta?.(d) }, onLine: () => onStreamActivity?.() })` with `monitor = createStreamMonitor(onStreamProgress)` stopped in `finally`; `signal?.throwIfAborted()` after `done`; `evidence.observeUsage("anthropic", result.rawUsage)`; then: `apiError === "max_output_tokens"` → `throw new PartialResponseError(result.text, new Error("max_output_tokens"), "output-limit")`; `apiError === "rate_limit_error" || apiErrorStatus === 429` → `CLAUDE_CODE_USAGE_LIMIT` with message `"Claude Code usage limit reached: " + (resultText ?? apiError)` and `replayable: false`; any other `isError` → `CLAUDE_CODE_ERROR` with message naming `apiError`, `exitCode` and `stderrTail`, `replayable = apiError === "overloaded_error" || (apiErrorStatus >= 500 && apiErrorStatus < 600)`; else `{ content: result.text, usage: { promptTokens: input + cacheCreation + cacheRead, completionTokens: output, totalTokens: promptTokens + output } }`. `temperature`, `thinkingBudget`, `extra` and `traceHeaders` are ignored. No `text-model-request-prepared`.
   - `provider.ts` edits (dispatch lines only): (1) the transport choice at `:1607` becomes `client.provider === "claude-code" ? chatCompletionViaClaudeCode : shouldUseNativeCustomTransport(client) ? … : …`; (2) the deadline default `idleTimeoutMs` is `client.provider === "claude-code" ? claudeCodeIdleTimeoutMs(client) : DEFAULT_PIPELINE_STREAM_IDLE_TIMEOUT_MS`; (3) `canReplay` for claude-code clients is `error => !publishedText && isReplayableClaudeCodeError(error) && claudeCodeReplays++ === 0` (a counter local to the call: retried once at most, and a capped run is never replayed because `PartialResponseError` is not replayable); (4) the first line of `isRetryableLLMError` is `if (isClaudeCodeRequestError(error)) return isReplayableClaudeCodeError(error);`. The spec names `isTransientLLMTransportError` for the branch; it goes in its caller `isRetryableLLMError`, because `isTransientLLMHttpError` would otherwise match the words "overloaded" and "rate limit" in the message.
 
-- [ ] Write the failing tests in `claude-code-text.flow.test.ts`, calling `chatCompletion(claudeCodeClient(extra), "opus", [{ role: "system", content: "S" }, { role: "user", content: "写下一章" }], options)` on the fake inside `withExecutionEvidence`:
+- [x] Write the failing tests in `claude-code-text.flow.test.ts`, calling `chatCompletion(claudeCodeClient(extra), "opus", [{ role: "system", content: "S" }, { role: "user", content: "写下一章" }], options)` on the fake inside `withExecutionEvidence`:
   - happy path `{ responses: [{ text: "hi" }] }`: content `"hi"`; usage `{ promptTokens: 1000, completionTokens: 200, totalTokens: 1200 }`; one invocation without `--mcp-config`, `maxOutputTokens: "64000"`, `--system-prompt S`; `onTextDelta` received `"hi"`; events include `model-call-started`, `model-attempt-completed` and `model-call-completed`, and no `text-model-request-prepared`;
   - review focus 3: three entries `{ responses: [], apiError: "overloaded_error" }`: rejects `{ code: "CLAUDE_CODE_ERROR" }` after exactly 2 invocations; one overloaded entry then `{ responses: [{ text: "ok" }] }`: resolves `"ok"` after 2; `{ responses: [], apiError: "api_error", apiErrorStatus: 500 }` then `"ok"`: 2 invocations; `{ responses: [], apiError: "invalid_request_error" }`: 1 invocation;
   - review focus 2: `{ responses: [], apiError: "rate_limit_error", resultText: "You've hit your limit · resets 5pm" }`: rejects `{ code: "CLAUDE_CODE_USAGE_LIMIT" }`, message contains `resets 5pm`, 1 invocation; `{ responses: [], apiError: "api_error", apiErrorStatus: 429 }`: `CLAUDE_CODE_USAGE_LIMIT`, 1 invocation;
@@ -316,10 +317,10 @@ Spec: "the stub receives one request with `Authorization: Bearer k1` and the oth
   - crash `{ crash: true, stderr: "login expired", responses: [{ text: "x" }] }`: `CLAUDE_CODE_ERROR` with `login expired` in the message, 1 invocation;
   - idle: `claudeCodeClient({ claudeCodeIdleTimeoutMs: 200 })` and `{ hangMs: 3000, responses: [{ text: "late" }] }`: rejects within 2 s with message `LLM stream produced no new event for 200ms`; the default is 300_000 (`claudeCodeIdleTimeoutMs(claudeCodeClient())`);
   - billing guard with `FAKE_CLAUDE_API_KEY_SOURCE=ANTHROPIC_API_KEY`: `CLAUDE_CODE_NOT_SUBSCRIPTION`, 1 invocation, 0 stdin lines.
-- [ ] Run `pnpm --filter @actalk/inkos-core exec vitest run src/__tests__/claude-code-text.flow.test.ts`; expect FAIL.
-- [ ] Implement.
-- [ ] Run; expect PASS. Run `src/__tests__/claude-code.flow.test.ts`: the three part-5 tests XPASS; graduate them (planted violation: return the run's text without checking `apiError`; the result test goes red).
-- [ ] `pnpm check`; commit.
+- [x] Run `pnpm --filter @actalk/inkos-core exec vitest run src/__tests__/claude-code-text.flow.test.ts`; expect FAIL.
+- [x] Implement.
+- [x] Run; expect PASS. Run `src/__tests__/claude-code.flow.test.ts`: the three part-5 tests XPASS; graduate them (planted violation: return the run's text without checking `apiError`; the result test goes red).
+- [x] `pnpm check`; commit.
 
 ### Task 15: Limits on the structured path
 

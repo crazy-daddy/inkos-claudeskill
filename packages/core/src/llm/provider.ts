@@ -25,7 +25,8 @@ import {
   beginAgentModelCall,
 } from "./agent-trajectory.js";
 import type { LLMApiFormat } from "./api-format.js";
-import { createClaudeCodeClient, withClaudeCodeModel } from "./claude-code/client.js";
+import { claudeCodeIdleTimeoutMs, createClaudeCodeClient, withClaudeCodeModel } from "./claude-code/client.js";
+import { chatCompletionViaClaudeCode, isClaudeCodeRequestError, isReplayableClaudeCodeError } from "./claude-code/text-transport.js";
 
 
 // === Streaming Monitor Types ===
@@ -832,6 +833,7 @@ function isIncompleteLLMResponseError(error: unknown): boolean {
 }
 
 function isRetryableLLMError(error: unknown): boolean {
+  if (isClaudeCodeRequestError(error)) return isReplayableClaudeCodeError(error);
   // PartialResponseError = 流在生成中途被掐断（网关切长连接等）。重试会完整
   // 重新生成一次，比把半截内容当成功交付（截断的章节/设定文件）要正确。
   if (error instanceof LLMStreamInactivityError || error instanceof LLMRequestTimeoutError) return false;
@@ -1567,6 +1569,7 @@ export async function chatCompletion(
   const errorCtx = { baseUrl: client._piModel?.baseUrl ?? "(unknown)", model, service: client.service };
   const modelCall = beginAgentModelCall();
   const evidence = new TextModelCall(modelCall,model,resolved.maxTokens);
+  let claudeCodeReplays = 0;
   const failureFacts = (error:unknown) => {
     const wrapped=wrapLLMError(error,errorCtx);
     const status=providerHttpStatus(wrapped);
@@ -1597,7 +1600,7 @@ export async function chatCompletion(
               signal,
               {
                 firstEventTimeoutMs: DEFAULT_PIPELINE_FIRST_STREAM_EVENT_TIMEOUT_MS,
-                idleTimeoutMs: DEFAULT_PIPELINE_STREAM_IDLE_TIMEOUT_MS,
+                idleTimeoutMs: client.provider === "claude-code" ? claudeCodeIdleTimeoutMs(client) : DEFAULT_PIPELINE_STREAM_IDLE_TIMEOUT_MS,
               },
               {
                 firstEventTimeoutMs: options?.firstEventTimeoutMs,
@@ -1607,7 +1610,7 @@ export async function chatCompletion(
           : undefined;
         const attemptEvidence = evidence.start();
         try {
-          const transmit = shouldUseNativeCustomTransport(client) ? chatCompletionViaCustomOpenAICompatible : chatCompletionViaPiAi;
+          const transmit = client.provider === "claude-code" ? chatCompletionViaClaudeCode : shouldUseNativeCustomTransport(client) ? chatCompletionViaCustomOpenAICompatible : chatCompletionViaPiAi;
           const result = await transmit(client, model, messages, resolved, attemptEvidence, onStreamProgress,
             onTextDelta, deadline?.signal ?? signal, traceHeaders, deadline?.activity);
           attemptEvidence.finish('done');
@@ -1624,7 +1627,8 @@ export async function chatCompletion(
         enabled:options?.retry, signal,
         // A connected listener can still be waiting for its first text.
         // Partial documents remain the caller's responsibility to continue.
-        canReplay:consumer ? error => !publishedText && !(error instanceof PartialResponseError)
+        canReplay:client.provider === "claude-code" ? error => !publishedText && isReplayableClaudeCodeError(error) && claudeCodeReplays++ === 0
+          : consumer ? error => !publishedText && !(error instanceof PartialResponseError)
           && (isTransientLLMTransportError(error) || isTransientLLMHttpError(error)) : undefined,
       },
     );

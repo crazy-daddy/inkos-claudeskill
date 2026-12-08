@@ -82,14 +82,14 @@ describe("claude-code goal gate, part 5: long-form continuation", () => {
     return { outcome, second, secondText };
   }
 
-  markedGateTest("part5: continuation result is merged", async () => {
+  gateTest("part5: continuation result is merged", async () => {
     const { outcome } = await part5();
     gateAssertions(() => {
       expect({ result: (outcome as { content?: string }).content ?? outcome }).toEqual({ result: "PART-ONE\nPART-TWO" });
     });
   }, 30_000);
 
-  markedGateTest("part5: second invocation carries the previous output and the continue sentence", async () => {
+  gateTest("part5: second invocation carries the previous output and the continue sentence", async () => {
     const { secondText } = await part5();
     gateAssertions(() => {
       expect({
@@ -99,7 +99,7 @@ describe("claude-code goal gate, part 5: long-form continuation", () => {
     });
   }, 30_000);
 
-  markedGateTest("part5: second invocation carries CLAUDE_CODE_MAX_OUTPUT_TOKENS", async () => {
+  gateTest("part5: second invocation carries CLAUDE_CODE_MAX_OUTPUT_TOKENS", async () => {
     const { second } = await part5();
     gateAssertions(() => {
       expect({ carries: second?.maxOutputTokens !== undefined }).toEqual({ carries: true });
