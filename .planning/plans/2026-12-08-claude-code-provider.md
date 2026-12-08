@@ -35,6 +35,7 @@
 - 2026-12-08 20:08 UTC, operator: wave-1 Confirm items confirmed: refused tool calls show Claude the error code as JSON; a failed `claude` run's error includes its stderr tail.
 - 2026-12-08 20:08 UTC, operator: deviation accepted: a usage-limit result throws `CLAUDE_CODE_USAGE_LIMIT` on structured steps too (Task 15).
 - 2026-12-08 21:38 UTC, operator, wave 2 entry: Decide 1 "keep it" (bare `opus`/`sonnet`/`haiku` overrides stay skipped on HTTP projects; the operator won't mix subscription and API). Confirm: env idle timeout precedence "OK"; `--api-format`/`--no-stream` ignored without a warning "not really an issue". Wave 2 is done; wave 3 may be planned.
+- 2026-12-08 21:58 UTC, operator, wave 3 Questions 1: "Yes, fix it in Task 18" (write next, auto and Studio's Write next pass the next chapter number). Questions 2 and 3 not answered yet.
 
 ## Goal gate
 
