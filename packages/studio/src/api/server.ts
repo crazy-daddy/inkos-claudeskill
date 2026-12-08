@@ -1864,7 +1864,9 @@ function normalizeCoverConfig(raw: unknown): { service: string; model: string; b
   };
 }
 
-function syncTopLevelLlmMirror(llm: Record<string, unknown>): void {
+function syncTopLevelLlmMirror(llm: Record<string, unknown>, options: { readonly switchProvider?: boolean } = {}): void {
+  // A claude-code project keeps provider, model and baseUrl unless the user confirmed a switch.
+  if (usesClaudeCode(llm) && !options.switchProvider) return;
   const selectedService = typeof llm.service === "string" ? llm.service : undefined;
   if (!selectedService) return;
 
@@ -1892,6 +1894,11 @@ async function loadRawConfig(root: string): Promise<Record<string, unknown>> {
 
 async function saveRawConfig(root: string, config: Record<string, unknown>): Promise<void> {
   await writeFile(join(root, "inkos.json"), JSON.stringify(config, null, 2), "utf-8");
+}
+
+/** The Claude Code model of a claude-code project, for Studio's model page. */
+function claudeCodeModelOf(llm: Record<string, unknown>): { model: string } | null {
+  return usesClaudeCode(llm) ? { model: typeof llm.model === "string" ? llm.model : "" } : null;
 }
 
 function unquoteEnvValue(value: string): string {
@@ -3511,6 +3518,7 @@ export function createStudioServer(initialConfig: ProjectConfig, root: string, o
       configSource: "studio" satisfies LLMConfigSource,
       storedConfigSource: normalizeConfigSource(llm.configSource),
       envConfig,
+      claudeCode: claudeCodeModelOf(llm),
     });
   });
 
@@ -3563,7 +3571,7 @@ export function createStudioServer(initialConfig: ProjectConfig, root: string, o
   });
 
   app.put("/api/v1/services/config", async (c) => {
-    const body = await c.req.json<{ services?: unknown; defaultModel?: string; configSource?: LLMConfigSource; service?: string }>();
+    const body = await c.req.json<{ services?: unknown; defaultModel?: string; configSource?: LLMConfigSource; service?: string; switchProvider?: boolean }>();
     const config = await loadRawConfig(root);
     config.llm = config.llm ?? {};
     const llm = config.llm as Record<string, unknown>;
@@ -3600,7 +3608,7 @@ export function createStudioServer(initialConfig: ProjectConfig, root: string, o
     if (body.service !== undefined) {
       llm.service = body.service;
     }
-    syncTopLevelLlmMirror(llm);
+    syncTopLevelLlmMirror(llm, { switchProvider: body.switchProvider === true });
     await saveRawConfig(root, config);
     return c.json({ ok: true });
   });
@@ -5761,11 +5769,12 @@ export function createStudioServer(initialConfig: ProjectConfig, root: string, o
         : typeof llm.model === "string" && llm.model.trim()
           ? llm.model
           : null,
+      claudeCode: claudeCodeModelOf(llm),
     });
   });
 
   app.put("/api/v1/project/default-model", async (c) => {
-    const body = await c.req.json<{ defaultModel?: string; service?: string }>();
+    const body = await c.req.json<{ defaultModel?: string; service?: string; switchProvider?: boolean }>();
     const defaultModel = typeof body.defaultModel === "string" ? body.defaultModel.trim() : "";
     if (!defaultModel) return c.json({ error: "defaultModel is required" }, 400);
     const raw = await loadRawConfig(root);
@@ -5780,7 +5789,7 @@ export function createStudioServer(initialConfig: ProjectConfig, root: string, o
       typeof llm.service === "string" ? llm.service : undefined,
       defaultModel,
     );
-    syncTopLevelLlmMirror(llm);
+    syncTopLevelLlmMirror(llm, { switchProvider: body.switchProvider === true });
     await saveRawConfig(root, raw);
     return c.json({
       ok: true,

@@ -3,7 +3,8 @@ import { fetchJson } from "../hooks/use-api";
 import { useServiceStore } from "../store/service";
 import { Eye, EyeOff, Loader2, ArrowLeft, Plus, Trash2, X } from "lucide-react";
 import { ServiceQuickLinks } from "../components/ServiceQuickLinks";
-import { tr } from "../lib/app-language";
+import { getAppLanguage, tr } from "../lib/app-language";
+import { confirmLeavingClaudeCode } from "./claude-code-provider";
 import { isLLMApiFormat } from "@actalk/inkos-core/llm/api-format";
 import {
   deleteServiceConfig,
@@ -220,6 +221,10 @@ export function ServiceDetailPage({ serviceId, nav }: { serviceId: string; nav: 
       setStatus({ state: "error", message: tr("请先填写 Base URL", "Enter a base URL first") });
       return;
     }
+    const { claudeCode } = await fetchJson<{ claudeCode?: { model: string } | null }>("/services/config")
+      .catch(() => ({ claudeCode: null }));
+    const leaving = confirmLeavingClaudeCode(claudeCode ?? null, label, (message) => window.confirm(message), getAppLanguage() === "zh");
+    if (leaving === false) return;
     setStatus({ state: "saving" });
     try {
       const result = await saveServiceConfig({
@@ -236,6 +241,7 @@ export function ServiceDetailPage({ serviceId, nav }: { serviceId: string; nav: 
         detectedModel,
         configuredModels,
         verifiedProbe,
+        ...(leaving === true ? { switchProvider: true } : {}),
       });
       if (result.status.state === "connected") {
         if (result.detectedConfig?.apiFormat) setApiFormat(result.detectedConfig.apiFormat);
