@@ -245,15 +245,15 @@ Spec: "`POST /api/v1/daemon/start` and `POST /api/v1/agent` on a claude-code pro
 **Interfaces:**
 - Produces: `type McpTool = { name: string; description: string; inputSchema: unknown }`; `type McpContent = { type: "text"; text: string } | { type: "image"; data: string; mimeType: string }`; `type McpCallResult = { content: McpContent[]; isError?: boolean }`; `startToolServer(handlers: { listTools(): McpTool[]; callTool(name: string, args: unknown): Promise<McpCallResult> }): Promise<{ url: string; notifyToolsChanged(): void; close(): Promise<void> }>`.
 
-- [ ] Write the failing tests, each running `startClaude` with `mcpUrl` against the fake in MCP mode:
+- [x] Write the failing tests, each running `startClaude` with `mcpUrl` against the fake in MCP mode:
   - `url` matches `^http://127\.0\.0\.1:\d+/[A-Za-z0-9_-]{16,}$`; a POST to the same port with another path gets 404;
   - the fake's first `tools/list` equals `listTools()`; a scripted call `{ name: "echo", args: { v: 1 } }` reaches `callTool("echo", { v: 1 })` and the fake logs its text result; a handler result `{ isError: true, content: [{ type: "text", text: "{\"code\":\"X\"}" }] }` is logged with `isError: true` and that text;
   - an image block `{ type: "image", data: "<base64>", mimeType: "image/png" }` reaches the fake unchanged;
   - calling `notifyToolsChanged()` inside the first call's handler, after `listTools` starts returning a different list, gives `listChangedPushes: 1` and a second entry in `toolLists` equal to the new list before the fake's second response;
   - `server/discover` before `initialize` and `MCP-Protocol-Version: 2026-07-28` are answered without error; after `close()` the port refuses connections.
-- [ ] Run `pnpm --filter @actalk/inkos-core exec vitest run src/__tests__/claude-code-mcp-server.test.ts`; expect FAIL.
-- [ ] Implement `mcp-server.ts` (methods: `server/discover`, `initialize` with session id, `notifications/initialized`, `tools/list`, `tools/call`, `ping`, GET SSE, DELETE). No `@modelcontextprotocol/sdk`.
-- [ ] Run; expect PASS. `pnpm check`; commit.
+- [x] Run `pnpm --filter @actalk/inkos-core exec vitest run src/__tests__/claude-code-mcp-server.test.ts`; expect FAIL.
+- [x] Implement `mcp-server.ts` (methods: `server/discover`, `initialize` with session id, `notifications/initialized`, `tools/list`, `tools/call`, `ping`, GET SSE, DELETE). No `@modelcontextprotocol/sdk`.
+- [x] Run; expect PASS. `pnpm check`; commit.
 
 ### Task 6: Prompt rendering
 
