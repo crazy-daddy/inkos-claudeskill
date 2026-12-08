@@ -36,11 +36,16 @@ function auditStep() {
   console.log("\n== check: semantic-pattern audit (against baseline)");
   const result = spawnSync(process.execPath, [join(ROOT, "scripts/audit-semantic-patterns.mjs")], { cwd: ROOT, encoding: "utf8" });
   const findings = `${result.stdout ?? ""}${result.stderr ?? ""}`.split(/\r?\n/).filter((line) => line.startsWith("packages/"));
-  const baseline = new Set(
-    readFileSync(join(ROOT, "scripts/audit-semantic-patterns.baseline.txt"), "utf8")
-      .split(/\r?\n/).filter((line) => line.startsWith("packages/")).map(findingKey),
-  );
-  const fresh = findings.filter((line) => !baseline.has(findingKey(line)));
+  // Count per key: a second copy of a baselined finding is a new finding.
+  const allowed = new Map();
+  for (const line of readFileSync(join(ROOT, "scripts/audit-semantic-patterns.baseline.txt"), "utf8").split(/\r?\n/)) {
+    if (line.startsWith("packages/")) allowed.set(findingKey(line), (allowed.get(findingKey(line)) ?? 0) + 1);
+  }
+  const fresh = findings.filter((line) => {
+    const left = allowed.get(findingKey(line)) ?? 0;
+    allowed.set(findingKey(line), left - 1);
+    return left <= 0;
+  });
   if (fresh.length > 0) {
     console.error(`New semantic-pattern findings (${fresh.length}), not in scripts/audit-semantic-patterns.baseline.txt:`);
     for (const line of fresh) console.error(line);

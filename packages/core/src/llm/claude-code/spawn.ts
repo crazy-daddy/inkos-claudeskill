@@ -51,6 +51,8 @@ export interface ClaudeRunResult {
   readonly apiError?: string;
   readonly exitCode: number | null;
   readonly sessionId?: string;
+  /** Last few KB of the child's stderr, when the run failed. */
+  readonly stderrTail?: string;
 }
 
 export interface ClaudeRun {
@@ -293,7 +295,9 @@ function attachStdout(control: RunControl): void {
 
 function settle(control: RunControl, cwd: string, signal: AbortSignal | undefined, onAbort: () => void): Promise<ClaudeRunResult> {
   return new Promise((resolve, reject) => {
-    control.child.stderr?.resume();
+    let stderr = "";
+    control.child.stderr?.setEncoding("utf8");
+    control.child.stderr?.on("data", (chunk: string) => { stderr = (stderr + chunk).slice(-4096); });
     control.child.on("error", (error) => {
       control.guardError ??= new LLMProviderRequestError("CLAUDE_CODE_ERROR", `Could not start claude: ${error.message}`, error);
     });
@@ -301,7 +305,8 @@ function settle(control: RunControl, cwd: string, signal: AbortSignal | undefine
       signal?.removeEventListener("abort", onAbort);
       rmSync(cwd, { recursive: true, force: true });
       if (control.guardError) return reject(control.guardError);
-      resolve(control.state.snapshot(code, control.killed || code !== 0));
+      const result = control.state.snapshot(code, control.killed || code !== 0);
+      resolve(result.isError && stderr.trim() ? { ...result, stderrTail: stderr.trim() } : result);
     });
   });
 }

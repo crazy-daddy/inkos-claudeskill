@@ -149,11 +149,11 @@ describe("runClaudeCodeWorkerTool: chapter-length classifier", () => {
     const controller = new AbortController();
     const { run } = await resolveLength(controller.signal);
     const started = Date.now();
-    while (readFakeLog(logPath)[0]?.stdinLines.length !== 1 && Date.now() - started < 10_000) {
+    while ((readFakeLog(logPath)[0]?.stdinLines.length ?? 0) < 1 && Date.now() - started < 10_000) {
       await new Promise((resolve) => setTimeout(resolve, 10));
     }
     controller.abort();
-    await expect(run).rejects.toThrow();
+    await expect(run).rejects.toMatchObject({ name: "AbortError" });
     const url = JSON.parse(argValue(readFakeLog(logPath)[0]!.argv, "--mcp-config")!).mcpServers.inkos.url as string;
     await expect(fetch(url, { method: "POST", body: "{}" })).rejects.toThrow();
   });

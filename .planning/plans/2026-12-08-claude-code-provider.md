@@ -329,7 +329,7 @@ Gate:
 - `packages/studio/src/__tests__/claude-code-guards.flow.test.ts`: two Studio part-4 gate tests.
 
 Core (`packages/core/src/llm/claude-code/`):
-- `spawn.ts`: `CLAUDE_MCP_SERVER_NAME = "inkos"`; `type ClaudeUserBlock`; `interface ClaudeRunInput { model; systemPrompt; userContent: ReadonlyArray<ClaudeUserBlock>; mcpUrl?; allowedTools?: ReadonlyArray<string>; maxOutputTokens?: number; signal?: AbortSignal }`; `interface ClaudeRunEvents { onAssistantBlock?(messageId, block, usage?); onTextDelta?(delta); onResult?(result: ClaudeRunResult); onLine?() }`; `interface ClaudeUsage { input; cacheCreation; cacheRead; output }`; `interface ClaudeRunResult { text; usage: ClaudeUsage; rawUsage?: Record<string, unknown>; isError; apiError?; exitCode: number | null; sessionId? }`; `interface ClaudeRun { sendUser(blocks); end(); kill(); done: Promise<ClaudeRunResult> }`; `interface ClaudeBin { command; prefixArgs: string[]; shell?: boolean }`; `bareToolName(name)`; `parseCmdShim(text, shimDir)`; `resolveClaudeBin(): ClaudeBin`; `startClaude(input, events): ClaudeRun`; `runClaude(input, events = {}): Promise<ClaudeRunResult>`.
+- `spawn.ts` (`ClaudeRunResult` also has `stderrTail?: string`): `CLAUDE_MCP_SERVER_NAME = "inkos"`; `type ClaudeUserBlock`; `interface ClaudeRunInput { model; systemPrompt; userContent: ReadonlyArray<ClaudeUserBlock>; mcpUrl?; allowedTools?: ReadonlyArray<string>; maxOutputTokens?: number; signal?: AbortSignal }`; `interface ClaudeRunEvents { onAssistantBlock?(messageId, block, usage?); onTextDelta?(delta); onResult?(result: ClaudeRunResult); onLine?() }`; `interface ClaudeUsage { input; cacheCreation; cacheRead; output }`; `interface ClaudeRunResult { text; usage: ClaudeUsage; rawUsage?: Record<string, unknown>; isError; apiError?; exitCode: number | null; sessionId? }`; `interface ClaudeRun { sendUser(blocks); end(); kill(); done: Promise<ClaudeRunResult> }`; `interface ClaudeBin { command; prefixArgs: string[]; shell?: boolean }`; `bareToolName(name)`; `parseCmdShim(text, shimDir)`; `resolveClaudeBin(): ClaudeBin`; `startClaude(input, events): ClaudeRun`; `runClaude(input, events = {}): Promise<ClaudeRunResult>`.
 - `mcp-server.ts`: `McpTool`, `McpContent`, `McpCallResult`, `interface ToolServerHandlers { listTools(); callTool(name, args) }`, `interface ToolServer { url; notifyToolsChanged(); close() }`, `startToolServer(handlers): Promise<ToolServer>`. URL form `http://127.0.0.1:<port>/<32 hex>`.
 - `messages.ts`: `CONTINUE_SENTENCE`; `toClaudePrompt(messages, images = []): { systemPrompt: string; userContent: ClaudeUserBlock[] }` (non-system parts joined with a blank line).
 - `constants.ts`: `CLAUDE_CODE_PROVIDER`, `CLAUDE_CODE_PLACEHOLDER_BASE_URL`, `CLAUDE_CODE_CONTEXT_WINDOW` (200_000), `CLAUDE_CODE_MAX_OUTPUT_TOKENS` (64_000).
@@ -350,6 +350,11 @@ Structured path (`packages/core/src/agent/claude-code-worker.ts`):
 - With several `result` events in one run (re-prompt), `ClaudeRunResult.usage` and `rawUsage` are the sum over all `result` events, so one re-prompted step reports 2 × 1200 against the fake. Affects the wave-3 usage ledger and gate part 1's "1200 × invocations" (true only when no step re-prompts).
 - `inkos up` today starts the daemon and is killed at the gate's 20 s timeout; the part-4 `up` test takes about 21 s until the guard exists.
 
+- The structured path has no idle kill and no `assertWithinContextWindow` yet, and `createClaudeCodeClient` sets `defaults.extra: {}`, so `llm.extra.claudeCodeIdleTimeoutMs` cannot be read from the client. Spec Q5 wants both paths killed on silence. Affects the wave-2 text-path stub: name the structured idle kill and where it reads the setting (the config's `extra`, kept on the client).
+- Assumption rows the next planner should add (the manual run checks them): (a) each `result.usage` covers only its own turn, so summing over a re-prompted run is right; (b) a nested `claude -p` started from inside a Claude Code session (which sets `CLAUDECODE` and other `CLAUDE_CODE_*` variables the child inherits) behaves like one started from a plain shell; if not, strip the session-identity variables.
+- The Windows shell fallback (a `.cmd` shim whose script cannot be resolved) joins arguments into one cmd line, where newlines in `--system-prompt` cut it off. Rare (npm shims resolve to their `.js`), but wave 2 or 3 should refuse that path for multi-line prompts or pass the prompt through a file.
+- Studio and CLI part-4 zones accept any refusal that names the `inkos` skill, while the spec says "the disabled text". When wave 3 adds `CHAT_DISABLED_TEXT`/`DAEMON_DISABLED_TEXT`, the zones can be corrected toward the spec by comparing against those constants.
+
 ### Mechanisms
 
 - `scripts/check.mjs` compares audit findings without their line numbers (path + text), so an unrelated edit higher in a baseline file does not create a "new" finding. Also `node scripts/check.mjs audit` runs the audit step alone.
@@ -363,6 +368,20 @@ Structured path (`packages/core/src/agent/claude-code-worker.ts`):
 - Fake: `crash` exits 3 after the first response; `apiError` exits 1; a per-invocation `entry` and `exhausted` log event; `content` is logged with each call (used by the image test).
 - Gate part 4 setup repair (no zone change): tripwire moved to a child process (see Found).
 - `setupGateProject` takes an optional fake script and returns `close()`; `tripwireRequests` is a function.
+
+- Found by the review (rule: gate file): the CLI gate drops every inherited `INKOS_*` variable and sets `USERPROFILE` beside `HOME`, so the operator's own InkOS settings and a Windows home never leak into the gate.
+- Found by the review (rule: gate file): the Studio gate's `inkos.json` carries `name`, `version`, `language` beside the plan's `llm` block, and setup creates `.inkos/`, so the project loads.
+- Found by the review (rule: test fixture): the fake waits 30 ms before each MCP-mode response (so a `list_changed` push sent during the previous call arrives first); its `result` carries `modelUsage` and `subtype: "error_during_execution"` on errors.
+- Found by the review (rule: CONTRIBUTING "errors must surface"): non-JSON stdout lines are ignored after counting as activity; now commented (fix commit).
+- Found by the review (observable): the child's stderr was discarded; now its last 4 KB is kept as `ClaudeRunResult.stderrTail` on a failed run and added to the `WORKER_MODEL_ERROR` message (fix commit).
+- Found by the review (internal): the child inherits `CLAUDECODE`, `CLAUDE_CODE_*` (other than the stripped `USE_*`) and a parent `CLAUDE_CODE_MAX_OUTPUT_TOKENS`; see Found.
+- Found by the review (internal): a missing or any non-`"none"` `apiKeySource` counts as not-subscription (fails closed).
+- Found by the review (internal): the MCP server echoes the client's `protocolVersion` (default `2025-06-18`), has no session-id or Origin check (the 128-bit path token on 127.0.0.1 is the guard), answers DELETE with 200 without closing anything, 405 for other methods, and accepts JSON-RPC batches.
+- Found by the review (internal): a call to an unlisted tool gets `{"code":"WORKER_TOOL_UNAVAILABLE","tool","allowedTools"}`.
+- Found by the review (internal): the re-prompt also follows a `result` that has `is_error` but no `api_error`.
+- Review fix: `WorkerToolSession.callTool` runs calls one at a time (a promise chain), as the Pi path's `toolExecution: "sequential"` does, so two result calls in one response cannot both be accepted.
+- Review fix: `scripts/check.mjs` counts baseline findings per key, so a second copy of a baselined finding is new.
+- Review fix (gate part 4, toward the spec wording): `exitedNonZero(code)` replaces `code !== 0` in the `up`, `agent` and billing-guard zones (a kill at the timeout is not an exit); the skill zone's `noUp`/`noLoops` need a refusal word (`never`, `do not`, `don't`, `must not`) before the term on the same sentence. All part-4 tests still XFAIL with the lines recorded above.
 
 ### Fallout
 

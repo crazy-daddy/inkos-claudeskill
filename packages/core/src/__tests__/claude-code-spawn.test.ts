@@ -125,16 +125,15 @@ describe("startClaude / runClaude", () => {
   });
 
   it("kills the child on abort and removes its cwd", async () => {
-    const logPath = await install([{ responses: [{ text: "hi" }] }]);
+    const logPath = await install([{ responses: [{ text: "one" }] }]);
     const controller = new AbortController();
     const run = startClaude({ ...TEXT_INPUT, signal: controller.signal }, {
       onTextDelta: () => controller.abort(),
     });
-    let result: ClaudeRunResult | undefined;
-    const timer = setTimeout(() => run.end(), 5000);
-    result = await run.done;
-    clearTimeout(timer);
+    // Never call end(): only the kill can settle `done` (the fake waits for stdin EOF).
+    const result: ClaudeRunResult = await run.done;
     expect(result.isError).toBe(true);
+    expect(result.exitCode).toBeNull();
     const [invocation] = readFakeLog(logPath);
     expect(existsSync(invocation!.cwd!)).toBe(false);
   });

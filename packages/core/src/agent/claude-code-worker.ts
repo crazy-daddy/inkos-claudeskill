@@ -67,6 +67,8 @@ export class WorkerToolSession<T extends TSchema> {
   results = 0;
   reprompted = false;
   private readonly waiters = new Set<() => void>();
+  /** Calls run one at a time, as the Pi path's sequential tool execution does. */
+  private queue: Promise<unknown> = Promise.resolve();
 
   constructor(
     readonly resultTool: WorkerResultTool<T>,
@@ -163,8 +165,14 @@ export class WorkerToolSession<T extends TSchema> {
   }
 
   /** Rule 5: results. Calls of a response past the budget are never answered. */
-  async callTool(name: string, args: unknown): Promise<McpCallResult> {
-    const turn = await this.responseOf(name, args);
+  callTool(name: string, args: unknown): Promise<McpCallResult> {
+    const turn = this.responseOf(name, args);
+    const next = this.queue.then(async () => this.answerCall(name, args, await turn));
+    this.queue = next.catch(() => undefined);
+    return next;
+  }
+
+  private async answerCall(name: string, args: unknown, turn: number): Promise<McpCallResult> {
     if (this.exhausted && turn > this.maxTurns) return new Promise<McpCallResult>(() => undefined);
     if (this.hasSubmitted) {
       return textResult(errorText(coded("The final result is already recorded; later tool calls cannot change it.", "WORKER_RESULT_ALREADY_FINALIZED")), true);
@@ -218,7 +226,8 @@ function workerFailure<T extends TSchema>(session: WorkerToolSession<T>, result:
     return Object.assign(new Error("Worker output reached the configured model output limit"), { ...base, code: "MODEL_OUTPUT_LIMIT", apiError: result.apiError });
   }
   if (result.apiError || session.results === 0) {
-    const reason = result.apiError ?? `claude exited with code ${String(result.exitCode)} before a result`;
+    const exited = `claude exited with code ${String(result.exitCode)} before a result`;
+    const reason = result.apiError ?? (result.stderrTail ? `${exited}: ${result.stderrTail}` : exited);
     return Object.assign(new Error(`Worker model request failed: ${reason}`), { ...base, code: "WORKER_MODEL_ERROR", ...(result.apiError ? { apiError: result.apiError } : {}) });
   }
   return Object.assign(new Error(lastError?.message ?? `Worker Agent completed without calling ${resultTool.name}`), {
