@@ -24,3 +24,16 @@ export function claudeCodeOverrideWarnings(modelOverrides: Record<string, string
   }
   return warnings;
 }
+
+/** Claude Code's model aliases, as `claude --model` takes them. */
+const CLAUDE_CODE_MODEL_ALIASES = new Set(["opus", "sonnet", "haiku"]);
+
+/**
+ * True for a string override that names a Claude Code alias while the project
+ * runs on an HTTP provider: new projects get `{ composer: "sonnet" }`, and after
+ * a switch to an HTTP provider that id would be sent to the HTTP API. Such an
+ * override is skipped so the step keeps the project's model.
+ */
+export function isStaleClaudeCodeAlias(override: unknown, clientProvider: string): boolean {
+  return clientProvider !== "claude-code" && typeof override === "string" && CLAUDE_CODE_MODEL_ALIASES.has(override);
+}

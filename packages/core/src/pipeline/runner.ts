@@ -1,3 +1,4 @@
+import { isStaleClaudeCodeAlias } from "../llm/claude-code/overrides.js";
 import {withWorkMutationScope} from "../utils/work-mutation-scope.js";
 import {resolveChapterLengthRequest} from '../agents/chapter-length-request.js';
 import {currentExecutionAuthorRequest} from '../harness/execution-evidence.js';
@@ -385,7 +386,7 @@ export class PipelineRunner {
 
   private resolveOverride(agentName: string): { model: string; client: LLMClient } {
     const override = this.config.modelOverrides?.[agentName];
-    if (!override) {
+    if (!override || isStaleClaudeCodeAlias(override, this.config.client.provider)) {
       return { model: this.config.model, client: this.config.client };
     }
     if (typeof override === "string") {

@@ -78,3 +78,19 @@ describe("claudeCodeOverrideWarnings", () => {
     ]);
   });
 });
+
+describe("a Claude Code model alias override on an HTTP project", () => {
+  it("is ignored, so the step keeps the project's HTTP model", async () => {
+    const { PipelineRunner } = await import("../pipeline/runner.js");
+    const { createLLMClient } = await import("../llm/provider.js");
+    const root = await project(CLAUDE_LLM);
+    const client = createLLMClient({ provider: "openai", service: "custom", configSource: "env", model: "gpt-x", baseUrl: "http://127.0.0.1:9/v1",
+      apiKey: "k", apiFormat: "chat", stream: true, thinkingBudget: 0 } as never);
+    const runner = new PipelineRunner({ projectRoot: root, client, model: "gpt-x", modelOverrides: { composer: "sonnet", writer: "gpt-y" } });
+    expect(runner.createAgentContext("composer").model).toBe("gpt-x");
+    expect(runner.createAgentContext("writer").model).toBe("gpt-y");
+    const claude = new PipelineRunner({ projectRoot: root, client: createLLMClient({ ...CLAUDE_LLM, apiKey: "", thinkingBudget: 0 } as never),
+      model: "opus", modelOverrides: { composer: "sonnet" } });
+    expect(claude.createAgentContext("composer").model).toBe("sonnet");
+  });
+});
