@@ -1,5 +1,6 @@
 // Studio's Write next on a claude-code project reaches the pipeline: it
 // passes the next chapter number, so the first step (the planner memo) runs.
+import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -80,5 +81,10 @@ describe("Studio Write next on a claude-code project", () => {
     const deadline = Date.now() + 10_000;
     while (memoInvocations() === 0 && Date.now() < deadline) await new Promise((r) => setTimeout(r, 100));
     expect(memoInvocations()).toBe(1);
-  }, 20_000);
+    // The action runs on after the response; it logs its usage line when it settles.
+    // Wait for that so the project folder is not removed under it.
+    const usageLog = join(root, ".inkos", "claude-code-usage.jsonl");
+    while (!existsSync(usageLog) && Date.now() < deadline + 10_000) await new Promise((r) => setTimeout(r, 100));
+    expect(existsSync(usageLog)).toBe(true);
+  }, 30_000);
 });
