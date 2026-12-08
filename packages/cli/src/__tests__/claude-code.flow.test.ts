@@ -122,6 +122,11 @@ async function setupGateProject(script: FakeScriptEntry[] = []): Promise<GatePro
   };
 }
 
+// "Exit non-zero": a process killed at the timeout (status null) did not exit.
+const exitedNonZero = (code: number | null): boolean => typeof code === "number" && code !== 0;
+// A ban is a refusal next to the term, not the term alone.
+const BANS = (term: string): RegExp => new RegExp(`(never|do not|don't|must not)[^.\\n]*${term}`, "i");
+
 const NAMES_SKILL = /\binkos\b.*skill|skill.*\binkos\b/i;
 
 describe("claude-code goal gate, part 4: no unattended or in-app chat, and doctor is clean", () => {
@@ -146,7 +151,7 @@ describe("claude-code goal gate, part 4: no unattended or in-app chat, and docto
     project.run(["down"]);
     const after = invocationCount();
     gateAssertions(() => {
-      expect({ nonZero: code !== 0, namesSkill: NAMES_SKILL.test(stderr), newInvocations: after - before })
+      expect({ nonZero: exitedNonZero(code), namesSkill: NAMES_SKILL.test(stderr), newInvocations: after - before })
         .toEqual({ nonZero: true, namesSkill: true, newInvocations: 0 });
     });
   }, 60_000);
@@ -156,7 +161,7 @@ describe("claude-code goal gate, part 4: no unattended or in-app chat, and docto
     const { code, stderr } = project.run(["agent", "hello"]);
     const after = invocationCount();
     gateAssertions(() => {
-      expect({ nonZero: code !== 0, namesSkill: NAMES_SKILL.test(stderr), newInvocations: after - before })
+      expect({ nonZero: exitedNonZero(code), namesSkill: NAMES_SKILL.test(stderr), newInvocations: after - before })
         .toEqual({ nonZero: true, namesSkill: true, newInvocations: 0 });
     });
   }, 60_000);
@@ -189,8 +194,8 @@ describe("claude-code goal gate, part 4: no unattended or in-app chat, and docto
         description: /^description:\s*\S/m.test(front),
         writeNext: body.includes("write next"),
         auto: /\bauto\b/.test(body),
-        noUp: /inkos up/.test(body),
-        noLoops: /loop/i.test(body) && /(cron|schedul)/i.test(body),
+        noUp: BANS("inkos up").test(body),
+        noLoops: BANS("loop").test(body) && BANS("(cron|schedul)").test(body),
       }).toEqual({ exists: true, name: true, description: true, writeNext: true, auto: true, noUp: true, noLoops: true });
     });
   });
@@ -201,7 +206,7 @@ describe("claude-code goal gate, part 4: no unattended or in-app chat, and docto
     const newInvocations = readFakeLog(project.logPath).filter((invocation) => !before.includes(invocation.index));
     gateAssertions(() => {
       expect({
-        nonZero: code !== 0,
+        nonZero: exitedNonZero(code),
         code: (stdout + stderr).includes("CLAUDE_CODE_NOT_SUBSCRIPTION"),
         invocations: newInvocations.length,
         userLines: newInvocations[0]?.stdinLines.length ?? -1,
