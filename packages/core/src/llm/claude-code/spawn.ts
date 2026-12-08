@@ -269,7 +269,13 @@ function attachStdout(control: RunControl): void {
     if (!line.trim()) return;
     control.events.onLine?.();
     let event: unknown;
-    try { event = JSON.parse(line); } catch { return; }
+    try {
+      event = JSON.parse(line);
+    } catch {
+      // Not a stream-json event (e.g. a CLI warning line): it still counted as
+      // activity above; the run's outcome comes from the result event or exit.
+      return;
+    }
     if (event && typeof event === "object" && !control.guardError) handleEvent(control, event as Record<string, unknown>);
   };
   control.child.stdout?.setEncoding("utf8");

@@ -44,7 +44,8 @@ function withState(fn) {
       fs.mkdirSync(lock);
       break;
     } catch {
-      if (Date.now() - started > 5000) { try { fs.rmdirSync(lock); } catch {} }
+      // A lock older than 5 s belongs to a killed invocation; take it over.
+      if (Date.now() - started > 5000) { try { fs.rmdirSync(lock); } catch { /* another waiter removed it */ } }
       Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5);
     }
   }
