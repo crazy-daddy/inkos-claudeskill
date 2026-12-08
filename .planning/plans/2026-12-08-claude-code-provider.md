@@ -264,10 +264,10 @@ Spec: "`POST /api/v1/daemon/start` and `POST /api/v1/agent` on a claude-code pro
 **Interfaces:**
 - Produces: `CONTINUE_SENTENCE = "Continue exactly from the end of <previous-assistant-output>; do not repeat any of it."`; `toClaudePrompt(messages: ReadonlyArray<LLMMessage>, images?: ReadonlyArray<ImageContent>): { systemPrompt: string; userContent: ClaudeUserBlock[] }`.
 
-- [ ] Write the failing tests: system messages `"A"`, `"B"` give `systemPrompt === "A\n\nB"`; `[user "u1", assistant "a1", user "u2"]` gives one text block containing, in order, `u1`, `<previous-assistant-output>a1</previous-assistant-output>`, `u2`, and `u2` followed by `CONTINUE_SENTENCE`; `[user "u1", user "u2"]` has no `CONTINUE_SENTENCE`; an image `{ type: "image", mimeType: "image/png", data: "AAA" }` becomes a second block `{ type: "image", source: { type: "base64", media_type: "image/png", data: "AAA" } }`; no non-system message throws.
-- [ ] Run `pnpm --filter @actalk/inkos-core exec vitest run src/__tests__/claude-code-messages.test.ts`; expect FAIL.
-- [ ] Implement `messages.ts`.
-- [ ] Run; expect PASS. `pnpm check`; commit.
+- [x] Write the failing tests: system messages `"A"`, `"B"` give `systemPrompt === "A\n\nB"`; `[user "u1", assistant "a1", user "u2"]` gives one text block containing, in order, `u1`, `<previous-assistant-output>a1</previous-assistant-output>`, `u2`, and `u2` followed by `CONTINUE_SENTENCE`; `[user "u1", user "u2"]` has no `CONTINUE_SENTENCE`; an image `{ type: "image", mimeType: "image/png", data: "AAA" }` becomes a second block `{ type: "image", source: { type: "base64", media_type: "image/png", data: "AAA" } }`; no non-system message throws.
+- [x] Run `pnpm --filter @actalk/inkos-core exec vitest run src/__tests__/claude-code-messages.test.ts`; expect FAIL.
+- [x] Implement `messages.ts`.
+- [x] Run; expect PASS. `pnpm check`; commit.
 
 ### Task 7: The `claude-code` client
 
