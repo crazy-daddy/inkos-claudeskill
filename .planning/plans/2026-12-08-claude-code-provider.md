@@ -221,7 +221,7 @@ Spec: "`POST /api/v1/daemon/start` and `POST /api/v1/agent` on a claude-code pro
 **Interfaces:**
 - Produces, exactly as the spec's `spawn.ts` section: `resolveClaudeBin(): { command: string; prefixArgs: string[] }`; `parseCmdShim(text: string, shimDir: string): string | undefined` (the `.js`/`.mjs` path a `%~dp0\…` npm shim points at); `bareToolName(name: string): string` (strips `mcp__inkos__`); `ClaudeUserBlock`, `ClaudeRunInput`, `ClaudeRunEvents`, `ClaudeRunResult`, `ClaudeRun`; `startClaude(input: ClaudeRunInput, events: ClaudeRunEvents): ClaudeRun`; `runClaude(input: ClaudeRunInput, events?: ClaudeRunEvents): Promise<ClaudeRunResult>`. `startClaude` rejects `done` with `LLMProviderRequestError` code `CLAUDE_CODE_NOT_SUBSCRIPTION` from the billing guard. Exported from `provider.ts`: `LLMProviderRequestError`.
 
-- [ ] Write the failing tests (fake installed on `process.env.PATH` for the file):
+- [x] Write the failing tests (fake installed on `process.env.PATH` for the file):
   - argv of a `runClaude({ model: "opus", systemPrompt: "S", userContent: [{ type: "text", text: "写下一章" }] })` invocation equals the spec's list in order: `-p --output-format stream-json --verbose --include-partial-messages --input-format stream-json --model opus --system-prompt S --tools "" --strict-mcp-config --setting-sources "" --disable-slash-commands --no-session-persistence`, with no `--bare` and no `--mcp-config`;
   - with `mcpUrl: "http://127.0.0.1:1/x"` and `allowedTools: ["a", "b"]` it adds `--mcp-config {"mcpServers":{"inkos":{"type":"http","url":"http://127.0.0.1:1/x"}}}` and `--allowedTools mcp__inkos__a,mcp__inkos__b`;
   - the invocation's `anthropicKeys` is `[]` while the test env holds `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_BASE_URL`; with `CLAUDE_CODE_USE_BEDROCK=1` in the test env, `useKeys` is `[]`; with `maxOutputTokens: 500` the fake saw `maxOutputTokens: "500"`; the child `cwd` is a fresh temp dir that is gone after `done`;
@@ -232,9 +232,9 @@ Spec: "`POST /api/v1/daemon/start` and `POST /api/v1/agent` on a claude-code pro
   - crash: entry `{ crash: true, responses: [{ text: "x" }] }` resolves `done` with `isError: true`, `exitCode: 3` and usage summed from the assistant events (review focus 2);
   - abort: aborting `signal` during a response kills the child, `done` resolves with `isError: true`, and the temp `cwd` is removed (review focus 3);
   - `parseCmdShim('@node "%~dp0\\fake-claude.mjs" %*', "C:\\b")` is `C:\b\fake-claude.mjs` (joined with `path.win32` on win32, `path.join` elsewhere; the test asserts the basename and dir); `bareToolName("mcp__inkos__submit_x")` is `"submit_x"`.
-- [ ] Run `pnpm --filter @actalk/inkos-core exec vitest run src/__tests__/claude-code-spawn.test.ts`; expect FAIL.
-- [ ] Implement `spawn.ts`. On Windows the MCP config goes in a temp file when the child runs through a shell; the user line is written only after `system:init` passes the billing guard.
-- [ ] Run; expect PASS. `pnpm check`; commit.
+- [x] Run `pnpm --filter @actalk/inkos-core exec vitest run src/__tests__/claude-code-spawn.test.ts`; expect FAIL.
+- [x] Implement `spawn.ts`. On Windows the MCP config goes in a temp file when the child runs through a shell; the user line is written only after `system:init` passes the billing guard.
+- [x] Run; expect PASS. `pnpm check`; commit.
 
 ### Task 5: Local MCP tool server
 

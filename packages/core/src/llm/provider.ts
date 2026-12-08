@@ -642,7 +642,7 @@ export function assertWithinContextWindow(params: {
 
 // === Error Wrapping ===
 
-class LLMProviderRequestError extends Error {
+export class LLMProviderRequestError extends Error {
   constructor(readonly code: string, message: string, cause: unknown, readonly status?: number) {
     super(message, { cause });
     this.name = "LLMProviderRequestError";

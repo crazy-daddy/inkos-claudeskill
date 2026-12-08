@@ -1,0 +1,345 @@
+// Spawning `claude -p` as InkOS's model (claude-code provider).
+// Ported from .planning/spikes/claude-p-mcp/spike.mjs (resolveBin/runChild),
+// which ran against the real CLI. Spec: .planning/specs/
+// 2026-12-08-claude-code-skills-design.md, "spawn.ts".
+import { spawn, execFileSync, type ChildProcess } from "node:child_process";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, posix, win32 } from "node:path";
+import { LLMProviderRequestError } from "../provider.js";
+
+export const CLAUDE_MCP_SERVER_NAME = "inkos";
+const TOOL_PREFIX = `mcp__${CLAUDE_MCP_SERVER_NAME}__`;
+const STRIPPED_ENV = [
+  "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL",
+  "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY",
+] as const;
+
+export type ClaudeUserBlock =
+  | { readonly type: "text"; readonly text: string }
+  | { readonly type: "image"; readonly source: { readonly type: "base64"; readonly media_type: string; readonly data: string } };
+
+export interface ClaudeRunInput {
+  readonly model: string;
+  readonly systemPrompt: string;
+  readonly userContent: ReadonlyArray<ClaudeUserBlock>;
+  readonly mcpUrl?: string;
+  readonly allowedTools?: ReadonlyArray<string>;
+  readonly maxOutputTokens?: number;
+  readonly signal?: AbortSignal;
+}
+
+export interface ClaudeRunEvents {
+  onAssistantBlock?(messageId: string, block: unknown, usage?: unknown): void;
+  onTextDelta?(delta: string): void;
+  onResult?(result: ClaudeRunResult): void;
+  onLine?(): void;
+}
+
+export interface ClaudeUsage {
+  readonly input: number;
+  readonly cacheCreation: number;
+  readonly cacheRead: number;
+  readonly output: number;
+}
+
+export interface ClaudeRunResult {
+  readonly text: string;
+  readonly usage: ClaudeUsage;
+  readonly rawUsage?: Record<string, unknown>;
+  readonly isError: boolean;
+  readonly apiError?: string;
+  readonly exitCode: number | null;
+  readonly sessionId?: string;
+}
+
+export interface ClaudeRun {
+  sendUser(blocks: ReadonlyArray<ClaudeUserBlock>): void;
+  end(): void;
+  kill(): void;
+  readonly done: Promise<ClaudeRunResult>;
+}
+
+export interface ClaudeBin {
+  readonly command: string;
+  readonly prefixArgs: string[];
+  /** Windows only: the bin is a shim that must run through the shell. */
+  readonly shell?: boolean;
+}
+
+/** Strips the MCP server prefix the CLI prints on tool_use blocks. */
+export function bareToolName(name: string): string {
+  return name.startsWith(TOOL_PREFIX) ? name.slice(TOOL_PREFIX.length) : name;
+}
+
+/** The .js/.mjs path an npm `%~dp0\…` .cmd shim points at. */
+export function parseCmdShim(text: string, shimDir: string): string | undefined {
+  const match = /%~?dp0%?\\([^"\s]*?\.m?js)\b/i.exec(text);
+  if (!match) return undefined;
+  return process.platform === "win32" ? win32.join(shimDir, match[1]!) : posix.join(shimDir, match[1]!);
+}
+
+/** Looks `claude` up on PATH. No env override: production has no test-binary switch. */
+export function resolveClaudeBin(): ClaudeBin {
+  if (process.platform !== "win32") return { command: "claude", prefixArgs: [] };
+  let hits: string[];
+  try {
+    hits = execFileSync("where", ["claude"], { encoding: "utf8", windowsHide: true }).split(/\r?\n/).filter(Boolean);
+  } catch {
+    return { command: "claude", prefixArgs: [], shell: true };
+  }
+  const exe = hits.find((hit) => /\.exe$/i.test(hit));
+  if (exe) return { command: exe, prefixArgs: [] };
+  const shim = hits.find((hit) => /\.cmd$/i.test(hit));
+  if (!shim) return { command: hits[0] ?? "claude", prefixArgs: [], shell: true };
+  const script = parseCmdShim(readFileSync(shim, "utf8"), win32.dirname(shim));
+  if (script && existsSync(script)) return { command: process.execPath, prefixArgs: [script] };
+  return { command: shim, prefixArgs: [], shell: true };
+}
+
+function claudeArgs(input: ClaudeRunInput, mcpConfigArg: string | undefined): string[] {
+  const args = [
+    "-p", "--output-format", "stream-json", "--verbose", "--include-partial-messages",
+    "--input-format", "stream-json", "--model", input.model, "--system-prompt", input.systemPrompt,
+    "--tools", "", "--strict-mcp-config", "--setting-sources", "", "--disable-slash-commands",
+    "--no-session-persistence",
+  ];
+  if (mcpConfigArg !== undefined) {
+    args.push("--mcp-config", mcpConfigArg);
+    args.push("--allowedTools", (input.allowedTools ?? []).map((name) => `${TOOL_PREFIX}${name}`).join(","));
+  }
+  return args;
+}
+
+function childEnv(maxOutputTokens: number | undefined): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = { ...process.env };
+  for (const key of STRIPPED_ENV) delete env[key];
+  if (maxOutputTokens !== undefined) env.CLAUDE_CODE_MAX_OUTPUT_TOKENS = String(maxOutputTokens);
+  return env;
+}
+
+const winQuote = (arg: string): string => (arg === ""
+  ? '""'
+  : /[\s"&|<>^()%!]/.test(arg) ? `"${arg.replace(/(\\*)"/g, '$1$1\\"').replace(/(\\+)$/, "$1$1")}"` : arg);
+
+function spawnChild(bin: ClaudeBin, args: string[], cwd: string, env: NodeJS.ProcessEnv): ChildProcess {
+  const full = [...bin.prefixArgs, ...args];
+  if (bin.shell) {
+    return spawn([winQuote(bin.command), ...full.map(winQuote)].join(" "), { cwd, env, shell: true, windowsHide: true });
+  }
+  return spawn(bin.command, full, { cwd, env, windowsHide: true, stdio: ["pipe", "pipe", "pipe"] });
+}
+
+function killTree(child: ChildProcess): void {
+  if (child.exitCode !== null || child.signalCode !== null) return;
+  if (process.platform === "win32" && child.pid !== undefined) {
+    try { execFileSync("taskkill", ["/pid", String(child.pid), "/T", "/F"], { windowsHide: true }); return; } catch { /* fall through */ }
+  }
+  child.kill("SIGKILL");
+}
+
+const ZERO_USAGE: ClaudeUsage = { input: 0, cacheCreation: 0, cacheRead: 0, output: 0 };
+
+function num(value: unknown): number {
+  return typeof value === "number" && Number.isFinite(value) ? value : 0;
+}
+
+function usageFrom(raw: unknown): ClaudeUsage {
+  const usage = (raw ?? {}) as Record<string, unknown>;
+  return {
+    input: num(usage.input_tokens),
+    cacheCreation: num(usage.cache_creation_input_tokens),
+    cacheRead: num(usage.cache_read_input_tokens),
+    output: num(usage.output_tokens),
+  };
+}
+
+function addUsage(a: ClaudeUsage, b: ClaudeUsage): ClaudeUsage {
+  return { input: a.input + b.input, cacheCreation: a.cacheCreation + b.cacheCreation, cacheRead: a.cacheRead + b.cacheRead, output: a.output + b.output };
+}
+
+function addRawUsage(sum: Record<string, unknown> | undefined, raw: unknown): Record<string, unknown> | undefined {
+  if (!raw || typeof raw !== "object") return sum;
+  if (!sum) return { ...(raw as Record<string, unknown>) };
+  const next = { ...sum };
+  for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
+    next[key] = typeof value === "number" && typeof next[key] === "number" ? (next[key] as number) + value : value;
+  }
+  return next;
+}
+
+/** Stream-json state of one `claude -p` child: text, usage and results. */
+class ClaudeStreamState {
+  text = "";
+  sessionId?: string;
+  results = 0;
+  resultUsage: ClaudeUsage = ZERO_USAGE;
+  rawUsage?: Record<string, unknown>;
+  last?: { isError: boolean; apiError?: string };
+  readonly messageUsage = new Map<string, ClaudeUsage>();
+
+  assistant(event: Record<string, unknown>, events: ClaudeRunEvents): void {
+    const message = (event.message ?? {}) as { id?: string; content?: unknown[]; usage?: unknown };
+    const id = message.id ?? "";
+    if (message.usage) this.messageUsage.set(id, usageFrom(message.usage));
+    for (const block of message.content ?? []) {
+      const typed = block as { type?: string; text?: string };
+      if (typed.type === "text" && typeof typed.text === "string") this.text += typed.text;
+      events.onAssistantBlock?.(id, block, message.usage);
+    }
+  }
+
+  result(event: Record<string, unknown>, exitCode: number | null): ClaudeRunResult {
+    this.results += 1;
+    this.resultUsage = addUsage(this.resultUsage, usageFrom(event.usage));
+    this.rawUsage = addRawUsage(this.rawUsage, event.usage);
+    const apiError = typeof event.api_error === "string" ? event.api_error : undefined;
+    this.last = { isError: event.is_error === true, ...(apiError ? { apiError } : {}) };
+    return this.snapshot(exitCode);
+  }
+
+  snapshot(exitCode: number | null, failed = false): ClaudeRunResult {
+    const usage = this.results > 0
+      ? this.resultUsage
+      : [...this.messageUsage.values()].reduce(addUsage, ZERO_USAGE);
+    return {
+      text: this.text,
+      usage,
+      ...(this.results > 0 && this.rawUsage ? { rawUsage: this.rawUsage } : {}),
+      isError: failed || !this.last || this.last.isError,
+      ...(this.last?.apiError ? { apiError: this.last.apiError } : {}),
+      exitCode,
+      ...(this.sessionId ? { sessionId: this.sessionId } : {}),
+    };
+  }
+}
+
+function userLine(blocks: ReadonlyArray<ClaudeUserBlock>): string {
+  return `${JSON.stringify({ type: "user", message: { role: "user", content: blocks } })}\n`;
+}
+
+function notSubscription(source: unknown): LLMProviderRequestError {
+  return new LLMProviderRequestError(
+    "CLAUDE_CODE_NOT_SUBSCRIPTION",
+    `claude reported apiKeySource "${String(source)}", not the Claude subscription login ("none"). `
+      + `InkOS stopped before sending a prompt so nothing is billed to an API account. Remove ${String(source)} `
+      + "from the environment Claude Code reads, or log in with `claude` using your subscription.",
+    undefined,
+  );
+}
+
+type RunControl = {
+  readonly child: ChildProcess;
+  readonly state: ClaudeStreamState;
+  readonly events: ClaudeRunEvents;
+  readonly input: ClaudeRunInput;
+  firstSent: boolean;
+  guardError?: Error;
+  killed: boolean;
+};
+
+function handleEvent(control: RunControl, event: Record<string, unknown>): void {
+  const { state, events } = control;
+  if (typeof event.session_id === "string") state.sessionId = event.session_id;
+  if (event.type === "system" && event.subtype === "init") {
+    if (event.apiKeySource !== "none") {
+      control.guardError = notSubscription(event.apiKeySource);
+      control.killed = true;
+      killTree(control.child);
+      return;
+    }
+    if (!control.firstSent) {
+      control.firstSent = true;
+      control.child.stdin?.write(userLine(control.input.userContent));
+    }
+    return;
+  }
+  if (event.type === "stream_event") {
+    const delta = (event.event as { delta?: { type?: string; text?: string } } | undefined)?.delta;
+    if (delta?.type === "text_delta" && typeof delta.text === "string") events.onTextDelta?.(delta.text);
+    return;
+  }
+  if (event.type === "assistant") return state.assistant(event, events);
+  if (event.type === "result") events.onResult?.(state.result(event, null));
+}
+
+function attachStdout(control: RunControl): void {
+  let buffer = "";
+  const flush = (line: string) => {
+    if (!line.trim()) return;
+    control.events.onLine?.();
+    let event: unknown;
+    try { event = JSON.parse(line); } catch { return; }
+    if (event && typeof event === "object" && !control.guardError) handleEvent(control, event as Record<string, unknown>);
+  };
+  control.child.stdout?.setEncoding("utf8");
+  control.child.stdout?.on("data", (chunk: string) => {
+    buffer += chunk;
+    let end: number;
+    while ((end = buffer.indexOf("\n")) >= 0) {
+      const line = buffer.slice(0, end);
+      buffer = buffer.slice(end + 1);
+      flush(line);
+    }
+  });
+  control.child.stdout?.on("end", () => { flush(buffer); buffer = ""; });
+}
+
+function settle(control: RunControl, cwd: string, signal: AbortSignal | undefined, onAbort: () => void): Promise<ClaudeRunResult> {
+  return new Promise((resolve, reject) => {
+    control.child.stderr?.resume();
+    control.child.on("error", (error) => {
+      control.guardError ??= new LLMProviderRequestError("CLAUDE_CODE_ERROR", `Could not start claude: ${error.message}`, error);
+    });
+    control.child.on("close", (code) => {
+      signal?.removeEventListener("abort", onAbort);
+      rmSync(cwd, { recursive: true, force: true });
+      if (control.guardError) return reject(control.guardError);
+      resolve(control.state.snapshot(code, control.killed || code !== 0));
+    });
+  });
+}
+
+/** Starts one `claude -p` run. The user line goes out after system:init passes the billing guard. */
+export function startClaude(input: ClaudeRunInput, events: ClaudeRunEvents): ClaudeRun {
+  const bin = resolveClaudeBin();
+  const cwd = mkdtempSync(join(tmpdir(), "inkos-claude-"));
+  let mcpConfigArg: string | undefined;
+  if (input.mcpUrl !== undefined) {
+    const config = JSON.stringify({ mcpServers: { [CLAUDE_MCP_SERVER_NAME]: { type: "http", url: input.mcpUrl } } });
+    if (bin.shell) {
+      mcpConfigArg = join(cwd, "inkos-mcp.json");
+      writeFileSync(mcpConfigArg, config);
+    } else mcpConfigArg = config;
+  }
+  const child = spawnChild(bin, claudeArgs(input, mcpConfigArg), cwd, childEnv(input.maxOutputTokens));
+  child.stdin?.on("error", () => { /* child gone; close reports it */ });
+  const control: RunControl = { child, state: new ClaudeStreamState(), events, input, firstSent: false, killed: false };
+  const kill = () => { control.killed = true; killTree(child); };
+  attachStdout(control);
+  const done = settle(control, cwd, input.signal, kill);
+  if (input.signal?.aborted) kill();
+  else input.signal?.addEventListener("abort", kill, { once: true });
+  return {
+    sendUser: (blocks) => { if (child.stdin?.writable) child.stdin.write(userLine(blocks)); },
+    end: () => { child.stdin?.end(); },
+    kill,
+    done,
+  };
+}
+
+/** One-shot run: ends stdin on the first result and returns the run's result. */
+export function runClaude(input: ClaudeRunInput, events: ClaudeRunEvents = {}): Promise<ClaudeRunResult> {
+  let run: ClaudeRun | undefined;
+  let ended = false;
+  run = startClaude(input, {
+    ...events,
+    onResult: (result) => {
+      events.onResult?.(result);
+      ended = true;
+      run?.end();
+    },
+  });
+  if (ended) run.end();
+  return run.done;
+}
