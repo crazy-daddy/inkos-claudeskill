@@ -18,6 +18,8 @@ import {
   resolveCliLanguage,
 } from "../localization.js";
 import type { LLMApiFormat } from "@actalk/inkos-core";
+import { usesClaudeCode } from "@actalk/inkos-core";
+import { claudeCodeDoctorChecks, readProjectLlm } from "./doctor-claude-code.js";
 
 function buildDoctorProbePlans(
   preferredApiFormat: LLMApiFormat | undefined,
@@ -114,6 +116,9 @@ export const doctorCommand = new Command("doctor")
     // doctor is not scoped to a book, so the language comes from the environment
     // (INKOS_LOCALE -> LC_ALL/LC_MESSAGES/LANG, default zh).
     const language = resolveCliLanguage();
+    const projectLlm = await readProjectLlm(root);
+    const claudeCode = usesClaudeCode(projectLlm);
+    checks.push({ name: "LLM Provider", ok: true, detail: typeof projectLlm?.provider === "string" ? projectLlm.provider : "not set" });
 
     if (opts.repairNodeRuntime) {
       const repair = await ensureNodeRuntimePinFiles(root);
@@ -160,11 +165,13 @@ export const doctorCommand = new Command("doctor")
         const globalContent = await readFile(GLOBAL_ENV_PATH, "utf-8");
         hasGlobal = globalContent.includes("INKOS_LLM_API_KEY=") && !globalContent.includes("your-api-key-here");
       } catch { /* no global config */ }
-      checks.push({
-        name: "Global Config",
-        ok: hasGlobal,
-        detail: hasGlobal ? `Found (${GLOBAL_ENV_PATH})` : "Not set. Run 'inkos config set-global'",
-      });
+      checks.push(claudeCode
+        ? { name: "Global Config", ok: true, detail: "not needed (claude-code)" }
+        : {
+          name: "Global Config",
+          ok: hasGlobal,
+          detail: hasGlobal ? `Found (${GLOBAL_ENV_PATH})` : "Not set. Run 'inkos config set-global'",
+        });
     }
 
     // 5. Check effective LLM config (Studio project base + env/CLI overlay, or legacy env)
@@ -193,12 +200,15 @@ export const doctorCommand = new Command("doctor")
       checks.push({
         name: "LLM API Key",
         ok: hasKey,
-        detail: apiKeyOptional
+        detail: claudeCode
+          ? "not needed (claude-code)"
+          : apiKeyOptional
           ? "Optional for local/self-hosted endpoint"
           : hasKey
             ? "Configured"
             : "Missing — save a Studio service key or set env for CLI/daemon/deploy",
       });
+      checks.push(...await claudeCodeDoctorChecks(root));
     }
 
     // 5. Check books directory

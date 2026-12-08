@@ -87,6 +87,8 @@ import {
   createExportBookTool,
   refusalOf,
   refuseChatUnderClaudeCode,
+  checkClaudeCodeCli,
+  usesClaudeCode,
   refuseDaemon,
   refuseRemoteStudioUnderClaudeCode,
   resolveSessionHarnessBinding,
@@ -6391,7 +6393,7 @@ export function createStudioServer(initialConfig: ProjectConfig, root: string, o
       // Hard overall budget so the diagnostics page never hangs on a slow /
       // rate-limited upstream — if we can't confirm connectivity quickly, report
       // it as not-connected rather than spinning.
-      const probe = await withTimeout(
+      const probe = usesClaudeCode(currentConfig.llm) ? await checkClaudeCodeCli() : await withTimeout(
         probeServiceCapabilities({
           root,
           service,

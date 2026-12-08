@@ -461,3 +461,38 @@ describe.skipIf(process.platform === "win32")("usage line on Ctrl+C", () => {
     expect(existsSync(usagePath)).toBe(true);
   }, 60_000);
 });
+
+describe("doctor on a claude-code project", () => {
+  let project: GateProject;
+  let stdout: string;
+
+  beforeAll(async () => {
+    project = await setupGateProject([{ when: { mode: "text" }, responses: [{ text: "OK" }] }]);
+    const configPath = join(project.root, "inkos.json");
+    const config = JSON.parse(readFileSync(configPath, "utf-8")) as Record<string, unknown>;
+    config.modelOverrides = { ...(config.modelOverrides as object | undefined), auditor: { model: "m", baseUrl: "https://api.anthropic.com/v1" } };
+    await writeFile(configPath, JSON.stringify(config, null, 2));
+    stdout = project.run(["doctor"], { ANTHROPIC_API_KEY: "sk-should-not-leak" }).stdout;
+  }, 60_000);
+
+  afterAll(async () => {
+    await project?.close();
+  });
+
+  it("names the provider first and needs no key or global config", () => {
+    expect(stdout.split("\n").find((line) => /^\s*\[(OK|!!)\]/.test(line))?.trim()).toBe("[OK] LLM Provider: claude-code");
+    expect(stdout).toContain("[OK] Global Config: not needed (claude-code)");
+    expect(stdout).toContain("[OK] LLM API Key: not needed (claude-code)");
+  });
+
+  it("checks the claude CLI and warns about the key and the overrides", () => {
+    expect(stdout).toContain("[OK] Claude Code CLI: 0.0.0 (fake)");
+    expect(stdout).toContain("[!!]   Claude Code hint: ANTHROPIC_API_KEY is set");
+    expect(stdout).toContain("[!!]   Override: auditor: HTTP override without apiKeyEnv sends no key");
+    expect(stdout).toContain("[!!]   Override: auditor: HTTP override to the Anthropic API is billed to an API account");
+  });
+
+  it("sends nothing to the HTTP endpoint", () => {
+    expect(project.tripwireRequests()).toEqual([]);
+  });
+});
