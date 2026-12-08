@@ -5,29 +5,20 @@
 
 ## For the operator
 
-### Wave 2 planned (2026-12-08)
+### Wave 2 built (2026-12-08)
 
-- **This wave builds:** every kind of InkOS step runs through `claude -p` against the fake: review steps with their supporting tools, readback and changing tool lists; free-text and long-form steps with continuation, retry rules and the usage-limit stop; silence and size limits on both paths. A project with `provider: "claude-code"` loads without a key and ignores leftover API settings, per-agent HTTP overrides still work, and `inkos init` writes a claude-code project with Opus and Sonnet for small steps.
-- **Left after it:** wave 3 (CLI and Studio wiring, disabled chat and daemon, doctor, usage log, the `inkos` skill, gate parts 1-3), then your manual run.
-- **Changed since the last entry:** your OK on the four wave-1 mechanisms is recorded under Rulings. Wave 1's findings are folded in: Claude sees refusal codes as JSON, the structured path gets the idle kill, and two new assumption rows for your manual run.
-- **Goal gate:** parts 5, 6 and 6b are written first, as tests that fail today.
-  - Part 5 ("the result is "PART-ONE\nPART-TWO" … carries `CLAUDE_CODE_MAX_OUTPUT_TOKENS`"): differs: no.
-  - Part 6 ("after `lookup` returns, a `list_changed` push and a `tools/list` holding only `record_input` …"): differs: no.
-  - Part 6b ("the stub receives one request with `Authorization: Bearer k1` and the other steps reach the fake"): differs slightly. The audit is a real pipeline review. The "other step" is one small classifier the test runs under the composer's name, because a short review may make no other model call.
-- **Deviations:**
-  - A usage-limit result stops the command on structured steps too, not only on text steps. Your "stop on usage limit" rule then holds for every step.
-- **Questions:**
-  - Part 6b's test setup above:
-    - Accept (recommended): built as described.
-    - Change: say how, and it changes before the build.
-  - Command-line model flags on a claude-code project (your "ignore leftover API settings" rule doesn't mention them):
-    - `--model` still works, and the other LLM flags are ignored with a warning (recommended). You can try a model for one command.
-    - Every flag is ignored, and the project's model always wins.
-  - Two wave-1 behaviours wave 2 builds on, still unconfirmed:
-    - A refused tool call shows Claude the error code as JSON. The API path shows only the message.
-    - When `claude` fails, the error includes the last lines of its stderr, for example a login problem.
-    - Confirm both (recommended), or name one to undo.
-- **Next:** Questions answered (see Rulings). Start `harness:build` with this plan's path.
+- **Works now:** every kind of InkOS step runs through `claude -p` in the tests: review steps with their supporting tools, readback and changing tool lists; plain-text and long-form steps with continuation; retry once on overload, stop on a usage limit; silence, size and output-cap limits. A project set to `claude-code` loads with no key and ignores leftover API settings (`--model` still works), per-agent HTTP overrides beside it get their own key, and `inkos init` now makes a claude-code project on Opus with Sonnet for the composer. Nothing has run against a real `claude` yet; that is your manual run after wave 3.
+- **Careful until wave 3:** don't run `inkos up` (or Studio's daemon start) on a claude-code project. It now starts and makes model calls unattended; wave 3's guard is what stops it.
+- **Goal gate:** 4 of 7 parts green (5, 6, 6b, plus part 4's doctor test, which went green a wave early). Parts 1-3 and the rest of part 4 are wave 3; part 7 is your manual run. Parts 5, 6 and 6b match the spec's wording; 6b's test setup is as you accepted.
+- **Decide:**
+  1. Bare `opus`/`sonnet`/`haiku` model overrides on a project that runs on an HTTP provider are skipped (recommended). Without that, a project you switch from claude-code to an HTTP provider would send "sonnet" to that API and the composer step would fail. The catch: if you ever run a gateway that really serves models under those bare names, such an override is ignored silently. Yes keeps the skip; or say "warn" (doctor also prints a line) or "undo" (the override applies and you remove it yourself after a switch).
+- **Approve:** nothing.
+- **Confirm:**
+  - Setting `INKOS_LLM_STREAM_IDLE_TIMEOUT_MS` in your shell overrides the claude-code silence limit (`claudeCodeIdleTimeoutMs`, 5 min), as it does for every provider.
+  - `--api-format` and `--no-stream` do nothing on a claude-code project and print no warning (your ruling's warning names only `--service`, `--llm-base-url` and `--api-key-env`).
+- **Blocked:** nothing.
+- **Review:** ready after one fix (the Sonnet override above), re-review ready; of the 13 unlisted items it raised, 10 were ones the build had missed (all now recorded).
+- **Next:** start `harness:plan` with this plan's path, after answering Decide and Confirm.
 
 ## Rulings
 
@@ -415,7 +406,7 @@ Built 2026-12-08 on branch `claude/project-thread-i7aarn` (base `88f0c84`, from 
 - `constants.ts`: `CLAUDE_CODE_DEFAULT_IDLE_TIMEOUT_MS = 300_000`. `client.ts`: `claudeCodeIdleTimeoutMs(client: LLMClient): number`; `createClaudeCodeClient` keeps `defaults.extra = config.extra ?? {}`.
 - `provider.ts`: the four dispatch edits of Task 14 (transport choice, claude-code idle default, `canReplay` with a per-call `claudeCodeReplays` counter, first line of `isRetryableLLMError`).
 - `llm/claude-code/project-config.ts` (new): `resolveClaudeCodeProjectConfig(config: Record<string, unknown>, input: ResolveEffectiveLLMConfigInput): EffectiveLLMConfigResult`; `CLAUDE_CODE_IGNORED_FLAGS_WARNING = "claude-code project: --service, --llm-base-url and --api-key-env are ignored."`. Called from the first line after `readProjectConfig` in `resolveEffectiveLLMConfig`.
-- `llm/claude-code/overrides.ts` (new): `claudeCodeOverrideWarnings(modelOverrides: Record<string, string | AgentLLMOverride> | undefined): string[]`; `isStaleClaudeCodeAlias(override: unknown, clientProvider: string): boolean` (review fix: true for a string override `opus`/`sonnet`/`haiku` while the client is not claude-code), used on the first line of `PipelineRunner.resolveOverride`. Both new functions exported from `packages/core/src/index.ts`.
+- `llm/claude-code/overrides.ts` (new): `claudeCodeOverrideWarnings(modelOverrides: Record<string, string | AgentLLMOverride> | undefined): string[]`; `isStaleClaudeCodeAlias(override: unknown, clientProvider: string): boolean` (review fix: true for a string override `opus`/`sonnet`/`haiku` while the client is not claude-code), used on the first line of `PipelineRunner.resolveOverride`. `claudeCodeOverrideWarnings` and `resolveClaudeCodeProjectConfig` are exported from `packages/core/src/index.ts`; `isStaleClaudeCodeAlias` is not.
 - `isApiKeyOptionalForEndpoint` returns `true` for `provider: "claude-code"`. `PipelineRunner.resolveOverride`: an object override with `baseUrl` and no `provider` on a claude-code base becomes provider `"custom"`.
 - CLI: `export const CLAUDE_CODE_DEFAULT_MODEL_OVERRIDES: Record<string, string> = { composer: "sonnet" }` in `packages/cli/src/project-bootstrap.ts`; `buildProjectConfig` writes `llm: { provider: "claude-code", service: "custom", configSource: "env", model: "opus", baseUrl: "", apiFormat: "chat", stream: true }` and `modelOverrides: { composer: "sonnet" }`. `commands/init.ts`: module-local `isClaudeCodeProject(projectDir)`.
 - Tests: `packages/core/src/__tests__/claude-code.flow.test.ts` (parts 5, 6, 6b, all graduated), `claude-code-text.flow.test.ts`, `claude-code-review.flow.test.ts`, `claude-code-config.test.ts`; new `describe` blocks in `claude-code-worker.flow.test.ts` ("supporting tools", "budget text and readback", "limits") with a `probeTool(options)` helper.
@@ -457,6 +448,7 @@ Built 2026-12-08 on branch `claude/project-thread-i7aarn` (base `88f0c84`, from 
 - Fake: `writeStderr()` (stderr is written on the crash exit and on shutdown) and a `hung` flag (the hang applies once, before the first response).
 - `isStaleClaudeCodeAlias` and its call in `resolveOverride` (review fix, major): every new project gets `{ composer: "sonnet" }`; after the operator switches the project to an HTTP provider, `"sonnet"` would have been sent as the model id to the HTTP API and the composer step would fail. A string override `opus`, `sonnet` or `haiku` is now skipped unless the client is claude-code (no HTTP API takes those bare ids).
 - Found by the review, internal: the usage-limit message falls back to `"limit"`; `matchCall` uses `currentResponseId ?? "unmatched"` as the id prefix of an unmatched call; `callCount` numbers tool-call ids across the session; `workerFailure` returns `Error` (was `WorkerError`); the fake prints `api_error_status` only on error results; the fake test's `Child` gained `stderr`; the worker test's `client()` gained an optional `extra`; `init.ts` has second import lines from `node:fs/promises` and `node:path`.
+- Found by the re-review, observable: a string override of exactly `opus`, `sonnet` or `haiku` on a non-claude-code client is skipped without a warning, including one set on purpose for a gateway that defines those names (put to the operator under Decide).
 - Found by the review, observable: env timeout precedence and the silently ignored `--api-format`/`--no-stream` (see Found).
 - Changed assertion: Task 13's `calls[2]` text check is `stringContaining`, because of the budget block (see Found).
 - Process: `pnpm check` ran in a separate git worktree (`/tmp/wt`) so test files written for the next task could not leak into a running check. Task 10 was committed before its check finished (it was then green); Tasks 11-13 share one commit, because Task 12 edits the same functions as Task 11.

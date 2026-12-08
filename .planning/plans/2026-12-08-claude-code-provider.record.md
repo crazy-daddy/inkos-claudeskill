@@ -294,3 +294,38 @@ Structured path (`packages/core/src/agent/claude-code-worker.ts`):
 
 - No blocks. No fallback row fired (all rows need a real run).
 - Per-task `pnpm check` was not run after Tasks 2, 4, 5, 6 and 7 (each ran its own tests, `tsc --noEmit` and the audit step); full `pnpm check` ran green after Tasks 1, 3 and 8.
+
+### Wave 2 planned (2026-12-08) (operator entry, replaced by Wave 2 built)
+
+- **This wave builds:** every kind of InkOS step runs through `claude -p` against the fake: review steps with their supporting tools, readback and changing tool lists; free-text and long-form steps with continuation, retry rules and the usage-limit stop; silence and size limits on both paths. A project with `provider: "claude-code"` loads without a key and ignores leftover API settings, per-agent HTTP overrides still work, and `inkos init` writes a claude-code project with Opus and Sonnet for small steps.
+- **Left after it:** wave 3 (CLI and Studio wiring, disabled chat and daemon, doctor, usage log, the `inkos` skill, gate parts 1-3), then your manual run.
+- **Changed since the last entry:** your OK on the four wave-1 mechanisms is recorded under Rulings. Wave 1's findings are folded in: Claude sees refusal codes as JSON, the structured path gets the idle kill, and two new assumption rows for your manual run.
+- **Goal gate:** parts 5, 6 and 6b are written first, as tests that fail today.
+  - Part 5 ("the result is "PART-ONE\nPART-TWO" … carries `CLAUDE_CODE_MAX_OUTPUT_TOKENS`"): differs: no.
+  - Part 6 ("after `lookup` returns, a `list_changed` push and a `tools/list` holding only `record_input` …"): differs: no.
+  - Part 6b ("the stub receives one request with `Authorization: Bearer k1` and the other steps reach the fake"): differs slightly. The audit is a real pipeline review. The "other step" is one small classifier the test runs under the composer's name, because a short review may make no other model call.
+- **Deviations:**
+  - A usage-limit result stops the command on structured steps too, not only on text steps. Your "stop on usage limit" rule then holds for every step.
+- **Questions:**
+  - Part 6b's test setup above:
+    - Accept (recommended): built as described.
+    - Change: say how, and it changes before the build.
+  - Command-line model flags on a claude-code project (your "ignore leftover API settings" rule doesn't mention them):
+    - `--model` still works, and the other LLM flags are ignored with a warning (recommended). You can try a model for one command.
+    - Every flag is ignored, and the project's model always wins.
+  - Two wave-1 behaviours wave 2 builds on, still unconfirmed:
+    - A refused tool call shows Claude the error code as JSON. The API path shows only the message.
+    - When `claude` fails, the error includes the last lines of its stderr, for example a login problem.
+    - Confirm both (recommended), or name one to undo.
+- **Next:** Questions answered (see Rulings). Start `harness:build` with this plan's path.
+
+## Wave 2 final report (2026-12-08)
+
+Result: wave 2 done
+Goal gate: red overall (parts 1-3 and most of part 4 are wave 3); parts 5, 6, 6b and part 4's doctor test graduated; each planted violation failed its tests as expected
+Checks: pnpm check: passed at a7e0fc3 and after the review fix (see branch)
+Fallbacks fired: none
+Blocks: none
+Deviations from the plan: Task 10 committed before its check finished (then green); Tasks 11-13 in one commit; Task 13 asserts the result text with stringContaining (budget block); part 4's doctor test graduated in Task 17; review fix isStaleClaudeCodeAlias added
+Review: ready after fixes, 2 cycles (wave review, re-review: ready); rejected findings: "counts tool calls as activity" can be strengthened: the fake's tool_use/tool_result lines bracket each call, so no longer call separates the hooks; others recorded, not fixed (see Wave 2 result, Open)
+Needs the operator: Decide 1 (alias overrides on HTTP projects); Confirm 2 items
