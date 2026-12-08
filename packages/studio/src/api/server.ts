@@ -169,6 +169,7 @@ import {
   type ConfirmedCapabilityBinding,
 } from "@actalk/inkos-core";
 import { executeWithClaudeUsage as executeExplicitCapabilityTool } from "./claude-code-usage.js";
+import { claudeCodeModelOf } from "./claude-code-model-page.js";
 import { isConfirmedProductionAction } from "../shared/confirmed-production.js";
 import { summarizeToolResult } from "../shared/tool-result.js";
 import { access, mkdir, readFile, readdir, rename, rm, stat, lstat, writeFile } from "node:fs/promises";
@@ -1894,11 +1895,6 @@ async function loadRawConfig(root: string): Promise<Record<string, unknown>> {
 
 async function saveRawConfig(root: string, config: Record<string, unknown>): Promise<void> {
   await writeFile(join(root, "inkos.json"), JSON.stringify(config, null, 2), "utf-8");
-}
-
-/** The Claude Code model of a claude-code project, for Studio's model page. */
-function claudeCodeModelOf(llm: Record<string, unknown>): { model: string } | null {
-  return usesClaudeCode(llm) ? { model: typeof llm.model === "string" ? llm.model : "" } : null;
 }
 
 function unquoteEnvValue(value: string): string {
