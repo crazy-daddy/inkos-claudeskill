@@ -60,7 +60,14 @@ Every gate test uses the vitest helpers from Task 1 (`gateAssertions`, `gateTest
 - Spec wording: "`inkos up` and `inkos agent "hello"` each exit non-zero with stderr naming the `inkos` skill, and the fake log gains no invocation. `inkos doctor` reports no API-key failure and a passing ping, which adds one text-mode invocation." / "After `inkos init`, the project's `.claude/skills/inkos/SKILL.md` exists, has `name` and `description` frontmatter, and its body mentions `write next`, `auto`, the ban on `inkos up` and the ban on loops and schedules." / "Billing guard: with `FAKE_CLAUDE_API_KEY_SOURCE=ANTHROPIC_API_KEY`, `inkos write next gate` exits non-zero with `CLAUDE_CODE_NOT_SUBSCRIPTION`, and the fake log shows the invocation received no user line." / "Studio …: `POST /api/v1/daemon/start` and `POST /api/v1/agent` on a claude-code project return 409 with the disabled text, and the fake log gains no invocation."
 - Runs through: exists today: `inkos init`, `inkos up`, `inkos agent`, `inkos doctor`, `inkos write next`, Studio's `createStudioServer`. Written by Task 3.
 - Test: Task 3 lists the gate tests and their assertions.
-- Fails today with: recorded by Task 3, per gate test.
+- Fails today with (recorded by Task 3, 2026-12-08; the observed object of each zone):
+  - `part4: inkos up refuses and names the skill`: `{"nonZero":true,"namesSkill":false,"newInvocations":0}` (the daemon starts and is killed at the 20 s timeout).
+  - `part4: inkos agent refuses and names the skill`: `{"nonZero":true,"namesSkill":false,"newInvocations":0}`.
+  - `part4: doctor is clean and pings once`: `{"keyFailure":false,"pingOk":false,"newTextInvocations":0}`.
+  - `part4: init installs the inkos skill`: `{"exists":false,"name":false,"description":false,"writeNext":false,"auto":false,"noUp":false,"noLoops":false}`.
+  - `part4: billing guard stops before the prompt`: `{"nonZero":true,"code":false,"invocations":0,"userLines":-1}`.
+  - `part4: studio daemon start refuses`: `{"status":500,"namesSkill":false,"newInvocations":0}`.
+  - `part4: studio agent refuses`: `{"status":400,"namesSkill":false,"newInvocations":0}`.
 - Planted violation: remove the guard call in `daemon.ts` (run at graduation in wave 3).
 - Differs from the spec wording: no.
 
@@ -188,22 +195,22 @@ Every gate test uses the vitest helpers from Task 1 (`gateAssertions`, `gateTest
 Each step below writes one `markedGateTest`. Setup runs the command; the zone compares one object.
 
 Spec: "`inkos up` and `inkos agent "hello"` each exit non-zero with stderr naming the `inkos` skill, and the fake log gains no invocation."
-- [ ] `part4: inkos up refuses and names the skill`: `run(["up"], {}, 20_000)`; zone `expect({ nonZero: code !== 0, namesSkill: /\binkos\b.*skill|skill.*\binkos\b/i.test(stderr), newInvocations: after - before }).toEqual({ nonZero: true, namesSkill: true, newInvocations: 0 })`. Setup kills a still-running daemon on timeout and runs `inkos down`.
-- [ ] `part4: inkos agent refuses and names the skill`: `run(["agent", "hello"])`; the same zone.
+- [x] `part4: inkos up refuses and names the skill`: `run(["up"], {}, 20_000)`; zone `expect({ nonZero: code !== 0, namesSkill: /\binkos\b.*skill|skill.*\binkos\b/i.test(stderr), newInvocations: after - before }).toEqual({ nonZero: true, namesSkill: true, newInvocations: 0 })`. Setup kills a still-running daemon on timeout and runs `inkos down`.
+- [x] `part4: inkos agent refuses and names the skill`: `run(["agent", "hello"])`; the same zone.
 
 Spec: "`inkos doctor` reports no API-key failure and a passing ping, which adds one text-mode invocation."
-- [ ] `part4: doctor is clean and pings once`: `run(["doctor"])`; zone `expect({ keyFailure: /\[!!\] (Global Config|LLM API Key)/.test(stdout), pingOk: /\[OK\] API Connectivity/.test(stdout), newTextInvocations }).toEqual({ keyFailure: false, pingOk: true, newTextInvocations: 1 })`, where `newTextInvocations` counts new invocations without `--mcp-config`.
+- [x] `part4: doctor is clean and pings once`: `run(["doctor"])`; zone `expect({ keyFailure: /\[!!\] (Global Config|LLM API Key)/.test(stdout), pingOk: /\[OK\] API Connectivity/.test(stdout), newTextInvocations }).toEqual({ keyFailure: false, pingOk: true, newTextInvocations: 1 })`, where `newTextInvocations` counts new invocations without `--mcp-config`.
 
 Spec: "After `inkos init`, the project's `.claude/skills/inkos/SKILL.md` exists, has `name` and `description` frontmatter, and its body mentions `write next`, `auto`, the ban on `inkos up` and the ban on loops and schedules."
-- [ ] `part4: init installs the inkos skill`: setup reads the file (missing → `null`); zone `expect({ exists, name: /^name:\s*\S/m.test(front), description: /^description:\s*\S/m.test(front), writeNext: body.includes("write next"), auto: /\bauto\b/.test(body), noUp: /inkos up/.test(body), noLoops: /loop/i.test(body) && /(cron|schedul)/i.test(body) }).toEqual({ exists: true, name: true, description: true, writeNext: true, auto: true, noUp: true, noLoops: true })`.
+- [x] `part4: init installs the inkos skill`: setup reads the file (missing → `null`); zone `expect({ exists, name: /^name:\s*\S/m.test(front), description: /^description:\s*\S/m.test(front), writeNext: body.includes("write next"), auto: /\bauto\b/.test(body), noUp: /inkos up/.test(body), noLoops: /loop/i.test(body) && /(cron|schedul)/i.test(body) }).toEqual({ exists: true, name: true, description: true, writeNext: true, auto: true, noUp: true, noLoops: true })`.
 
 Spec: "Billing guard: with `FAKE_CLAUDE_API_KEY_SOURCE=ANTHROPIC_API_KEY`, `inkos write next gate` exits non-zero with `CLAUDE_CODE_NOT_SUBSCRIPTION`, and the fake log shows the invocation received no user line."
-- [ ] `part4: billing guard stops before the prompt`: `run(["write", "next", "gate"], { FAKE_CLAUDE_API_KEY_SOURCE: "ANTHROPIC_API_KEY" })`; zone `expect({ nonZero: code !== 0, code: (stdout + stderr).includes("CLAUDE_CODE_NOT_SUBSCRIPTION"), invocations: newInvocations.length, userLines: newInvocations[0]?.stdinLines.length ?? -1 }).toEqual({ nonZero: true, code: true, invocations: 1, userLines: 0 })`.
+- [x] `part4: billing guard stops before the prompt`: `run(["write", "next", "gate"], { FAKE_CLAUDE_API_KEY_SOURCE: "ANTHROPIC_API_KEY" })`; zone `expect({ nonZero: code !== 0, code: (stdout + stderr).includes("CLAUDE_CODE_NOT_SUBSCRIPTION"), invocations: newInvocations.length, userLines: newInvocations[0]?.stdinLines.length ?? -1 }).toEqual({ nonZero: true, code: true, invocations: 1, userLines: 0 })`.
 
 Spec: "`POST /api/v1/daemon/start` and `POST /api/v1/agent` on a claude-code project return 409 with the disabled text, and the fake log gains no invocation."
-- [ ] In the Studio file, setup writes `inkos.json` with `llm: { provider: "claude-code", service: "custom", configSource: "env", model: "opus", baseUrl: "", apiFormat: "chat", stream: true }`, installs the fake on `process.env` for the test, and calls `createStudioServer({} as never, root).request(...)`. `part4: studio daemon start refuses`: zone `expect({ status, namesSkill, newInvocations }).toEqual({ status: 409, namesSkill: true, newInvocations: 0 })`; setup calls `POST /api/v1/daemon/stop` afterwards if a daemon started. `part4: studio agent refuses`: `POST /api/v1/agent` with `{ instruction: "hello" }`, same zone.
-- [ ] Run `pnpm --filter @actalk/inkos test:flows` and `pnpm --filter @actalk/inkos-studio exec vitest run src/__tests__/claude-code-guards.flow.test.ts`; every part-4 test reports XFAIL (passes). For each, record the failing line of its zone under "Fails today with" in Goal gate part 4. A setup failure is repaired here until the test is red inside its zone.
-- [ ] `pnpm check`; commit. The part-4 tests are frozen from here.
+- [x] In the Studio file, setup writes `inkos.json` with `llm: { provider: "claude-code", service: "custom", configSource: "env", model: "opus", baseUrl: "", apiFormat: "chat", stream: true }`, installs the fake on `process.env` for the test, and calls `createStudioServer({} as never, root).request(...)`. `part4: studio daemon start refuses`: zone `expect({ status, namesSkill, newInvocations }).toEqual({ status: 409, namesSkill: true, newInvocations: 0 })`; setup calls `POST /api/v1/daemon/stop` afterwards if a daemon started. `part4: studio agent refuses`: `POST /api/v1/agent` with `{ instruction: "hello" }`, same zone.
+- [x] Run `pnpm --filter @actalk/inkos test:flows` and `pnpm --filter @actalk/inkos-studio exec vitest run src/__tests__/claude-code-guards.flow.test.ts`; every part-4 test reports XFAIL (passes). For each, record the failing line of its zone under "Fails today with" in Goal gate part 4. A setup failure is repaired here until the test is red inside its zone.
+- [x] `pnpm check`; commit. The part-4 tests are frozen from here.
 
 ### Task 4: Spawning `claude -p`
 

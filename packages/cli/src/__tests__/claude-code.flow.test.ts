@@ -1,0 +1,211 @@
+// Goal gate for the claude-code provider, run against the built CLI
+// (packages/cli/dist/index.js) with the fake `claude` first on PATH.
+// Spec: .planning/specs/2026-12-08-claude-code-skills-design.md, "Goal gate".
+// Parts 1-3 are added here in wave 3.
+import { spawn, spawnSync, type ChildProcess } from "node:child_process";
+import { once } from "node:events";
+import { existsSync, readFileSync } from "node:fs";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { afterAll, beforeAll, describe, expect } from "vitest";
+import {
+  StateManager,
+  createInitialRuntimeState,
+  createWorkManifest,
+  saveWorkManifest,
+} from "@actalk/inkos-core";
+import { gateAssertions, markedGateTest } from "./helpers/gate.js";
+import { installFakeClaude, readFakeLog, type FakeScriptEntry } from "./helpers/fake-claude.js";
+
+const testDir = dirname(fileURLToPath(import.meta.url));
+const cliEntry = resolve(testDir, "..", "..", "dist", "index.js");
+
+type RunResult = { code: number | null; stdout: string; stderr: string };
+type GateProject = {
+  root: string;
+  env: Record<string, string>;
+  logPath: string;
+  tripwireRequests(): string[];
+  run(args: string[], extraEnv?: Record<string, string>, timeoutMs?: number): RunResult;
+  close(): Promise<void>;
+};
+
+// The tripwire runs in its own process: `run` uses spawnSync, which blocks this
+// process's event loop, so an in-process server could never answer the CLI.
+const TRIPWIRE_SOURCE = `
+const http = require("node:http");
+const fs = require("node:fs");
+const [, logPath] = process.argv;
+const server = http.createServer((request, response) => {
+  fs.appendFileSync(logPath, JSON.stringify({ method: request.method, url: request.url }) + "\\n");
+  request.resume();
+  response.writeHead(401, { "Content-Type": "application/json" });
+  response.end(JSON.stringify({ error: { type: "authentication_error", message: "tripwire" } }));
+});
+server.listen(0, "127.0.0.1", () => process.stdout.write(String(server.address().port) + "\\n"));
+`;
+
+async function startTripwire(dir: string): Promise<{ child: ChildProcess; port: number; requests(): string[] }> {
+  const logPath = join(dir, "tripwire.jsonl");
+  const child = spawn(process.execPath, ["-e", TRIPWIRE_SOURCE, logPath], { stdio: ["ignore", "pipe", "inherit"] });
+  const [chunk] = await once(child.stdout!, "data") as [Buffer];
+  const port = Number(chunk.toString("utf8").trim());
+  const requests = () => existsSync(logPath)
+    ? readFileSync(logPath, "utf8").split("\n").filter(Boolean).map((line) => {
+      const entry = JSON.parse(line) as { method: string; url: string };
+      return `${entry.method} ${entry.url}`;
+    })
+    : [];
+  return { child, port, requests };
+}
+
+async function setupGateBook(root: string): Promise<void> {
+  const id = "gate";
+  const state = new StateManager(root);
+  const bookDir = state.bookDir(id);
+  const now = new Date().toISOString();
+  await saveWorkManifest(root, createWorkManifest({ id, title: "Gate", profileId: "longform-novel", language: "en" }));
+  await state.saveBookConfig(id, {
+    id, title: "Gate", genre: "general", platform: "other", status: "active", targetChapters: 1,
+    chapterWordCount: 20, minChapterLength: 1, maxChapterLength: 30, language: "en", createdAt: now, updatedAt: now,
+  });
+  await mkdir(join(bookDir, "story/outline"), { recursive: true });
+  const files: Record<string, string> = {
+    "outline/story_frame.md": "The witness leaves with the key.",
+    "outline/volume_map.md": "One departure scene.",
+    "book_rules.md": "Preserve the ledger closing.",
+    "book_rules.json": JSON.stringify({ version: "2", prohibitions: [], enableFullCastTracking: false, allowedDeviations: [] }),
+  };
+  for (const [name, content] of Object.entries(files)) await writeFile(join(bookDir, "story", name), content);
+  await createInitialRuntimeState({ bookDir, language: "en" });
+  await state.saveChapterIndex(id, []);
+  await state.snapshotState(id, 0);
+}
+
+async function setupGateProject(script: FakeScriptEntry[] = []): Promise<GateProject> {
+  const base = await mkdtemp(join(tmpdir(), "inkos-claude-code-gate-"));
+  const root = join(base, "project");
+  const home = join(base, "home");
+  const bin = join(base, "bin");
+  await Promise.all([mkdir(root), mkdir(join(home, ".inkos"), { recursive: true }), mkdir(bin)]);
+  const tripwire = await startTripwire(base);
+  await writeFile(join(home, ".inkos", ".env"), [
+    "INKOS_LLM_PROVIDER=anthropic",
+    `INKOS_LLM_BASE_URL=http://127.0.0.1:${tripwire.port}`,
+    "INKOS_LLM_API_KEY=sk-tripwire",
+    "",
+  ].join("\n"));
+  const fake = await installFakeClaude(bin, script);
+  const inherited = Object.fromEntries(Object.entries(process.env)
+    .filter(([key]) => !key.startsWith("INKOS_")) as Array<[string, string]>);
+  const env: Record<string, string> = { ...inherited, ...fake.env, HOME: home, USERPROFILE: home };
+
+  const run = (args: string[], extraEnv: Record<string, string> = {}, timeoutMs = 60_000): RunResult => {
+    const result = spawnSync(process.execPath, [cliEntry, ...args], {
+      cwd: root, env: { ...env, ...extraEnv }, encoding: "utf-8", timeout: timeoutMs,
+    });
+    return { code: result.status, stdout: result.stdout ?? "", stderr: result.stderr ?? "" };
+  };
+
+  const init = run(["init"]);
+  if (init.code !== 0) throw new Error(`inkos init failed: ${init.stderr || init.stdout}`);
+  await setupGateBook(root);
+
+  return {
+    root, env, logPath: fake.logPath, tripwireRequests: tripwire.requests, run,
+    close: async () => {
+      tripwire.child.kill();
+      await rm(base, { recursive: true, force: true });
+    },
+  };
+}
+
+const NAMES_SKILL = /\binkos\b.*skill|skill.*\binkos\b/i;
+
+describe("claude-code goal gate, part 4: no unattended or in-app chat, and doctor is clean", () => {
+  let project: GateProject;
+
+  beforeAll(async () => {
+    project = await setupGateProject([
+      { when: { mode: "text" }, responses: [{ text: "OK" }] },
+      { when: { mode: "text" }, responses: [{ text: "OK" }] },
+    ]);
+  }, 60_000);
+
+  afterAll(async () => {
+    await project?.close();
+  });
+
+  const invocationCount = () => readFakeLog(project.logPath).length;
+
+  markedGateTest("part4: inkos up refuses and names the skill", () => {
+    const before = invocationCount();
+    const { code, stderr } = project.run(["up"], {}, 20_000);
+    project.run(["down"]);
+    const after = invocationCount();
+    gateAssertions(() => {
+      expect({ nonZero: code !== 0, namesSkill: NAMES_SKILL.test(stderr), newInvocations: after - before })
+        .toEqual({ nonZero: true, namesSkill: true, newInvocations: 0 });
+    });
+  }, 60_000);
+
+  markedGateTest("part4: inkos agent refuses and names the skill", () => {
+    const before = invocationCount();
+    const { code, stderr } = project.run(["agent", "hello"]);
+    const after = invocationCount();
+    gateAssertions(() => {
+      expect({ nonZero: code !== 0, namesSkill: NAMES_SKILL.test(stderr), newInvocations: after - before })
+        .toEqual({ nonZero: true, namesSkill: true, newInvocations: 0 });
+    });
+  }, 60_000);
+
+  markedGateTest("part4: doctor is clean and pings once", () => {
+    const before = readFakeLog(project.logPath).map((invocation) => invocation.index);
+    const { stdout } = project.run(["doctor"]);
+    const newTextInvocations = readFakeLog(project.logPath)
+      .filter((invocation) => !before.includes(invocation.index) && !invocation.argv.includes("--mcp-config")).length;
+    gateAssertions(() => {
+      expect({
+        keyFailure: /\[!!\] (Global Config|LLM API Key)/.test(stdout),
+        pingOk: /\[OK\] API Connectivity/.test(stdout),
+        newTextInvocations,
+      }).toEqual({ keyFailure: false, pingOk: true, newTextInvocations: 1 });
+    });
+  }, 60_000);
+
+  markedGateTest("part4: init installs the inkos skill", () => {
+    const path = join(project.root, ".claude", "skills", "inkos", "SKILL.md");
+    const text = existsSync(path) ? readFileSync(path, "utf-8") : null;
+    const exists = text !== null;
+    const match = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?([\s\S]*)$/.exec(text ?? "");
+    const front = match?.[1] ?? "";
+    const body = match?.[2] ?? "";
+    gateAssertions(() => {
+      expect({
+        exists,
+        name: /^name:\s*\S/m.test(front),
+        description: /^description:\s*\S/m.test(front),
+        writeNext: body.includes("write next"),
+        auto: /\bauto\b/.test(body),
+        noUp: /inkos up/.test(body),
+        noLoops: /loop/i.test(body) && /(cron|schedul)/i.test(body),
+      }).toEqual({ exists: true, name: true, description: true, writeNext: true, auto: true, noUp: true, noLoops: true });
+    });
+  });
+
+  markedGateTest("part4: billing guard stops before the prompt", () => {
+    const before = readFakeLog(project.logPath).map((invocation) => invocation.index);
+    const { code, stdout, stderr } = project.run(["write", "next", "gate"], { FAKE_CLAUDE_API_KEY_SOURCE: "ANTHROPIC_API_KEY" });
+    const newInvocations = readFakeLog(project.logPath).filter((invocation) => !before.includes(invocation.index));
+    gateAssertions(() => {
+      expect({
+        nonZero: code !== 0,
+        code: (stdout + stderr).includes("CLAUDE_CODE_NOT_SUBSCRIPTION"),
+        invocations: newInvocations.length,
+        userLines: newInvocations[0]?.stdinLines.length ?? -1,
+      }).toEqual({ nonZero: true, code: true, invocations: 1, userLines: 0 });
+    });
+  }, 120_000);
+});
