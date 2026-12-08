@@ -1,6 +1,6 @@
 # InkOS on Claude Code skills: design
 
-_Status: all four pre-approval checks done (facts; trace, with a spike; boundary; counter-spec), findings settled, operator decisions 1-12 recorded. Awaiting the operator's approval._
+_Status: **Approved by the operator 2026-12-08.** All four pre-approval checks done (facts; trace, with a spike; boundary; counter-spec). Goal gate wording and values are frozen. Next: harness:plan in a fresh session._
 
 ## Goal (verbatim)
 
