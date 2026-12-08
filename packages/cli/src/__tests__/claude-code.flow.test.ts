@@ -9,7 +9,7 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterAll, beforeAll, describe, expect } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   StateManager,
   createInitialRuntimeState,
@@ -17,7 +17,7 @@ import {
   saveWorkManifest,
 } from "@actalk/inkos-core";
 import { gateAssertions, gateTest, markedGateTest } from "./helpers/gate.js";
-import { installFakeClaude, readFakeLog, type FakeScriptEntry } from "./helpers/fake-claude.js";
+import { argValue, installFakeClaude, readFakeLog, type FakeScriptEntry } from "./helpers/fake-claude.js";
 
 const testDir = dirname(fileURLToPath(import.meta.url));
 const cliEntry = resolve(testDir, "..", "..", "dist", "index.js");
@@ -216,4 +216,31 @@ describe("claude-code goal gate, part 4: no unattended or in-app chat, and docto
       expect(observed).toEqual({ nonZero: true, code: true, invocations: 1, userLines: 0 });
     });
   }, 120_000);
+});
+
+describe("write commands start at the next chapter", () => {
+  let project: GateProject;
+
+  beforeAll(async () => {
+    project = await setupGateProject([]);
+  }, 60_000);
+
+  afterAll(async () => {
+    await project?.close();
+  });
+
+  const memoInvocations = () => readFakeLog(project.logPath)
+    .filter((invocation) => argValue(invocation.argv, "--allowedTools") === "mcp__inkos__submit_chapter_memo").length;
+
+  it("write next reaches the planner step", () => {
+    const { stdout, stderr } = project.run(["write", "next", "gate"], {}, 120_000);
+    expect(stdout + stderr).not.toContain("does not match the expected schema");
+    expect(memoInvocations()).toBe(1);
+  }, 150_000);
+
+  it("auto reaches the planner step", () => {
+    const { stdout, stderr } = project.run(["auto", "gate", "1"], {}, 120_000);
+    expect(stdout + stderr).not.toContain("does not match the expected schema");
+    expect(memoInvocations()).toBe(2);
+  }, 150_000);
 });

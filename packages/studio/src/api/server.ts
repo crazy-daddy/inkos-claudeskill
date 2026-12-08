@@ -3354,6 +3354,7 @@ export function createStudioServer(initialConfig: ProjectConfig, root: string, o
     const tool = createWriteChaptersTool(pipeline, id, {
       workerSkills: (worker) => worker === "auditor" || worker === "reviser" ? reviewSkills : writingSkills,
     });
+    const startChapterNumber = await state.getNextChapterNumber(id);
     executeExplicitCapabilityTool({
       projectRoot: root,
       binding: confirmedCapabilityBinding("write_next")!,
@@ -3361,6 +3362,7 @@ export function createStudioServer(initialConfig: ProjectConfig, root: string, o
       parameters: {
         instruction: "Write the next chapter for the active Work.",
         bookId: id,
+        startChapterNumber,
         chapterCount: 1,
         ...(body.wordCount ? { chapterWordCount: body.wordCount } : {}),
       },
