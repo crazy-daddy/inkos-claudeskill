@@ -399,6 +399,72 @@ Spec: "the stub receives one request with `Authorization: Bearer k1` and the oth
 - [x] Any other existing test that fails only because the default provider changed is pinned to its HTTP provider (fallback row), never weakened; list them in the wave result.
 - [x] `pnpm check`; commit. Wave 2 ends here: the build writes "Wave 2 result".
 
+## Wave 2 result
+
+Built 2026-12-08 on branch `claude/project-thread-i7aarn` (base `88f0c84`, from `claude/project-thread-c6axjz`). Commits: Task 9 `e0e8357`, Task 10 `c8cabe5`, Tasks 11-13 `e133934`, Task 14 `3d1ed5a`, Task 15 `2f4ea99`, Task 16 `ee3dacb`, Task 17 `a7e0fc3`.
+
+### Names
+
+- `spawn.ts`: `ClaudeRunResult` gains `apiErrorStatus?: number` and `resultText?: string` (from the last `result` event). `export function assertShellSafeArgs(args: ReadonlyArray<string>): void` (throws `LLMProviderRequestError` `CLAUDE_CODE_ERROR`); `startClaude` calls it when `bin.shell` and returns a run whose `done` rejects (module-local `refusedRun(error): ClaudeRun`).
+- Fake (`fixtures/fake-claude.mjs`, the three `helpers/fake-claude.ts`): `FakeScriptEntry` gains `apiErrorStatus?: number`, `resultText?: string`, `hangMs?: number`, `stderr?: string`. `responses: []` prints no assistant event.
+- `agent/claude-code-worker.ts`:
+  - `export type TurnPlan = { readonly turn: number; readonly collect: boolean; readonly finalTurn: boolean; readonly pending?: { toolName: string; keys: readonly string[] } }`.
+  - `class WorkerToolSession<T>`: constructor `(resultTool, maxTurns, onExhausted: () => void, onListChanged: () => void = () => undefined)`; new public members `turnPlans: Map<number, TurnPlan & { allowed: readonly string[] }>`, `planFor(turn): TurnPlan`, `listFor(turn): McpTool[]`, `budgetBlock(turn): string`, `get hasSupportingTools(): boolean`, `permittedTools(): string[]` (result tool, then supporting tools; used for `--allowedTools`), `checkListChanged(turn): void`; `listTools()` now returns `listFor(modelTurns + 1)`. Existing members unchanged.
+  - `runClaudeCodeWorkerTool(client, modelId, messages, resultTool, options: WorkerAgentOptions & { inputImages? } = {}): Promise<Static<T>>` (signature unchanged). Module-local: `BUDGET_SENTENCE`, `COLLECT_INSTRUCTION`, `FIRST_EVENT_TIMEOUT_MS` (300_000), `toMcpContent`, `workerPrompt`, `assertPromptFits`, `runChild(setup, prompt, hooks, run)`, `runAttempt(setup, hooks, maxOutputTokens)`, `sumUsage`, `failureFacts`, `type RunHooks = { kill; notify; activity }`, `WorkerRunSetup` (now with `client`).
+- `llm/claude-code/text-transport.ts` (new): `chatCompletionViaClaudeCode(client, model, messages, resolved, evidence, onStreamProgress?, onTextDelta?, signal?, traceHeaders?, onStreamActivity?): Promise<LLMResponse>`; `type ClaudeCodeRequestError = LLMProviderRequestError & { readonly apiError?: string; readonly replayable: boolean }`; `isClaudeCodeRequestError(error): error is ClaudeCodeRequestError`; `isReplayableClaudeCodeError(error): boolean`; `isClaudeCodeUsageLimit(result: ClaudeRunResult): boolean`; `claudeCodeUsageLimitError(result: ClaudeRunResult): ClaudeCodeRequestError` (message `"Claude Code usage limit reached: " + (resultText ?? apiError)`). Error codes: `CLAUDE_CODE_ERROR`, `CLAUDE_CODE_USAGE_LIMIT`; capped runs throw `PartialResponseError(text, …, "output-limit")`.
+- `constants.ts`: `CLAUDE_CODE_DEFAULT_IDLE_TIMEOUT_MS = 300_000`. `client.ts`: `claudeCodeIdleTimeoutMs(client: LLMClient): number`; `createClaudeCodeClient` keeps `defaults.extra = config.extra ?? {}`.
+- `provider.ts`: the four dispatch edits of Task 14 (transport choice, claude-code idle default, `canReplay` with a per-call `claudeCodeReplays` counter, first line of `isRetryableLLMError`).
+- `llm/claude-code/project-config.ts` (new): `resolveClaudeCodeProjectConfig(config: Record<string, unknown>, input: ResolveEffectiveLLMConfigInput): EffectiveLLMConfigResult`; `CLAUDE_CODE_IGNORED_FLAGS_WARNING = "claude-code project: --service, --llm-base-url and --api-key-env are ignored."`. Called from the first line after `readProjectConfig` in `resolveEffectiveLLMConfig`.
+- `llm/claude-code/overrides.ts` (new): `claudeCodeOverrideWarnings(modelOverrides: Record<string, string | AgentLLMOverride> | undefined): string[]`. Both new functions exported from `packages/core/src/index.ts`.
+- `isApiKeyOptionalForEndpoint` returns `true` for `provider: "claude-code"`. `PipelineRunner.resolveOverride`: an object override with `baseUrl` and no `provider` on a claude-code base becomes provider `"custom"`.
+- CLI: `export const CLAUDE_CODE_DEFAULT_MODEL_OVERRIDES: Record<string, string> = { composer: "sonnet" }` in `packages/cli/src/project-bootstrap.ts`; `buildProjectConfig` writes `llm: { provider: "claude-code", service: "custom", configSource: "env", model: "opus", baseUrl: "", apiFormat: "chat", stream: true }` and `modelOverrides: { composer: "sonnet" }`. `commands/init.ts`: module-local `isClaudeCodeProject(projectDir)`.
+- Tests: `packages/core/src/__tests__/claude-code.flow.test.ts` (parts 5, 6, 6b, all graduated), `claude-code-text.flow.test.ts`, `claude-code-review.flow.test.ts`, `claude-code-config.test.ts`; new `describe` blocks in `claude-code-worker.flow.test.ts` ("supporting tools", "budget text and readback", "limits") with a `probeTool(options)` helper.
+
+### Found
+
+- **`inkos up` makes a model call on a claude-code project until wave 3's guard lands** (affects the wave-3 guards stub). With Task 16 a claude-code project loads, and with Task 17 it is the default, so the daemon now starts and calls the fake once before the gate's 20 s timeout stops it (`newInvocations: 1`). Studio's daemon start now answers 200. Nothing in this wave starts it on its own, but running `inkos up` on a new project before wave 3 would run unattended steps on the subscription.
+- **Sonnet defaults** (affects nothing further; spec decision 12): agent names passed to `agentCtxFor` in `runner.ts` and their steps:
+
+  | Agent name | Steps under it | Sonnet? |
+  | --- | --- | --- |
+  | `composer` | `submit_selected_sources` (task context, memory, outline and reference selection: selectors) and `SemanticContextCompilerAgent` (free-text compression of lower-priority context) | yes, named by the operator's decision 12; the compiler step is not a classifier and goes to Sonnet with it |
+  | `writer` | chapter drafting, `writer.ts:373` review step, and the chapter-length classifier (`runner.ts:293` runs `resolveChapterLengthRequest` under `writer`) | no |
+  | `auditor` | continuity audit (R1) | no |
+  | `reviser` | revisions | no |
+  | `state-validator` / `stateValidator` | state validation (both spellings are used, `runner.ts:1069` vs `:1493`, `:1604`) | no |
+  | `architect`, `planner`, `radar`, `fanfic-canon-importer` | foundation/planning, chapter planning, market analysis, canon import | no |
+
+  The chapter-length classifier stays on Opus because it shares the `writer` name; moving it would need a name of its own in `runner.ts`.
+- **Tool names `reviewChapter` sends** (wave-3 scripts of gate parts 1-3): one invocation, under `auditor`, `--allowedTools mcp__inkos__submit_chapter_review,mcp__inkos__record_review_observation,mcp__inkos__calculate_review_values,mcp__inkos__measure_review_quote,mcp__inkos__calculate_story_interval`; no other model call on a one-chapter book with no prior findings (composer mocked). The tool names `write next` sends were not exercised in this wave (see Open).
+- **Every tool result of a step with supporting tools ends with the budget block** (affects wave-3 gate scripts): the fake log's `text` for such a call is the handler's text, a blank line, then the budget JSON. Task 13 asserts `"Structured result received by the host."` with `stringContaining`, not equality.
+- **Part 6 graduation needed a second planted violation**: with `notifyToolsChanged` disabled, `part6: submission is accepted` still passes, because calls are gated by their own response's stored plan. Restoring the supporting-tools refusal made it XFAIL.
+- **Part 4 `doctor is clean and pings once` graduated in Task 17**, a wave earlier than planned (affects the wave-3 part-4 stub: one fewer test to graduate). Its planted violation was removing the claude-code transport branch (Task 14); the daemon guard named for part 4 does not reach it.
+- Fallback rows fired: none.
+
+### Mechanisms
+
+- `refusedRun(error)` in `spawn.ts`: `startClaude` returns a `ClaudeRun`, so the shell-shim refusal has to surface through a run whose `done` rejects (with a swallowed early rejection so it is not reported unhandled before the caller awaits it).
+- `WorkerToolSession.permittedTools()`, `checkListChanged(turn)`, `hasSupportingTools`, private `matchCall` (returns the matched `message.id` for the `"<messageId>:<n>"` tool-call id) and `runSupporting`, and module-local `toMcpContent`: the plan named the behaviour; these are the functions it needed.
+- `isClaudeCodeUsageLimit` and `claudeCodeUsageLimitError` exported from `text-transport.ts`: Task 15's structured usage-limit mapping reuses them, so both paths give one message.
+- `workerPrompt`, `assertPromptFits`, `runAttempt`, `sumUsage`, `failureFacts` in the worker: splitting `runClaudeCodeWorkerTool` to keep each function under 50 lines once the idle kill and the output-cap re-run went in. `WorkerRunSetup` gained `client`; `runChild`'s signature changed to take the prompt, hooks and run options.
+- When the context-window check refuses a structured step, the step's `TextModelCall` finishes as an error with no attempt (the check runs before the first attempt, so no process is spawned).
+- `configModeOf` in `project-config.ts`: a copy of `resolveConfigMode`'s rule, which is module-local in `effective-llm-config.ts`; copied rather than exported, so the existing file gets only the one branch.
+- `CLAUDE_CODE_IGNORED_FLAGS_WARNING` exported constant; `ANTHROPIC_API_HOSTS` in `overrides.ts` holds only `api.anthropic.com`.
+- `isClaudeCodeProject(projectDir)` in `init.ts`: init reads back the file it just wrote to pick the message.
+- Fake: `writeStderr()` (stderr is written on the crash exit and on shutdown) and a `hung` flag (the hang applies once, before the first response).
+- Changed assertion: Task 13's `calls[2]` text check is `stringContaining`, because of the budget block (see Found).
+- Process: `pnpm check` ran in a separate git worktree (`/tmp/wt`) so test files written for the next task could not leak into a running check. Task 10 was committed before its check finished (it was then green); Tasks 11-13 share one commit, because Task 12 edits the same functions as Task 11.
+
+### Fallout
+
+0 existing files were edited only to follow a moved or renamed name. `git diff --name-only 88f0c84...HEAD` lists every file the wave touched.
+
+### Open
+
+- The tool names `write next` sends to the fake are not known yet; wave 3's part 1-3 scripts need them (run `write next` on the fake with an exhausted script and read the `exhausted` log lines, which list the offered tools).
+- `inkos up` on a claude-code project runs a model call until the wave-3 guard (Found).
+- All assumption rows tied to the manual run stay unverified (no real `claude` in the cloud).
+
 ## Later waves
 
 | Wave | Scope | Depends on | Written when this is known |
