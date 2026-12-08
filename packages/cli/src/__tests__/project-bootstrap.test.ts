@@ -1,5 +1,6 @@
 import { beforeEach, afterEach, describe, expect, it } from "vitest";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { fileURLToPath } from "node:url";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 
@@ -81,4 +82,44 @@ describe("project bootstrap", () => {
     const resolved = await resolveEffectiveLLMConfig({ consumer: "cli", projectRoot: tempDir, envLayers: { global: {}, project: {}, process: {} } });
     expect(resolved.llm.apiKey).toBe("");
   }, 20_000);
+});
+
+describe("the inkos Claude Code skill", () => {
+  const originalHome = process.env.HOME;
+  let tempDir: string;
+  const cliDir = join(fileURLToPath(new URL(".", import.meta.url)), "..", "..");
+  const asset = () => readFile(join(cliDir, "assets", "skills", "inkos", "SKILL.md"), "utf-8");
+
+  beforeEach(async () => {
+    tempDir = await mkdtemp(join(tmpdir(), "inkos-skill-"));
+    process.env.HOME = tempDir;
+  });
+
+  afterEach(async () => {
+    process.env.HOME = originalHome;
+    await rm(tempDir, { recursive: true, force: true });
+  });
+
+  it("is installed into a new project, byte for byte", async () => {
+    const { ensureProjectDirectoryInitialized } = await import("../project-bootstrap.js");
+    await ensureProjectDirectoryInitialized(tempDir, { language: "en" });
+    expect(await readFile(join(tempDir, ".claude", "skills", "inkos", "SKILL.md"), "utf-8")).toBe(await asset());
+  }, 20_000);
+
+  it("keeps a SKILL.md the user already has", async () => {
+    const { ensureProjectDirectoryInitialized } = await import("../project-bootstrap.js");
+    await mkdir(join(tempDir, ".claude", "skills", "inkos"), { recursive: true });
+    await writeFile(join(tempDir, ".claude", "skills", "inkos", "SKILL.md"), "mine", "utf-8");
+    await ensureProjectDirectoryInitialized(tempDir, { language: "en" });
+    expect(await readFile(join(tempDir, ".claude", "skills", "inkos", "SKILL.md"), "utf-8")).toBe("mine");
+  }, 20_000);
+
+  it("the repo's copy equals the asset", async () => {
+    expect(await readFile(join(cliDir, "..", "..", ".claude", "skills", "inkos", "SKILL.md"), "utf-8")).toBe(await asset());
+  });
+
+  it("ships the assets folder in the package", async () => {
+    const pkg = JSON.parse(await readFile(join(cliDir, "package.json"), "utf-8")) as { files: string[] };
+    expect(pkg.files).toContain("assets");
+  });
 });

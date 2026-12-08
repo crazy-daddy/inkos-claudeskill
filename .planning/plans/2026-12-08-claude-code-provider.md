@@ -99,6 +99,7 @@ Every gate test uses the vitest helpers from Task 1 (`gateAssertions`, `gateTest
   - `part4: studio agent refuses`: `{"status":400,"disabledText":false,"newInvocations":0}`.
 - **Graduated by Task 22** (2026-12-08): `part4: inkos up refuses …`, `part4: inkos agent refuses …`, `part4: studio daemon start refuses`, `part4: studio agent refuses`. Step 1, one at a time: the `refused(refuseDaemon)` line removed from `daemon.ts`; the `chatRefusedAt` line removed from `agent.ts`; the daemon-start refusal disabled in `server.ts`; the agent refusal disabled in `server.ts`. Each XFAILed; put back, each XPASSed; markers removed.
 - **Graduated by Task 23** (2026-12-08): `part4: billing guard stops before the prompt`. Step 1 with `handleEvent` accepting any `apiKeySource`: XFAIL; put back: XPASS; marker removed.
+- **Graduated by Task 25** (2026-12-08): `part4: init installs the inkos skill`, after `BANS` was tied to the verb (it still XFAILed with its recorded line). Step 1 with `installInkosSkill(projectDir)` removed from the `Promise.all`: XFAIL; put back: XPASS; marker removed. No part-4 test carries a marker now.
 - Found while planning wave 3: the billing-guard line's `invocations: 0` comes from `write next` failing its action schema before any model call (Task 18), not from the guard.
 - Wave 3: Task 22 corrects the two Studio zones toward "the disabled text" (exact `error.message`) and graduates `inkos up`, `inkos agent` and both Studio tests; Task 23 graduates the billing guard; Task 25 ties `BANS` to the verb and graduates the init test. Each task names its planted violation.
 - Planted violation: remove the guard call in `daemon.ts` (`inkos up`); the others as named in Tasks 22, 23 and 25.
@@ -398,12 +399,12 @@ Spec: "`POST /api/v1/daemon/start` and `POST /api/v1/agent` on a claude-code pro
 - Produces: `claude-code-skill.ts`: `INKOS_SKILL_SOURCE: URL` = `new URL("../assets/skills/inkos/SKILL.md", import.meta.url)` (right from both `src/` and `dist/`); `installInkosSkill(projectDir: string): Promise<boolean>` copies it to `<projectDir>/.claude/skills/inkos/SKILL.md` (creating folders) when that file does not exist, and returns whether it copied. `initializeProjectDirectory` adds `installInkosSkill(projectDir)` to its `Promise.all`, so `inkos init`, Studio's auto-init and bare `inkos` all install it.
 
 Spec: "After `inkos init`, the project's `.claude/skills/inkos/SKILL.md` exists, has `name` and `description` frontmatter, and its body mentions `write next`, `auto`, the ban on `inkos up` and the ban on loops and schedules."
-- [ ] Tie `BANS` to the verb (freeze edit 3, toward "the ban"; the wave-1 review found that "Do not forget to run inkos up" passes today): `BANS(term) = new RegExp(\`\\b(never|do not|don't|must not)\\s+(run|start|launch|use|wrap|put|schedule)\\b[^.\\n]*${term}\`, "i")`. Run the gate; `part4: init installs the inkos skill` still XFAILs with its recorded line.
-- [ ] Write the failing tests in `project-bootstrap.test.ts`: an initialized project's `.claude/skills/inkos/SKILL.md` equals the asset byte for byte; a project dir whose `.claude/skills/inkos/SKILL.md` already holds `"mine"` keeps it after `ensureProjectDirectoryInitialized` (review focus 5); the repo's `.claude/skills/inkos/SKILL.md` equals the asset; `packages/cli/package.json`'s `files` includes `"assets"`.
-- [ ] Run `pnpm --filter @actalk/inkos exec vitest run src/__tests__/project-bootstrap.test.ts`; expect FAIL.
-- [ ] Write the asset (exactly the text below) and its repo copy; implement `installInkosSkill` and the bootstrap line; add `"assets"` to `files`.
-- [ ] Run; expect PASS. Run `pnpm --filter @actalk/inkos test:flows`: `part4: init installs the inkos skill` XPASSes; graduate it (planted violation: remove `installInkosSkill(projectDir)` from the `Promise.all`; the test goes red).
-- [ ] `pnpm check`; commit `feat: install the inkos Claude Code skill on init`.
+- [x] Tie `BANS` to the verb (freeze edit 3, toward "the ban"; the wave-1 review found that "Do not forget to run inkos up" passes today): `BANS(term) = new RegExp(\`\\b(never|do not|don't|must not)\\s+(run|start|launch|use|wrap|put|schedule)\\b[^.\\n]*${term}\`, "i")`. Run the gate; `part4: init installs the inkos skill` still XFAILs with its recorded line.
+- [x] Write the failing tests in `project-bootstrap.test.ts`: an initialized project's `.claude/skills/inkos/SKILL.md` equals the asset byte for byte; a project dir whose `.claude/skills/inkos/SKILL.md` already holds `"mine"` keeps it after `ensureProjectDirectoryInitialized` (review focus 5); the repo's `.claude/skills/inkos/SKILL.md` equals the asset; `packages/cli/package.json`'s `files` includes `"assets"`.
+- [x] Run `pnpm --filter @actalk/inkos exec vitest run src/__tests__/project-bootstrap.test.ts`; expect FAIL.
+- [x] Write the asset (exactly the text below) and its repo copy; implement `installInkosSkill` and the bootstrap line; add `"assets"` to `files`.
+- [x] Run; expect PASS. Run `pnpm --filter @actalk/inkos test:flows`: `part4: init installs the inkos skill` XPASSes; graduate it (planted violation: remove `installInkosSkill(projectDir)` from the `Promise.all`; the test goes red).
+- [x] `pnpm check`; commit `feat: install the inkos Claude Code skill on init`.
 
 The skill's text (`packages/cli/assets/skills/inkos/SKILL.md`):
 

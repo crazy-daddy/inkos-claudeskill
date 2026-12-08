@@ -15,7 +15,7 @@ import {
   createWorkManifest,
   saveWorkManifest,
 } from "@actalk/inkos-core";
-import { gateAssertions, gateTest, markedGateTest } from "./helpers/gate.js";
+import { gateAssertions, gateTest } from "./helpers/gate.js";
 import { argValue, installFakeClaude, readFakeLog, type FakeInvocation, type FakeScriptEntry } from "./helpers/fake-claude.js";
 
 const testDir = dirname(fileURLToPath(import.meta.url));
@@ -123,8 +123,9 @@ async function setupGateProject(script: FakeScriptEntry[] = []): Promise<GatePro
 
 // "Exit non-zero": a process killed at the timeout (status null) did not exit.
 const exitedNonZero = (code: number | null): boolean => typeof code === "number" && code !== 0;
-// A ban is a refusal next to the term, not the term alone.
-const BANS = (term: string): RegExp => new RegExp(`(never|do not|don't|must not)[^.\\n]*${term}`, "i");
+// A ban is a refusal right before its verb, then the term: "never start … inkos up".
+const BANS = (term: string): RegExp =>
+  new RegExp(`\\b(never|do not|don't|must not)\\s+(run|start|launch|use|wrap|put|schedule)\\b[^.\\n]*${term}`, "i");
 
 const NAMES_SKILL = /\binkos\b.*skill|skill.*\binkos\b/i;
 
@@ -180,7 +181,7 @@ describe("claude-code goal gate, part 4: no unattended or in-app chat, and docto
     });
   }, 60_000);
 
-  markedGateTest("part4: init installs the inkos skill", () => {
+  gateTest("part4: init installs the inkos skill", () => {
     const path = join(project.root, ".claude", "skills", "inkos", "SKILL.md");
     const text = existsSync(path) ? readFileSync(path, "utf-8") : null;
     const exists = text !== null;
