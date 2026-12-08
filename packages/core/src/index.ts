@@ -439,6 +439,20 @@ export { createLogger, createStderrSink, createJsonLineSink, nullSink, type Logg
 export { loadProjectConfig, GLOBAL_CONFIG_DIR, GLOBAL_ENV_PATH, isApiKeyOptionalForEndpoint } from "./utils/config-loader.js";
 export { resolveClaudeCodeProjectConfig } from "./llm/claude-code/project-config.js";
 export { claudeCodeOverrideWarnings } from "./llm/claude-code/overrides.js";
+export {
+  CLAUDE_CODE_USAGE_LOG,
+  appendClaudeUsageRecord,
+  bindClaudeRunRecorder,
+  claudeUsageLine,
+  claudeUsageRecord,
+  recordClaudeRun,
+  runInClaudeUsageScope,
+  takeProcessClaudeUsage,
+  type ClaudeModelUsage,
+  type ClaudeRunLedgerEntry,
+  type ClaudeUsageRecord,
+  type ClaudeUsageSummary,
+} from "./llm/claude-code/usage-ledger.js";
 export { resolveEffectiveLLMConfig, LLMConfigurationError, type EffectiveLLMConfigResult, type EffectiveLLMDiagnostics, type LLMConfigCliOverrides, type LLMConfigMode, type LLMConsumer, type LLMValueSource } from "./utils/effective-llm-config.js";
 export { loadLLMEnvLayers, mergeEnvMaps, studioIgnoredEnv, mergedLLMEnv, type LLMEnvLayers, type LLMEnvMap } from "./utils/llm-env.js";
 export type { ContextCompressionCallback, ContextCompressionCategory, ContextCompressionEvent, ContextCompressionPhase } from "./models/context-compression.js";

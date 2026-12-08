@@ -7,6 +7,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "no
 import { tmpdir } from "node:os";
 import { join, posix, win32 } from "node:path";
 import { LLMProviderRequestError } from "../provider.js";
+import { bindClaudeRunRecorder, type ClaudeRunLedgerEntry } from "./usage-ledger.js";
 
 export const CLAUDE_MCP_SERVER_NAME = "inkos";
 const TOOL_PREFIX = `mcp__${CLAUDE_MCP_SERVER_NAME}__`;
@@ -263,7 +264,30 @@ type RunControl = {
   firstSent: boolean;
   guardError?: Error;
   killed: boolean;
+  readonly record: (entry: ClaudeRunLedgerEntry) => void;
+  lastLineAt: number;
+  longestSilenceMs: number;
 };
+
+/** Updates the longest gap between stdout lines (from spawn to the first line, and to the close). */
+function markActivity(control: RunControl): void {
+  const now = Date.now();
+  control.longestSilenceMs = Math.max(control.longestSilenceMs, now - control.lastLineAt);
+  control.lastLineAt = now;
+}
+
+function recordRun(control: RunControl, usage: ClaudeRunResult["usage"], ok: boolean, apiError: string | undefined): void {
+  markActivity(control);
+  const step = control.input.allowedTools?.[0];
+  control.record({
+    step: step === undefined ? "text" : bareToolName(step),
+    model: control.input.model,
+    usage,
+    ok,
+    ...(apiError ? { apiError } : {}),
+    longestSilenceMs: control.longestSilenceMs,
+  });
+}
 
 function handleEvent(control: RunControl, event: Record<string, unknown>): void {
   const { state, events } = control;
@@ -294,6 +318,7 @@ function attachStdout(control: RunControl): void {
   let buffer = "";
   const flush = (line: string) => {
     if (!line.trim()) return;
+    markActivity(control);
     control.events.onLine?.();
     let event: unknown;
     try {
@@ -329,8 +354,9 @@ function settle(control: RunControl, cwd: string, signal: AbortSignal | undefine
     control.child.on("close", (code) => {
       signal?.removeEventListener("abort", onAbort);
       rmSync(cwd, { recursive: true, force: true });
+      const result = control.state.snapshot(code, Boolean(control.guardError) || control.killed || code !== 0);
+      recordRun(control, result.usage, !result.isError, result.apiError);
       if (control.guardError) return reject(control.guardError);
-      const result = control.state.snapshot(code, control.killed || code !== 0);
       resolve(result.isError && stderr.trim() ? { ...result, stderrTail: stderr.trim() } : result);
     });
   });
@@ -344,6 +370,7 @@ function refusedRun(error: unknown): ClaudeRun {
 
 /** Starts one `claude -p` run. The user line goes out after system:init passes the billing guard. */
 export function startClaude(input: ClaudeRunInput, events: ClaudeRunEvents): ClaudeRun {
+  const record = bindClaudeRunRecorder();
   const bin = resolveClaudeBin();
   const cwd = mkdtempSync(join(tmpdir(), "inkos-claude-"));
   let mcpConfigArg: string | undefined;
@@ -365,7 +392,10 @@ export function startClaude(input: ClaudeRunInput, events: ClaudeRunEvents): Cla
   }
   const child = spawnChild(bin, args, cwd, childEnv(input.maxOutputTokens));
   child.stdin?.on("error", () => { /* child gone; close reports it */ });
-  const control: RunControl = { child, state: new ClaudeStreamState(), events, input, firstSent: false, killed: false };
+  const control: RunControl = {
+    child, state: new ClaudeStreamState(), events, input, firstSent: false, killed: false,
+    record, lastLineAt: Date.now(), longestSilenceMs: 0,
+  };
   const kill = () => { control.killed = true; killTree(child); };
   attachStdout(control);
   const done = settle(control, cwd, input.signal, kill);

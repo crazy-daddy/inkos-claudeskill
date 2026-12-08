@@ -263,6 +263,17 @@ const GATE_WRITE_SCRIPT: FakeScriptEntry[] = [
 const firstTool = (invocation: FakeInvocation): string =>
   argValue(invocation.argv, "--allowedTools")?.split(",")[0]?.replace("mcp__inkos__", "") ?? "text";
 
+type UsageRecord = {
+  command: string; steps: number; failedSteps: number; input: number; cacheCreation: number; cacheRead: number; output: number;
+};
+
+const readUsageLog = (root: string): UsageRecord[] => {
+  const path = join(root, ".inkos", "claude-code-usage.jsonl");
+  return existsSync(path)
+    ? readFileSync(path, "utf-8").split("\n").filter(Boolean).map((line) => JSON.parse(line) as UsageRecord)
+    : [];
+};
+
 type IndexEntry = {
   title?: string;
   tokenUsage?: { totalTokens?: number };
@@ -276,11 +287,14 @@ describe("claude-code goal gate, parts 1-3: Claude Code writes a chapter, valida
   let chapterFiles: string[];
   let index: IndexEntry[];
   let chapterText: string;
+  let usageLines: UsageRecord[];
   const byTool = (name: string): FakeInvocation | undefined => log.find((invocation) => firstTool(invocation) === name);
 
   beforeAll(async () => {
     project = await setupGateProject(GATE_WRITE_SCRIPT);
+    const usageBefore = readUsageLog(project.root).length;
     write = project.run(["write", "next", "gate"], {}, 120_000);
+    usageLines = readUsageLog(project.root).slice(usageBefore);
     log = readFakeLog(project.logPath);
     const chaptersDir = join(project.root, "works", "gate", "source", "chapters");
     chapterFiles = existsSync(chaptersDir) ? readdirSync(chaptersDir) : [];
@@ -364,4 +378,86 @@ describe("claude-code goal gate, parts 1-3: Claude Code writes a chapter, valida
         .toEqual({ persisted: true });
     });
   });
+
+  gateTest("part1: the usage log gains one line and stdout ends with it", () => {
+    const rec = usageLines[0];
+    const expectedLine = rec
+      ? `Claude Code usage: ${rec.steps} steps, input ${rec.input} tokens (cache: ${rec.cacheCreation} written, ${rec.cacheRead} read), output ${rec.output} tokens, ${rec.failedSteps} failed steps`
+      : null;
+    const observed = {
+      lines: usageLines.length,
+      steps: rec?.steps === log.length,
+      tokens: rec ? rec.input + rec.output === 1200 * log.length : false,
+      endsWithLine: write.stdout.trimEnd().split("\n").at(-1) === expectedLine,
+    };
+    gateAssertions(() => {
+      expect(observed).toEqual({ lines: 1, steps: true, tokens: true, endsWithLine: true });
+    });
+  });
+});
+
+describe("usage line", () => {
+  let project: GateProject;
+
+  beforeAll(async () => {
+    project = await setupGateProject([
+      { when: { mode: "text" }, responses: [{ text: "OK" }] },
+      { when: { mode: "text" }, responses: [{ text: "OK" }] },
+    ]);
+  }, 60_000);
+
+  afterAll(async () => {
+    await project?.close();
+  });
+
+  it("a command without model calls logs and prints nothing", () => {
+    const { stdout } = project.run(["status"]);
+    expect(existsSync(join(project.root, ".inkos", "claude-code-usage.jsonl"))).toBe(false);
+    expect(stdout).not.toContain("Claude Code usage:");
+  });
+
+  it("a write that fails after a claude-code step still logs and prints its usage", () => {
+    const { code, stdout } = project.run(["write", "next", "gate"], { FAKE_CLAUDE_API_KEY_SOURCE: "ANTHROPIC_API_KEY" });
+    expect(code).toBe(1);
+    const [record] = readUsageLog(project.root);
+    expect(record).toMatchObject({ command: "write next", steps: 1, failedSteps: 1 });
+    expect(stdout.trimEnd().split("\n").at(-1)).toMatch(/^Claude Code usage: 1 steps/);
+  }, 120_000);
+});
+
+describe.skipIf(process.platform === "win32")("usage line on Ctrl+C", () => {
+  let project: GateProject;
+
+  beforeAll(async () => {
+    project = await setupGateProject([GATE_WRITE_SCRIPT[0]!, {
+      when: { tool: "submit_chapter_draft" }, hangMs: 5000,
+      responses: [{ toolCalls: [{ name: "submit_chapter_draft", args: { title: "Late", content: "Too late." } }] }],
+    }]);
+  }, 60_000);
+
+  afterAll(async () => {
+    await project?.close();
+  });
+
+  it("SIGINT during auto logs the finished steps once and exits 130", async () => {
+    const usagePath = join(project.root, ".inkos", "claude-code-usage.jsonl");
+    const before = readUsageLog(project.root).length;
+    const child = spawn(process.execPath, [cliEntry, "auto", "gate", "1"], { cwd: project.root, env: project.env });
+    let stdout = "";
+    let stderr = "";
+    child.stdout!.setEncoding("utf8").on("data", (chunk: string) => { stdout += chunk; });
+    child.stderr!.setEncoding("utf8").on("data", (chunk: string) => { stderr += chunk; });
+    const exited = once(child, "exit") as Promise<[number | null, NodeJS.Signals | null]>;
+    const deadline = Date.now() + 30_000;
+    while (!/writing chapter draft/.test(stdout + stderr) && Date.now() < deadline) await new Promise((r) => setTimeout(r, 50));
+    await new Promise((r) => setTimeout(r, 300));
+    child.kill("SIGINT");
+    const [code] = await exited;
+    expect(code).toBe(130);
+    const lines = readUsageLog(project.root).slice(before);
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toMatchObject({ command: "auto", steps: 1 });
+    expect(stdout.match(/Claude Code usage:/g)).toHaveLength(1);
+    expect(existsSync(usagePath)).toBe(true);
+  }, 60_000);
 });
