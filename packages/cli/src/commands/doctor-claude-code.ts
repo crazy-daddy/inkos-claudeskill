@@ -11,7 +11,7 @@ async function readProjectConfig(root: string): Promise<Record<string, unknown> 
     const parsed = JSON.parse(await readFile(join(root, "inkos.json"), "utf-8")) as unknown;
     return parsed && typeof parsed === "object" ? parsed as Record<string, unknown> : undefined;
   } catch {
-    return undefined; // a missing or broken inkos.json is reported by doctor's own inkos.json check
+    return undefined; // doctor's inkos.json check reports a missing file; its LLM config checks report a broken one
   }
 }
 
