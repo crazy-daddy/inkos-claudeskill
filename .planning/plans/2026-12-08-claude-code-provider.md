@@ -18,7 +18,7 @@
   - `--api-format` and `--no-stream` do nothing on a claude-code project and print no warning (your ruling's warning names only `--service`, `--llm-base-url` and `--api-key-env`).
 - **Blocked:** nothing.
 - **Review:** ready after one fix (the Sonnet override above), re-review ready; of the 13 unlisted items it raised, 10 were ones the build had missed (all now recorded).
-- **Next:** start `harness:plan` with this plan's path, after answering Decide and Confirm.
+- **Next:** Decide and Confirm answered (see Rulings). Start `harness:plan` with this plan's path.
 
 ## Rulings
 
@@ -27,6 +27,7 @@
 - 2026-12-08 20:08 UTC, operator: CLI LLM flags on a claude-code project: `--model` applies; `--service`, `--llm-base-url` and `--api-key-env` are ignored with a warning (Task 16 as written).
 - 2026-12-08 20:08 UTC, operator: wave-1 Confirm items confirmed: refused tool calls show Claude the error code as JSON; a failed `claude` run's error includes its stderr tail.
 - 2026-12-08 20:08 UTC, operator: deviation accepted: a usage-limit result throws `CLAUDE_CODE_USAGE_LIMIT` on structured steps too (Task 15).
+- 2026-12-08 21:38 UTC, operator, wave 2 entry: Decide 1 "keep it" (bare `opus`/`sonnet`/`haiku` overrides stay skipped on HTTP projects; the operator won't mix subscription and API). Confirm: env idle timeout precedence "OK"; `--api-format`/`--no-stream` ignored without a warning "not really an issue". Wave 2 is done; wave 3 may be planned.
 
 ## Goal gate
 
