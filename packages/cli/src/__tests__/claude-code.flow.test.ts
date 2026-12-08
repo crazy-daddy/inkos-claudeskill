@@ -1,10 +1,9 @@
 // Goal gate for the claude-code provider, run against the built CLI
 // (packages/cli/dist/index.js) with the fake `claude` first on PATH.
 // Spec: .planning/specs/2026-12-08-claude-code-skills-design.md, "Goal gate".
-// Parts 1-3 are added here in wave 3.
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { once } from "node:events";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -17,7 +16,7 @@ import {
   saveWorkManifest,
 } from "@actalk/inkos-core";
 import { gateAssertions, gateTest, markedGateTest } from "./helpers/gate.js";
-import { argValue, installFakeClaude, readFakeLog, type FakeScriptEntry } from "./helpers/fake-claude.js";
+import { argValue, installFakeClaude, readFakeLog, type FakeInvocation, type FakeScriptEntry } from "./helpers/fake-claude.js";
 
 const testDir = dirname(fileURLToPath(import.meta.url));
 const cliEntry = resolve(testDir, "..", "..", "dist", "index.js");
@@ -243,4 +242,126 @@ describe("write commands start at the next chapter", () => {
     expect(stdout + stderr).not.toContain("does not match the expected schema");
     expect(memoInvocations()).toBe(2);
   }, 150_000);
+});
+
+// The run `write next gate` makes on the fake: five invocations in this order,
+// all --model opus (planner memo, draft, state settlement, review, validation).
+const GATE_WRITE_SCRIPT: FakeScriptEntry[] = [
+  { when: { tool: "submit_chapter_memo" }, responses: [{ toolCalls: [{ name: "submit_chapter_memo", args: { goal: "The witness leaves with the key.", body: "## Plan\nThe witness closes the ledger and leaves with the key.", threadRefs: [] } }] }] },
+  { when: { tool: "submit_chapter_draft" }, responses: [
+    { toolCalls: [{ name: "submit_chapter_draft", args: { title: "", content: "" } }] },
+    { toolCalls: [{ name: "submit_chapter_draft", args: { title: "The Key", content: "The witness closed the ledger. She took the key and left the room without a word." } }] }] },
+  { when: { tool: "submit_runtime_state_delta" }, responses: [{ toolCalls: [{ name: "submit_runtime_state_delta", args: { postSettlement: "The witness left with the key.", title: "The Key", characters: "The witness", events: "The witness closed the ledger and left with the key.", stateChanges: "The key left the room.", hookActivity: "none", mood: "quiet", chapterType: "departure", changeIds: [] } }] }] },
+  { when: { tool: "submit_chapter_review" }, responses: [
+    { toolCalls: [
+      { name: "record_review_observation", args: { code: "continuity", summary: "The key leaves the room in line 1.", assessment: "observation", category: "quality", sourceRefs: [{ sourceId: "chapter-1", startLine: 1, endLine: 1 }] } },
+      { name: "submit_chapter_review", args: { summary: "One observation.", observationCodes: ["continuity"] } }] },
+    { toolCalls: [{ name: "submit_chapter_review", args: { summary: "One observation.", observationCodes: ["continuity"] } }] }] },
+  { when: { tool: "submit_state_validation" }, responses: [{ toolCalls: [{ name: "submit_state_validation", args: { correctionIds: [], observations: "" } }] }] },
+];
+
+const firstTool = (invocation: FakeInvocation): string =>
+  argValue(invocation.argv, "--allowedTools")?.split(",")[0]?.replace("mcp__inkos__", "") ?? "text";
+
+type IndexEntry = {
+  title?: string;
+  tokenUsage?: { totalTokens?: number };
+  observations?: Array<{ code?: string; sourceRefs?: Array<{ sourceId?: string }> }>;
+};
+
+describe("claude-code goal gate, parts 1-3: Claude Code writes a chapter, validation and review rules hold", () => {
+  let project: GateProject;
+  let write: RunResult;
+  let log: FakeInvocation[];
+  let chapterFiles: string[];
+  let index: IndexEntry[];
+  let chapterText: string;
+  const byTool = (name: string): FakeInvocation | undefined => log.find((invocation) => firstTool(invocation) === name);
+
+  beforeAll(async () => {
+    project = await setupGateProject(GATE_WRITE_SCRIPT);
+    write = project.run(["write", "next", "gate"], {}, 120_000);
+    log = readFakeLog(project.logPath);
+    const chaptersDir = join(project.root, "works", "gate", "source", "chapters");
+    chapterFiles = existsSync(chaptersDir) ? readdirSync(chaptersDir) : [];
+    index = await new StateManager(project.root).loadChapterIndex("gate").then((entries) => entries as unknown as IndexEntry[], () => []);
+    const first = chapterFiles.find((file) => /^0001_.*\.md$/.test(file));
+    chapterText = first ? readFileSync(join(chaptersDir, first), "utf-8") : "";
+  }, 180_000);
+
+  afterAll(async () => {
+    await project?.close();
+  });
+
+  gateTest("part1: chapter 1's file exists", () => {
+    gateAssertions(() => {
+      expect({ exists: chapterFiles.some((f) => /^0001_.*\.md$/.test(f)) }).toEqual({ exists: true });
+    });
+  });
+
+  gateTest("part1: the chapter's tokenUsage comes from the fake's usage", () => {
+    // Operator ruling (wave 3, Questions 2: A): the chapter counts the draft, settlement and review steps.
+    const counted = log.filter((i) => ["submit_chapter_draft", "submit_runtime_state_delta", "submit_chapter_review"].includes(firstTool(i))).length;
+    gateAssertions(() => {
+      expect({ entries: index.length, totalTokens: index[0]?.tokenUsage?.totalTokens ?? null })
+        .toEqual({ entries: 1, totalTokens: 1200 * counted });
+    });
+  });
+
+  gateTest("part1: every invocation uses opus, no built-in tools, no --bare and no key", () => {
+    gateAssertions(() => {
+      expect({
+        atLeastFour: log.length >= 4,
+        opus: log.every((i) => argValue(i.argv, "--model") === "opus"),
+        noTools: log.every((i) => argValue(i.argv, "--tools") === ""),
+        noBare: log.every((i) => !i.argv.includes("--bare")),
+        noKey: log.every((i) => i.anthropicKeys.length === 0),
+      }).toEqual({ atLeastFour: true, opus: true, noTools: true, noBare: true, noKey: true });
+    });
+  });
+
+  gateTest("part1: the tripwire received no request", () => {
+    gateAssertions(() => {
+      expect({ requests: project.tripwireRequests() }).toEqual({ requests: [] });
+    });
+  });
+
+  gateTest("part2: the empty draft is refused with CHAPTER_DRAFT_EMPTY", () => {
+    const draft = byTool("submit_chapter_draft");
+    gateAssertions(() => {
+      expect({ refused: draft?.calls[0]?.isError === true && (draft?.calls[0]?.text.includes("CHAPTER_DRAFT_EMPTY") ?? false) })
+        .toEqual({ refused: true });
+    });
+  });
+
+  gateTest("part2: a second submission follows in the same invocation", () => {
+    const draft = byTool("submit_chapter_draft");
+    gateAssertions(() => {
+      expect({ second: draft?.calls[1]?.name === "submit_chapter_draft" && draft?.calls[1]?.isError === false })
+        .toEqual({ second: true });
+    });
+  });
+
+  gateTest("part2: chapter 1 is persisted from the second submission", () => {
+    gateAssertions(() => {
+      expect({ title: index[0]?.title ?? null, prose: chapterText.includes("She took the key and left the room without a word.") })
+        .toEqual({ title: "The Key", prose: true });
+    });
+  });
+
+  gateTest("part3: the first submit is refused for readback and the second accepted", () => {
+    const submits = (byTool("submit_chapter_review")?.calls ?? [])
+      .filter((c) => c.name === "submit_chapter_review")
+      .map((c) => ({ isError: c.isError, readback: c.text.includes("WORKER_RESULT_READBACK_REQUIRED") }));
+    gateAssertions(() => {
+      expect({ submits }).toEqual({ submits: [{ isError: true, readback: true }, { isError: false, readback: false }] });
+    });
+  });
+
+  gateTest("part3: the observation is persisted with the chapter", () => {
+    gateAssertions(() => {
+      expect({ persisted: (index[0]?.observations ?? []).some((o) => o.code === "continuity" && o.sourceRefs?.[0]?.sourceId === "chapter-1") })
+        .toEqual({ persisted: true });
+    });
+  });
 });

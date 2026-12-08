@@ -49,7 +49,7 @@ Every gate test uses the vitest helpers from Task 1 (`gateAssertions`, `gateTest
 - Spec wording: "chapter 1's file exists under `works/gate/source/chapters/`. The chapter index has one entry whose `tokenUsage.totalTokens` equals 1200 × the number of writer-draft invocations in the fake log (the chapter counts the writer step, as today). The fake log has ≥ 4 invocations, each with `--model opus` and `--tools ""`, none with `--bare`, and none that saw an `ANTHROPIC_*` key. The tripwire server received no request. `.inkos/claude-code-usage.jsonl` gained exactly one line whose `steps` equals the fake log's invocation count and whose `input + output` equals 1200 × that count, and stdout ends with the usage line."
 - Runs through: built here: the `claude-code` provider wired into the CLI, `write next` reaching the pipeline (Task 18) and the usage ledger (Task 20). Written by Task 19 (file, tokenUsage, invocation flags, tripwire) and Task 20 (usage line, test first).
 - Test: `packages/cli/src/__tests__/claude-code.flow.test.ts`, one gate test per sentence above (file exists; tokenUsage; invocation flags; tripwire; usage line). Tasks 19 and 20 give the assertions.
-- Fails today with: recorded by Tasks 19 and 20.
+- Fails today with: the four tests of Task 19 hold today (written unmarked, 2026-12-08). Planted violations: removing the Q1 early return in `resolveEffectiveLLMConfig` turned all four red (and parts 2-3 with them); `childEnv` returning `process.env` unchanged turned `part1: every invocation …` red (only it); skipping `resultTool.validate` turned the file, tokenUsage and invocation-flags tests red too (the draft never persists); keying responses by a constant turned the tokenUsage test red. The usage-line test: recorded by Task 20.
 - Planted violation: pass the parent env through unstripped (the invocation-flags test goes red); remove the Q1 early-return branch (the file, tokenUsage, invocation-flags and tripwire tests go red); skip `recordClaudeRun` in `spawn.ts` (the usage-line test goes red).
 - Differs from the spec wording: yes (operator ruling 21:59 UTC, A): the tokenUsage test expects 1200 × the invocations the chapter counts today (draft, state settlement, continuity review), not the writer-draft invocations alone.
 
@@ -58,7 +58,7 @@ Every gate test uses the vitest helpers from Task 1 (`gateAssertions`, `gateTest
 - Spec wording: "the fake log records an `isError` result containing `CHAPTER_DRAFT_EMPTY`, a second submission follows in the same invocation, and chapter 1 is persisted from the second one."
 - Runs through: built here (as part 1). Written by Task 19.
 - Test: `packages/cli/src/__tests__/claude-code.flow.test.ts`, three gate tests (error result; second submission same invocation; persisted from the second).
-- Fails today with: recorded by Task 19.
+- Fails today with: holds today (Task 19, 2026-12-08, written unmarked). Skipping `resultTool.validate` in `WorkerToolSession.callTool` turned all three red.
 - Planted violation: make the MCP handler skip `validate`.
 - Differs from the spec wording: no.
 
@@ -67,7 +67,7 @@ Every gate test uses the vitest helpers from Task 1 (`gateAssertions`, `gateTest
 - Spec wording: "the fake log shows the first submit refused with `WORKER_RESULT_READBACK_REQUIRED` and the second accepted. The observation appears in the chapter's persisted observations."
 - Runs through: built here: `runClaudeCodeWorkerTool` with supporting tools (wave 2) and the CLI wiring (wave 3). Written by Task 19.
 - Test: `packages/cli/src/__tests__/claude-code.flow.test.ts`, two gate tests.
-- Fails today with: recorded by Task 19.
+- Fails today with: holds today (Task 19, 2026-12-08, written unmarked). Keying `responseTurns` by a constant turned both red.
 - Planted violation: count all calls of one invocation as one response (ignore `message.id`).
 - Differs from the spec wording: no.
 
@@ -245,28 +245,28 @@ Names from waves 1 and 2 that this wave consumes (exact, as built):
 Observed in planning with this script (a dist patched with Task 18's fix): exit 0; chapter `0001_The_Key.md`; index entry title "The Key", one observation `continuity` with `sourceRefs[0].sourceId` `chapter-1`; `tokenUsage.totalTokens` 3600; the draft invocation's calls `[CHAPTER_DRAFT_EMPTY error, accepted]`; the review invocation's submits `[WORKER_RESULT_READBACK_REQUIRED error, accepted]`. So every test below is expected to hold once written: write each as `gateTest` (unmarked) and verify it on its planted violation. If one does not hold, make it `markedGateTest`, check it is red inside its zone, and record its line under its part.
 
 Spec: "chapter 1's file exists under `works/gate/source/chapters/`."
-- [ ] `part1: chapter 1's file exists`: zone `expect({ exists: chapterFiles.some((f) => /^0001_.*\.md$/.test(f)) }).toEqual({ exists: true })`.
+- [x] `part1: chapter 1's file exists`: zone `expect({ exists: chapterFiles.some((f) => /^0001_.*\.md$/.test(f)) }).toEqual({ exists: true })`.
 
 Spec: "The chapter index has one entry whose `tokenUsage.totalTokens` equals 1200 × the number of writer-draft invocations in the fake log (the chapter counts the writer step, as today)."
-- [ ] `part1: the chapter's tokenUsage comes from the fake's usage`: `counted` = with the operator's A under Questions 2, `log.filter((i) => ["submit_chapter_draft", "submit_runtime_state_delta", "submit_chapter_review"].includes(firstTool(i))).length`; with B, the same filter with `["submit_chapter_draft"]` only. Zone `expect({ entries: index.length, totalTokens: index[0]?.tokenUsage?.totalTokens ?? null }).toEqual({ entries: 1, totalTokens: 1200 * counted })`.
+- [x] `part1: the chapter's tokenUsage comes from the fake's usage`: `counted` = with the operator's A under Questions 2, `log.filter((i) => ["submit_chapter_draft", "submit_runtime_state_delta", "submit_chapter_review"].includes(firstTool(i))).length`; with B, the same filter with `["submit_chapter_draft"]` only. Zone `expect({ entries: index.length, totalTokens: index[0]?.tokenUsage?.totalTokens ?? null }).toEqual({ entries: 1, totalTokens: 1200 * counted })`.
 
 Spec: "The fake log has ≥ 4 invocations, each with `--model opus` and `--tools ""`, none with `--bare`, and none that saw an `ANTHROPIC_*` key."
-- [ ] `part1: every invocation uses opus, no built-in tools, no --bare and no key`: zone `expect({ atLeastFour: log.length >= 4, opus: log.every((i) => argValue(i.argv, "--model") === "opus"), noTools: log.every((i) => argValue(i.argv, "--tools") === ""), noBare: log.every((i) => !i.argv.includes("--bare")), noKey: log.every((i) => i.anthropicKeys.length === 0) }).toEqual({ atLeastFour: true, opus: true, noTools: true, noBare: true, noKey: true })`.
+- [x] `part1: every invocation uses opus, no built-in tools, no --bare and no key`: zone `expect({ atLeastFour: log.length >= 4, opus: log.every((i) => argValue(i.argv, "--model") === "opus"), noTools: log.every((i) => argValue(i.argv, "--tools") === ""), noBare: log.every((i) => !i.argv.includes("--bare")), noKey: log.every((i) => i.anthropicKeys.length === 0) }).toEqual({ atLeastFour: true, opus: true, noTools: true, noBare: true, noKey: true })`.
 
 Spec: "The tripwire server received no request."
-- [ ] `part1: the tripwire received no request`: zone `expect({ requests: project.tripwireRequests() }).toEqual({ requests: [] })`.
+- [x] `part1: the tripwire received no request`: zone `expect({ requests: project.tripwireRequests() }).toEqual({ requests: [] })`.
 
 Spec: "the fake log records an `isError` result containing `CHAPTER_DRAFT_EMPTY`, a second submission follows in the same invocation, and chapter 1 is persisted from the second one."
-- [ ] `part2: the empty draft is refused with CHAPTER_DRAFT_EMPTY`: `draft = byTool("submit_chapter_draft")`; zone `expect({ refused: draft?.calls[0]?.isError === true && (draft?.calls[0]?.text.includes("CHAPTER_DRAFT_EMPTY") ?? false) }).toEqual({ refused: true })`.
-- [ ] `part2: a second submission follows in the same invocation`: zone `expect({ second: draft?.calls[1]?.name === "submit_chapter_draft" && draft?.calls[1]?.isError === false }).toEqual({ second: true })`.
-- [ ] `part2: chapter 1 is persisted from the second submission`: zone `expect({ title: index[0]?.title ?? null, prose: chapterText.includes("She took the key and left the room without a word.") }).toEqual({ title: "The Key", prose: true })`.
+- [x] `part2: the empty draft is refused with CHAPTER_DRAFT_EMPTY`: `draft = byTool("submit_chapter_draft")`; zone `expect({ refused: draft?.calls[0]?.isError === true && (draft?.calls[0]?.text.includes("CHAPTER_DRAFT_EMPTY") ?? false) }).toEqual({ refused: true })`.
+- [x] `part2: a second submission follows in the same invocation`: zone `expect({ second: draft?.calls[1]?.name === "submit_chapter_draft" && draft?.calls[1]?.isError === false }).toEqual({ second: true })`.
+- [x] `part2: chapter 1 is persisted from the second submission`: zone `expect({ title: index[0]?.title ?? null, prose: chapterText.includes("She took the key and left the room without a word.") }).toEqual({ title: "The Key", prose: true })`.
 
 Spec: "the fake log shows the first submit refused with `WORKER_RESULT_READBACK_REQUIRED` and the second accepted. The observation appears in the chapter's persisted observations."
-- [ ] `part3: the first submit is refused for readback and the second accepted`: `submits = (byTool("submit_chapter_review")?.calls ?? []).filter((c) => c.name === "submit_chapter_review").map((c) => ({ isError: c.isError, readback: c.text.includes("WORKER_RESULT_READBACK_REQUIRED") }))`; zone `expect({ submits }).toEqual({ submits: [{ isError: true, readback: true }, { isError: false, readback: false }] })`.
-- [ ] `part3: the observation is persisted with the chapter`: zone `expect({ persisted: (index[0]?.observations ?? []).some((o) => o.code === "continuity" && o.sourceRefs?.[0]?.sourceId === "chapter-1") }).toEqual({ persisted: true })`.
-- [ ] Run `pnpm --filter @actalk/inkos test:flows`; each new test passes (or XFAILs, see above).
-- [ ] Planted violations, one at a time, rebuilt and run, then removed: remove the Q1 early-return line in `resolveEffectiveLLMConfig` (`core/src/utils/effective-llm-config.ts`) — the four part-1 tests go red; make `childEnv` (`spawn.ts`) return `process.env` unchanged — `part1: every invocation …` goes red; make `WorkerToolSession.callTool` skip `resultTool.validate` for the result tool (`agent/claude-code-worker.ts`) — the three part-2 tests go red; key `responseTurns` by one constant instead of `message.id` — both part-3 tests go red. Record under Goal gate parts 1-3 "holds today" and which tests went red on each violation.
-- [ ] `pnpm check`; commit `test: goal gate parts 1-3 for the claude-code provider`.
+- [x] `part3: the first submit is refused for readback and the second accepted`: `submits = (byTool("submit_chapter_review")?.calls ?? []).filter((c) => c.name === "submit_chapter_review").map((c) => ({ isError: c.isError, readback: c.text.includes("WORKER_RESULT_READBACK_REQUIRED") }))`; zone `expect({ submits }).toEqual({ submits: [{ isError: true, readback: true }, { isError: false, readback: false }] })`.
+- [x] `part3: the observation is persisted with the chapter`: zone `expect({ persisted: (index[0]?.observations ?? []).some((o) => o.code === "continuity" && o.sourceRefs?.[0]?.sourceId === "chapter-1") }).toEqual({ persisted: true })`.
+- [x] Run `pnpm --filter @actalk/inkos test:flows`; each new test passes (or XFAILs, see above).
+- [x] Planted violations, one at a time, rebuilt and run, then removed: remove the Q1 early-return line in `resolveEffectiveLLMConfig` (`core/src/utils/effective-llm-config.ts`) — the four part-1 tests go red; make `childEnv` (`spawn.ts`) return `process.env` unchanged — `part1: every invocation …` goes red; make `WorkerToolSession.callTool` skip `resultTool.validate` for the result tool (`agent/claude-code-worker.ts`) — the three part-2 tests go red; key `responseTurns` by one constant instead of `message.id` — both part-3 tests go red. Record under Goal gate parts 1-3 "holds today" and which tests went red on each violation.
+- [x] `pnpm check`; commit `test: goal gate parts 1-3 for the claude-code provider`.
 
 ### Task 20: Usage ledger and the CLI usage line
 
