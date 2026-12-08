@@ -19,6 +19,7 @@ export async function chatRefusedAt(dir: string): Promise<boolean> {
   try {
     llm = (JSON.parse(await readFile(join(dir, "inkos.json"), "utf-8")) as { llm?: unknown } | null)?.llm;
   } catch {
+    // no readable inkos.json: not a claude-code project, so nothing to refuse
     llm = undefined;
   }
   return refused(() => refuseChatUnderClaudeCode(llm));

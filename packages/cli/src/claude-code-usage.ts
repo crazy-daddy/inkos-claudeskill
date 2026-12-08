@@ -25,7 +25,7 @@ export function installClaudeUsageReport(program: Command): void {
 
   program.hook("preAction", (_thisCommand, actionCommand) => {
     command = commandPath(actionCommand);
-    try { root = findProjectRoot(); } catch { root = undefined; }
+    try { root = findProjectRoot(); } catch { root = undefined; } // outside a project: print the line, log nothing
   });
 
   const report = (): void => {
