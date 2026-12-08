@@ -1,6 +1,6 @@
 # InkOS on Claude Code skills: design
 
-_Status: written, under the four pre-approval checks. Not approved._
+_Status: written; facts checked (2026-12-08); trace, boundary and counter-spec pending. Not approved._
 
 ## Goal (verbatim)
 
@@ -27,7 +27,7 @@ Asked: "I'm treating 'Claude does the thinking interactively, and InkOS never ho
 - The operator runs any existing InkOS write command (`book create`, `write next`, `auto`, `revise`, `short run`, `translate run`, …) from a terminal or from a Claude Code session, and every text-model step runs through the `claude` CLI on the operator's own Claude subscription login. No Anthropic API key is read, held or sent by InkOS.
 - Studio's write routes keep working the same way, because they share the pipeline.
 - Per-step model choice stays in `modelOverrides`: a string picks the Claude model (`"auditor": "sonnet"`); an object with `baseUrl` sends that one agent to an HTTP provider (Gemini, local models). The 44 HTTP presets stay selectable as the default provider too.
-- The operator can see what each chapter used: `tokenUsage` is filled from `claude -p`'s reported usage.
+- The operator can see what each chapter used: `tokenUsage` is filled from `claude -p`'s reported usage and `inkos status` prints it per chapter (today it does not).
 - A Claude Code skill `inkos` lets the operator say "write the next chapter of X" in a Claude Code session; the session runs the CLI.
 - **Stays impossible:** InkOS's own chat (`inkos agent`, `inkos interact`, `inkos tui`, Studio chat) and the background daemon (`inkos up`/`down`). They exit with a message pointing to the Claude Code skill. Image generation is unchanged (still its own image provider and key).
 
@@ -68,7 +68,7 @@ Asked: "I'm treating 'Claude does the thinking interactively, and InkOS never ho
 1. Approach A.
 2. Chat front ends dropped: `inkos agent`, `inkos interact`, `inkos tui` and Studio's chat routes (the two `runAgentSession` calls in `packages/studio/src/api/server.ts`, about :5102 and :5280) refuse with a fixed message when the configured provider is `claude-code`. Code stays. (Q1)
 3. HTTP providers stay; `claude-code` becomes the default for `inkos init`. (Q2)
-4. Daemon (`inkos up`, `inkos down`, `packages/cli/src/commands/daemon.ts`) refuses to start, for every provider, with a message that unattended runs are disabled. `auto` and `write next --count N` stay. (Q3)
+4. Daemon (`inkos up`, `inkos down`, `packages/cli/src/commands/daemon.ts`, and Studio's `POST /api/v1/daemon/start` at `server.ts:4255`, which builds a `Scheduler`) refuses to start, for every provider, with a message that unattended runs are disabled. `auto` and `write next --count N` stay. (Q3)
 5. Images untouched. (Q4)
 6. Fork stays mergeable with upstream. (Q5)
 7. One small Claude Code skill `inkos`; craft skills are not copied. (Q6)
@@ -83,22 +83,26 @@ Asked: "I'm treating 'Claude does the thinking interactively, and InkOS never ho
 
 **New file `packages/core/src/llm/claude-code/spawn.ts`.** `runClaudePrint(input: { model: string; systemPrompt: string; userContent: string | ContentBlock[]; mcpConfig?: object; allowedTools?: string[]; signal?: AbortSignal; onTextDelta?: (d: string) => void }): Promise<{ text: string; usage: LLMResponse["usage"] }>`. Spawns `claude -p --output-format stream-json --verbose --input-format stream-json --model <m> --system-prompt <s> --tools "" --strict-mcp-config [--mcp-config <json> --allowedTools <mcp tools>] --setting-sources "" --disable-slash-commands --no-session-persistence` with the stripped env, writes the user message (text and image blocks) as one stream-json line, forwards text deltas, reads `usage` from the final `result` event, kills the child on abort.
 
-**Text path.** `chatCompletion` (`llm/provider.ts:1528`) branches on `client.provider === "claude-code"` to `runClaudePrint` without MCP. This covers `runWorkerAgent` (it reaches `chatCompletion` through `providerWorkerStream`, `agent/worker-agent.ts:181`), `llm/long-form-completion.ts`, `llm/providers/verify.ts` (doctor) and Studio's connection ping (`server.ts:2443`). `temperature`, `maxTokens` and `thinkingBudget` are ignored for this provider.
+**Text path.** `chatCompletion` (`llm/provider.ts:1528`) branches on `client.provider === "claude-code"` to `runClaudePrint` without MCP. The branch sits after the `TextModelCall` is created (`provider.ts:1566`), so `model-call-*` evidence from `llm/text-call-evidence.ts` keeps firing. This covers every text call site (checked): `runWorkerAgent` (it reaches `chatCompletion` through `providerWorkerStream`, `agent/worker-agent.ts:181`), `completeLongForm` (its two callers, `agents/script-storyboard.ts:96` and `agents/short-drama.ts:56`, pass `BaseAgent.chat`), Studio's direct `runWorkerAgent` call (`server.ts:3112`), doctor's ping (`cli/src/commands/doctor.ts:287-293`) and Studio's connection ping (`server.ts:2443`). `temperature`, `maxTokens` and `thinkingBudget` are ignored for this provider.
 
 **Structured path. New file `packages/core/src/agent/claude-code-worker.ts`.** `runClaudeCodeWorkerTool<T>(client, modelId, messages, resultTool: WorkerResultTool<T>, options): Promise<Static<T>>`. `runWorkerAgentTool` (`agent/worker-agent.ts:323`) calls it first thing when `client.provider === "claude-code"`. It:
 1. Starts an in-process MCP server (`@modelcontextprotocol/sdk`, streamable HTTP on `127.0.0.1:0`, a random path token) that lists the result tool and `resultTool.supportingTools`, with their TypeBox schemas as JSON Schema.
 2. Applies the same checks as today's loop, moved into shared helpers inside `worker-agent.ts` so both paths use one copy: `prepareArguments` (schema decode and `toolArgumentIssues`), `validate`, `WORKER_RESULT_READBACK_REQUIRED`, `WORKER_RESULT_ALREADY_FINALIZED`, `WORKER_FINAL_SUBMISSION_REQUIRED`. A failed check returns an MCP tool error with the same JSON text the Pi path returns, so Claude retries the way the model does today.
 3. Builds the system prompt the way `runWorkerAgentTool` does (system messages plus "Finish by calling <tool> exactly once…"), joins non-system messages into the user turn, adds `inputImages` as image blocks.
 4. Calls `runClaudePrint` with that MCP config and `allowedTools` set to the `mcp__inkos__*` names.
-5. Enforces `resultTool.maxTurns` (default 3) on result-tool attempts; past it, the server answers every call with `WORKER_FINAL_SUBMISSION_REQUIRED` and the host aborts the child.
-6. Resolves with the validated result once `claude` exits; if `claude` exits without a valid submission it throws `WORKER_RESULT_MISSING` carrying the last validation error, like the Pi path.
+5. Enforces `resultTool.maxTurns` (default 3) the way the Pi path does (`worker-agent.ts:338`, :422-426): it counts **model responses of any kind**, read as `assistant` events from the stream-json output. On the last allowed response supporting tools answer `WORKER_FINAL_SUBMISSION_REQUIRED`; after it, the host aborts the child.
+6. Resolves with the validated result once `claude` exits; if `claude` exits without a valid submission it throws with `code: lastValidationError?.code ?? 'WORKER_RESULT_MISSING'`, like the Pi path (`worker-agent.ts:458`, :485-486).
 7. Reports usage through `options.onUsage`, which already feeds `tokenUsage`.
 
-**Evidence.** `recordExecutionEvidence` calls in the shared helpers keep firing (`worker-result-invalid`, `worker-arguments-decoded`). Pi-transport-only evidence (`model-call-*` from `pi-stream.ts`) is not emitted for `claude-code`; tests asserting it are scoped to HTTP providers.
+**Evidence.** `recordExecutionEvidence` calls in the shared helpers keep firing (`worker-result-invalid`, `worker-arguments-decoded`). On the text path `model-call-*` evidence still fires (see Text path). On the structured path the Pi stream's `model-call-*` events (`pi-stream.ts`) are not emitted for `claude-code`; tests asserting them are scoped to HTTP providers.
 
-**Disabled entry points.** New file `packages/cli/src/claude-code-guard.ts` exports `refuseChatUnderClaudeCode(config)` and `refuseDaemon()`, each throwing a user error with a fixed text that names the `inkos` Claude Code skill. Called at the top of `commands/agent.ts`, `commands/interact.ts`, `commands/tui.ts`, `commands/daemon.ts`, and Studio's two chat routes (HTTP 409 with the same text).
+**Disabled entry points.** New file `packages/cli/src/claude-code-guard.ts` exports `refuseChatUnderClaudeCode(config)` and `refuseDaemon()`, each throwing a user error with a fixed text that names the `inkos` Claude Code skill. Called at the top of `commands/agent.ts`, `commands/interact.ts`, `commands/tui.ts`, `commands/daemon.ts`, and in Studio's two chat routes and its `POST /api/v1/daemon/start` route (HTTP 409 with the same text; Studio gets its own copy of the text in `packages/studio/src/api/claude-code-guard.ts` so it does not import from the CLI).
 
-**Doctor.** `commands/doctor.ts` for `claude-code`: checks `claude --version`, warns if `ANTHROPIC_API_KEY` is set (it is stripped, but the operator should know), then the existing ping, which now runs through `chatCompletion`.
+**Doctor.** `commands/doctor.ts` for `claude-code`: checks `claude --version`, warns if `ANTHROPIC_API_KEY` is set (it is stripped, but the operator should know), then the existing ping (`doctor.ts:287-293`, already a `chatCompletion` call, so the text-path branch covers it).
+
+**Status.** `cli/src/commands/status.ts` adds `tokenUsage.totalTokens` per chapter to its text and JSON output (:57-63, :80); it reads `chapters/index.json`, which already holds it (`ChapterMetaSchema`, `core/src/models/chapter.ts:19`).
+
+**Other clients.** `play/play-image.ts:262` builds its own client with `createLLMClient(llm)`; under `claude-code` it gets the claude-code client like everything else (it bypasses `modelOverrides`, as today).
 
 **Init.** `inkos init` writes `llm: { provider: "claude-code", model: "opus" }`.
 
@@ -110,18 +114,18 @@ Asked: "I'm treating 'Claude does the thinking interactively, and InkOS never ho
 | S: forced submit, no supporting tools | structured | ~55 |
 | R / supporting tools: sourced review (`record_review_observation`, `calculate_review_values`, …) or settler tools | structured + MCP supporting tools | ~8 |
 | T: free text | text | ~6 |
-| LF: long-form text with continuation | text, repeated | ~3 |
+| LF: long-form text with continuation | text, repeated | 2 |
 | Vision input (`inputImages`) | structured with image blocks | 2 (`harness/tools/image-review.ts`, `pipeline/short-cover-description.ts`) |
 
 ## Goal gate
 
-All parts run against the built CLI (`packages/cli/dist/index.js`) in a temp project, in a new `packages/cli/src/__tests__/claude-code.flow.test.ts`. The fake is `packages/cli/src/__tests__/fixtures/fake-claude.mjs`, a node script set as `INKOS_CLAUDE_BIN`: it parses the flags, connects to the MCP server from `--mcp-config` (if any), lists the tools, submits fixture arguments per tool name (from `core/src/__tests__/tool-call-fixtures.ts` or a fixture table next to it), prints stream-json with a fixed usage of 1000 input / 200 output tokens, and appends each invocation's argv and the names of `ANTHROPIC_*` env keys it saw to a log file. The parent test env sets `ANTHROPIC_API_KEY=sk-should-not-leak`.
+All parts run against the built CLI (`packages/cli/dist/index.js`) in a temp project, in a new `packages/cli/src/__tests__/claude-code.flow.test.ts`, added to the explicit file list of `test:flows` in `packages/cli/package.json` (that script names files, it has no glob). The fake is `packages/cli/src/__tests__/fixtures/fake-claude.mjs`, a node script set as `INKOS_CLAUDE_BIN`: it parses the flags, connects to the MCP server from `--mcp-config` (if any), lists the tools, submits fixture arguments per tool name from a new table `packages/cli/src/__tests__/fixtures/fake-claude-fixtures.mjs` (built here: `core/src/__tests__/tool-call-fixtures.ts` holds no arguments, only wrappers; existing flow tests write arguments inline, e.g. `longform-harness.flow.test.ts:95-97`, which the table copies from), prints stream-json with a fixed usage of 1000 input / 200 output tokens, and appends each invocation's argv and the names of `ANTHROPIC_*` env keys it saw to a log file. The parent test env sets `ANTHROPIC_API_KEY=sk-should-not-leak`.
 
-1. **No key, Claude Code does the writing (built here: `claude-code` provider; runs through `inkos init`, `book create`, `write next`, which exist today).** Given `inkos init` (default provider `claude-code`) and `inkos book create --title Gate --lang en`, when `inkos write next gate` runs, then chapter 1's file exists under `works/gate/…/chapters/`, the chapter index has one entry whose `tokenUsage.totalTokens` is ≥ 1200, the fake log has ≥ 4 invocations each carrying `--model opus` and `--tools ""` and none carrying `--bare`, and no invocation saw any `ANTHROPIC_*` key. *Planted violation:* pass the parent env through unstripped; the test fails on the leaked key.
+1. **No key, Claude Code does the writing (built here: `claude-code` provider; runs through `inkos init`, `book create`, `write next`, which exist today).** Given `inkos init` (default provider `claude-code`) and a book `gate` set up through core state helpers the way `core/src/__tests__/longform-harness.flow.test.ts:82-87` does (no `book create`, so the fixture table only needs the write-next chain), when `inkos write next gate` runs, then chapter 1's file exists under `works/gate/…/chapters/`, the chapter index has one entry whose `tokenUsage.totalTokens` is ≥ 1200, the fake log has ≥ 4 invocations each carrying `--model opus` and `--tools ""` and none carrying `--bare`, and no invocation saw any `ANTHROPIC_*` key. *Planted violation:* pass the parent env through unstripped; the test fails on the leaked key.
 2. **Validation still bites (built here).** Given the fake is told (env `FAKE_CLAUDE_INVALID_FIRST=submit_chapter_draft`, or whatever the writer's result tool is called) to submit an empty draft first, when `write next` runs, then the fake log records the MCP tool error text containing `WORKER_SCHEMA_INVALID` or the domain error, a second submission follows in the same invocation, and chapter 1 is persisted from the second one. *Planted violation:* have the MCP handler accept arguments without `validate`; the test fails because the empty draft gets persisted.
 3. **Supporting tools reach Claude (built here).** In the same run, the continuity audit invocation lists `record_review_observation` among its MCP tools and the fake's recorded observation appears in the chapter's persisted observations. *Planted violation:* list only the result tool; the test fails.
 4. **No unattended or in-app chat (exists today: `inkos up`, `inkos agent`).** Given the same project, `inkos up` and `inkos agent "hello"` each exit non-zero with stderr containing `inkos` skill text, and the fake log gains no invocation. *Planted violation:* remove the guard call in `daemon.ts`; the test fails (daemon starts or the log grows).
-5. **Manual acceptance (operator, own machine).** With the operator logged in to Claude Code and `ANTHROPIC_API_KEY` set to an invalid value in the shell, `inkos write next <test book>` writes a chapter; `inkos status` shows its `tokenUsage`. If the key leaked, the run fails at the first step with an auth error.
+5. **Manual acceptance (operator, own machine).** With the operator logged in to Claude Code and `ANTHROPIC_API_KEY` set to an invalid value in the shell, `inkos write next <test book>` writes a chapter; `inkos status` shows its token usage. If the key leaked, the run fails at the first step with an auth error.
 
 ## Build step 0
 
@@ -136,11 +140,8 @@ Demonstration on the smallest S case: `chapter-length-request.ts`'s classifier t
 | Assumption | The builder notices it is false when | Then |
 | --- | --- | --- |
 | `claude -p` with `--mcp-config` pointing at a streamable-HTTP server on 127.0.0.1 can call its tools when they are named in `--allowedTools` | the manual acceptance run shows Claude answering in prose and never calling `mcp__inkos__*` | try a stdio MCP shim script that forwards to the host's HTTP port; if that also fails, stop |
-| `--tools ""`, `--setting-sources ""`, `--disable-slash-commands`, `--no-session-persistence`, `--input-format stream-json` behave as the CLI help says (checked against Claude Code 2.1.339 help text only) | the fake can't detect it, the manual run errors on a flag | drop the failing flag except `--tools ""` and the env stripping; note it in the report |
+| `--tools ""`, `--setting-sources ""` (help documents only `user,project,local`, not what `""` does), `--disable-slash-commands`, `--no-session-persistence`, `--input-format stream-json` behave as the CLI help says (checked against Claude Code 2.1.339 help text only) | the fake can't detect it, the manual run errors on a flag | drop the failing flag except `--tools ""` and the env stripping; note it in the report |
 | `stream-json` input accepts base64 image blocks in the user message | vision steps fail in the manual run | write images to a temp dir and allow only the `Read` tool scoped to it; if not possible, mark the two vision steps unsupported under `claude-code` with a clear error |
-| `long-form-completion.ts` and all T call sites reach the model only through `chatCompletion` or `runWorkerAgent` | a search finds another transport call (e.g. a direct `guardedPiStream` outside `agent-session.ts`) | route it through `chatCompletion`; if it is in `agent-session.ts` only, ignore (chat is disabled) |
-| Short fiction, translation, play and film runners reach the model only through `BaseAgent`/`runWorkerAgent*` | a runner constructs its own HTTP client | give that runner the same branch; no behaviour change |
-| `tool-call-fixtures.ts` has valid arguments for every result tool `book create` + `write next` call | the fake hits a tool with no fixture | add the fixture next to it; no behaviour change |
 | Pipeline steps don't run so many in parallel that `claude` processes collide on the login | the manual run shows auth or lock errors under parallel steps | serialise `claude-code` steps with a process-wide queue of 1; note the slowdown |
 | `@modelcontextprotocol/sdk` (in the lockfile as a transitive dependency) works under the repo's Node 22 | install or import fails | use the minimal JSON-RPC over HTTP by hand for `tools/list` and `tools/call`; no behaviour change |
 | Tests that assert `model-call-*` evidence or Pi transport behaviour only build HTTP clients | a test fails only because the default provider changed | pin that test to its HTTP provider; never weaken its assertion |
