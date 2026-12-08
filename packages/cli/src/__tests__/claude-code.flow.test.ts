@@ -149,9 +149,9 @@ describe("claude-code goal gate, part 4: no unattended or in-app chat, and docto
     const before = invocationCount();
     const { code, stderr } = project.run(["up"], {}, 20_000);
     project.run(["down"]);
-    const after = invocationCount();
+    const observed = { nonZero: exitedNonZero(code), namesSkill: NAMES_SKILL.test(stderr), newInvocations: invocationCount() - before };
     gateAssertions(() => {
-      expect({ nonZero: exitedNonZero(code), namesSkill: NAMES_SKILL.test(stderr), newInvocations: after - before })
+      expect(observed)
         .toEqual({ nonZero: true, namesSkill: true, newInvocations: 0 });
     });
   }, 60_000);
@@ -159,9 +159,9 @@ describe("claude-code goal gate, part 4: no unattended or in-app chat, and docto
   markedGateTest("part4: inkos agent refuses and names the skill", () => {
     const before = invocationCount();
     const { code, stderr } = project.run(["agent", "hello"]);
-    const after = invocationCount();
+    const observed = { nonZero: exitedNonZero(code), namesSkill: NAMES_SKILL.test(stderr), newInvocations: invocationCount() - before };
     gateAssertions(() => {
-      expect({ nonZero: exitedNonZero(code), namesSkill: NAMES_SKILL.test(stderr), newInvocations: after - before })
+      expect(observed)
         .toEqual({ nonZero: true, namesSkill: true, newInvocations: 0 });
     });
   }, 60_000);
@@ -171,12 +171,13 @@ describe("claude-code goal gate, part 4: no unattended or in-app chat, and docto
     const { stdout } = project.run(["doctor"]);
     const newTextInvocations = readFakeLog(project.logPath)
       .filter((invocation) => !before.includes(invocation.index) && !invocation.argv.includes("--mcp-config")).length;
+    const observed = {
+      keyFailure: /\[!!\] (Global Config|LLM API Key)/.test(stdout),
+      pingOk: /\[OK\] API Connectivity/.test(stdout),
+      newTextInvocations,
+    };
     gateAssertions(() => {
-      expect({
-        keyFailure: /\[!!\] (Global Config|LLM API Key)/.test(stdout),
-        pingOk: /\[OK\] API Connectivity/.test(stdout),
-        newTextInvocations,
-      }).toEqual({ keyFailure: false, pingOk: true, newTextInvocations: 1 });
+      expect(observed).toEqual({ keyFailure: false, pingOk: true, newTextInvocations: 1 });
     });
   }, 60_000);
 
@@ -187,16 +188,17 @@ describe("claude-code goal gate, part 4: no unattended or in-app chat, and docto
     const match = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?([\s\S]*)$/.exec(text ?? "");
     const front = match?.[1] ?? "";
     const body = match?.[2] ?? "";
+    const observed = {
+      exists,
+      name: /^name:\s*\S/m.test(front),
+      description: /^description:\s*\S/m.test(front),
+      writeNext: body.includes("write next"),
+      auto: /\bauto\b/.test(body),
+      noUp: BANS("inkos up\\b").test(body),
+      noLoops: BANS("loop").test(body) && BANS("(cron|schedul)").test(body),
+    };
     gateAssertions(() => {
-      expect({
-        exists,
-        name: /^name:\s*\S/m.test(front),
-        description: /^description:\s*\S/m.test(front),
-        writeNext: body.includes("write next"),
-        auto: /\bauto\b/.test(body),
-        noUp: BANS("inkos up").test(body),
-        noLoops: BANS("loop").test(body) && BANS("(cron|schedul)").test(body),
-      }).toEqual({ exists: true, name: true, description: true, writeNext: true, auto: true, noUp: true, noLoops: true });
+      expect(observed).toEqual({ exists: true, name: true, description: true, writeNext: true, auto: true, noUp: true, noLoops: true });
     });
   });
 
@@ -204,13 +206,14 @@ describe("claude-code goal gate, part 4: no unattended or in-app chat, and docto
     const before = readFakeLog(project.logPath).map((invocation) => invocation.index);
     const { code, stdout, stderr } = project.run(["write", "next", "gate"], { FAKE_CLAUDE_API_KEY_SOURCE: "ANTHROPIC_API_KEY" });
     const newInvocations = readFakeLog(project.logPath).filter((invocation) => !before.includes(invocation.index));
+    const observed = {
+      nonZero: exitedNonZero(code),
+      code: (stdout + stderr).includes("CLAUDE_CODE_NOT_SUBSCRIPTION"),
+      invocations: newInvocations.length,
+      userLines: newInvocations[0]?.stdinLines.length ?? -1,
+    };
     gateAssertions(() => {
-      expect({
-        nonZero: exitedNonZero(code),
-        code: (stdout + stderr).includes("CLAUDE_CODE_NOT_SUBSCRIPTION"),
-        invocations: newInvocations.length,
-        userLines: newInvocations[0]?.stdinLines.length ?? -1,
-      }).toEqual({ nonZero: true, code: true, invocations: 1, userLines: 0 });
+      expect(observed).toEqual({ nonZero: true, code: true, invocations: 1, userLines: 0 });
     });
   }, 120_000);
 });
