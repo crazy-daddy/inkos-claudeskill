@@ -84,7 +84,6 @@ import {
   confirmedCapabilityBinding,
   capabilityActionId,
   createBuiltInWorkProfileRegistry,
-  executeExplicitCapabilityTool,
   createExportBookTool,
   resolveSessionHarnessBinding,
   parseAgentSkillDocument,
@@ -163,6 +162,7 @@ import {
   type ActionResult,
   type ConfirmedCapabilityBinding,
 } from "@actalk/inkos-core";
+import { executeWithClaudeUsage as executeExplicitCapabilityTool } from "./claude-code-usage.js";
 import { isConfirmedProductionAction } from "../shared/confirmed-production.js";
 import { summarizeToolResult } from "../shared/tool-result.js";
 import { access, mkdir, readFile, readdir, rename, rm, stat, lstat, writeFile } from "node:fs/promises";
