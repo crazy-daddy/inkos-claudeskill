@@ -294,7 +294,7 @@ Spec: "`POST /api/v1/daemon/start` and `POST /api/v1/agent` on a claude-code pro
 - Produces: `runClaudeCodeWorkerTool<T extends TSchema>(client: LLMClient, modelId: string, messages: ReadonlyArray<LLMMessage>, resultTool: WorkerResultTool<T>, options: WorkerAgentOptions & { readonly inputImages?: readonly ImageContent[] }): Promise<Static<T>>`; class `WorkerToolSession` with the spec's state fields. In `runWorkerAgentTool`: `if (client.provider === "claude-code") return runClaudeCodeWorkerTool(client, modelId, messages, resultTool, options);`.
 - Scope of this task: the spec's structured-path rules 1 (response boundary), 5 (results, result tool only), 6 (images, output cap), 7 (end of run), 8 (usage) and 9 (evidence), for result tools without supporting tools. Rules 2-4 (matching calls to responses, tool lists, budget text) are wave 2; with no supporting tools the list is always the result tool alone.
 
-- [ ] Write the failing tests, each calling `resolveChapterLengthRequest(ctx, { authorRequest: "Preserve chapter one. Write chapter two in 8 to 12 words.", workTitle: "After Closing", chapterNumber: 2, fallback: buildLengthSpec(20, "en") })` with `ctx.client = createLLMClient({ provider: "claude-code", service: "custom", configSource: "env", model: "opus", baseUrl: "https://claude-code.invalid/v1", apiKey: "", apiFormat: "chat", stream: true, thinkingBudget: 0 })`, `ctx.model = "opus"`, inside `withExecutionEvidence` capturing events:
+- [x] Write the failing tests, each calling `resolveChapterLengthRequest(ctx, { authorRequest: "Preserve chapter one. Write chapter two in 8 to 12 words.", workTitle: "After Closing", chapterNumber: 2, fallback: buildLengthSpec(20, "en") })` with `ctx.client = createLLMClient({ provider: "claude-code", service: "custom", configSource: "env", model: "opus", baseUrl: "https://claude-code.invalid/v1", apiKey: "", apiFormat: "chat", stream: true, thinkingBudget: 0 })`, `ctx.model = "opus"`, inside `withExecutionEvidence` capturing events:
   - happy path, one response submitting `{ target: 0, minimum: 8, maximum: 12, sourceQuote: "Write chapter two in 8 to 12 words." }`: result `toMatchObject({ target: 12, minChapterLength: 8, maxChapterLength: 12 })`; one invocation with `--model opus`, `--allowedTools mcp__inkos__submit_chapter_length_bounds`, system prompt containing `"Finish by calling submit_chapter_length_bounds exactly once."`, `anthropicKeys: []`, one `toolLists` entry naming only `submit_chapter_length_bounds` with its TypeBox schema as `inputSchema`; the call's text is `"Structured result received by the host."`; events include `model-call-started`, `model-attempt-completed` and `model-call-completed`;
   - usage: an `onUsage` spy passed through `runWorkerAgentTool` directly with the same tool receives `{ promptTokens: 1000, completionTokens: 200, totalTokens: 1200 }`;
   - validation: response 1 submits `sourceQuote: "invented"`, response 2 the valid one: the first call `isError` with text containing `CHAPTER_LENGTH_REQUEST_SOURCE_INVALID` (the `validate()` message verbatim, review focus 4), a `worker-result-invalid` event, the result as in the happy path;
@@ -304,10 +304,10 @@ Spec: "`POST /api/v1/daemon/start` and `POST /api/v1/agent` on a claude-code pro
   - after a valid submission, a second submit in a later response gets `isError` with `WORKER_RESULT_ALREADY_FINALIZED` and the first result stands;
   - crash (`crash: true`) rejects with `{ code: "WORKER_MODEL_ERROR" }` (review focus 2); aborting `ctx.signal` mid-run rejects, and the MCP server's port refuses connections afterwards (review focus 3);
   - `options.maxTokens: 500` passed to `runWorkerAgentTool` directly reaches the fake as `maxOutputTokens: "500"`; `options.inputImages` with one PNG reaches stdin as an image block.
-- [ ] Run `pnpm --filter @actalk/inkos-core exec vitest run src/__tests__/claude-code-worker.flow.test.ts`; expect FAIL.
-- [ ] Implement `claude-code-worker.ts` and the dispatch line.
-- [ ] Run; expect PASS. Run the existing `src/__tests__/chapter-length-request.flow.test.ts`; expect PASS unchanged (HTTP path untouched).
-- [ ] `pnpm check`; commit. Wave 1 ends here: the build writes "Wave 1 result".
+- [x] Run `pnpm --filter @actalk/inkos-core exec vitest run src/__tests__/claude-code-worker.flow.test.ts`; expect FAIL.
+- [x] Implement `claude-code-worker.ts` and the dispatch line.
+- [x] Run; expect PASS. Run the existing `src/__tests__/chapter-length-request.flow.test.ts`; expect PASS unchanged (HTTP path untouched).
+- [x] `pnpm check`; commit. Wave 1 ends here: the build writes "Wave 1 result".
 
 ## Later waves
 

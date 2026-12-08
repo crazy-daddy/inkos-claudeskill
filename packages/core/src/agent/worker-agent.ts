@@ -28,6 +28,7 @@ import { toPiApi } from "../llm/api-format.js";
 import { recordExecutionEvidence } from "../harness/execution-evidence.js";
 import {decodeStructuredFields} from './structured-arguments.js';
 import { preserveToolArgumentTypes, toolArgumentIssues } from "./tool-arguments.js";
+import { runClaudeCodeWorkerTool } from "./claude-code-worker.js";
 
 export interface WorkerAgentOptions {
   readonly requireToolAfterTruncation?:boolean;
@@ -331,6 +332,7 @@ export async function runWorkerAgentTool<TParameters extends TSchema>(
   if (!client._piModel) {
     throw new Error("Structured worker tools require a resolved Pi model");
   }
+  if (client.provider === "claude-code") return runClaudeCodeWorkerTool(client, modelId, messages, resultTool, options);
   client = withLLMModel(client, modelId);
   const model = workerModel(client, modelId, options.maxTokens);
   const systemPrompt = [
