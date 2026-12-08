@@ -19,11 +19,11 @@
   - When `claude` fails before answering, the error now includes the last lines of what it printed to stderr, for example a login problem.
 - **Blocked:** nothing.
 - **Review:** first review not ready (2 critical gate checks, 2 major), all fixed. Re-review ready. It found 10 mechanisms I had not listed; all are now in the wave record.
-- **Next:** answer Held, then start `harness:plan` with this plan's path for wave 2.
+- **Next:** Held answered by the operator (accepted all four, see Rulings). Start `harness:plan` with this plan's path for wave 2.
 
 ## Rulings
 
-<none yet>
+- 2026-12-08 19:46 UTC, operator: wave 1 Held answered "Yes, accept all four" (gate env isolation, Studio test project fields, fake 30 ms wait, commented ignored stdout lines). Wave 1 is done; wave 2 may be planned.
 
 ## Goal gate
 
