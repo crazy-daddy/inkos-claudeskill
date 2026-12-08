@@ -12,17 +12,29 @@ import type { ImageContent } from "@mariozechner/pi-ai";
 import type { AgentTool, AgentToolResult } from "@mariozechner/pi-agent-core";
 import { recordExecutionEvidence } from "../harness/execution-evidence.js";
 import { beginAgentModelCall } from "../llm/agent-trajectory.js";
-import { createStreamMonitor, type LLMClient, type LLMMessage } from "../llm/provider.js";
+import {
+  ESTIMATED_IMAGE_TOKENS,
+  assertWithinContextWindow,
+  createStreamActivityDeadline,
+  createStreamMonitor,
+  estimateTextTokens,
+  type LLMClient,
+  type LLMMessage,
+} from "../llm/provider.js";
+import { claudeCodeIdleTimeoutMs } from "../llm/claude-code/client.js";
+import { CLAUDE_CODE_MAX_OUTPUT_TOKENS } from "../llm/claude-code/constants.js";
+import { claudeCodeUsageLimitError, isClaudeCodeUsageLimit } from "../llm/claude-code/text-transport.js";
 import { TextModelCall } from "../llm/text-call-evidence.js";
 import { toClaudePrompt } from "../llm/claude-code/messages.js";
 import { startToolServer, type McpCallResult, type McpContent, type McpTool } from "../llm/claude-code/mcp-server.js";
-import { bareToolName, startClaude, type ClaudeRun, type ClaudeRunResult } from "../llm/claude-code/spawn.js";
+import { bareToolName, startClaude, type ClaudeRun, type ClaudeRunResult, type ClaudeUserBlock } from "../llm/claude-code/spawn.js";
 import { decodeStructuredFields } from "./structured-arguments.js";
 import { toolArgumentIssues } from "./tool-arguments.js";
 import type { WorkerAgentOptions, WorkerResultTool } from "./worker-agent.js";
 
 const RESULT_RECEIVED = "Structured result received by the host.";
 const MATCH_WAIT_MS = 2_000;
+const FIRST_EVENT_TIMEOUT_MS = 300_000;
 // The Pi path's budget texts (worker-agent.ts:432-438).
 const BUDGET_SENTENCE = "Complete the task within the response budget below. Batch independent supporting calls and leave a later response to read their results and submit the final tool. Do not claim incomplete work is complete.";
 const COLLECT_INSTRUCTION = "Record the missing inputs using the supplied evidence. You may submit independent calls together. Do not invent evidence.";
@@ -322,7 +334,7 @@ function onRunResult<T extends TSchema>(session: WorkerToolSession<T>, run: () =
   ]);
 }
 
-function workerFailure<T extends TSchema>(session: WorkerToolSession<T>, result: ClaudeRunResult, modelId: string): WorkerError {
+function workerFailure<T extends TSchema>(session: WorkerToolSession<T>, result: ClaudeRunResult, modelId: string): Error {
   const { resultTool } = session;
   const lastError = session.lastValidationError;
   if (session.exhausted) {
@@ -332,6 +344,8 @@ function workerFailure<T extends TSchema>(session: WorkerToolSession<T>, result:
     });
   }
   const base = { resultTool: resultTool.name, attempts: session.modelTurns, requestedModel: modelId, exitCode: result.exitCode };
+  // Deviation accepted by the operator (plan Rulings): a usage limit stops structured steps too.
+  if (isClaudeCodeUsageLimit(result)) return claudeCodeUsageLimitError(result);
   if (result.apiError === "max_output_tokens") {
     return Object.assign(new Error("Worker output reached the configured model output limit"), { ...base, code: "MODEL_OUTPUT_LIMIT", apiError: result.apiError });
   }
@@ -350,84 +364,158 @@ function toWorkerUsage(result: ClaudeRunResult) {
   return { promptTokens, completionTokens: result.usage.output, totalTokens: promptTokens + result.usage.output };
 }
 
+type WorkerOptions = WorkerAgentOptions & { readonly inputImages?: readonly ImageContent[] };
+
 type WorkerRunSetup<T extends TSchema> = {
+  readonly client: LLMClient;
   readonly session: WorkerToolSession<T>;
   readonly modelId: string;
   readonly messages: ReadonlyArray<LLMMessage>;
-  readonly options: WorkerAgentOptions & { readonly inputImages?: readonly ImageContent[] };
+  readonly options: WorkerOptions;
   readonly onTextDelta: (delta: string) => void;
 };
 
-/** Runs the child against a fresh tool server and returns its final result. */
-type RunHooks = { kill: () => void; notify: () => void };
+type RunHooks = { kill: () => void; notify: () => void; activity: () => void };
+type WorkerPrompt = { readonly systemPrompt: string; readonly userContent: ClaudeUserBlock[] };
 
-async function runChild<T extends TSchema>(setup: WorkerRunSetup<T>, hooks: RunHooks): Promise<ClaudeRunResult> {
-  const { session, options } = setup;
+function workerPrompt<T extends TSchema>(session: WorkerToolSession<T>, messages: ReadonlyArray<LLMMessage>, options: WorkerOptions): WorkerPrompt {
+  const systemPrompt = [
+    ...messages.filter((message) => message.role === "system").map((message) => message.content),
+    `Finish by calling ${session.resultTool.name} exactly once. Do not print the result as prose or JSON.`,
+    ...(session.hasSupportingTools ? [BUDGET_SENTENCE, session.budgetBlock(1)] : []),
+  ].join("\n\n");
+  const prompt = toClaudePrompt(messages.filter((message) => message.role !== "system"), options.inputImages);
+  return { systemPrompt, userContent: prompt.userContent };
+}
+
+/** Spec decision 11, Q5: the structured path checks the context window before spawning, as chatCompletion does. */
+function assertPromptFits(client: LLMClient, modelId: string, prompt: WorkerPrompt, options: WorkerOptions): void {
+  const text = prompt.userContent.find((block) => block.type === "text");
+  const images = prompt.userContent.filter((block) => block.type === "image").length;
+  assertWithinContextWindow({
+    piModel: client._piModel!,
+    model: modelId,
+    estimatedInputTokens: estimateTextTokens(prompt.systemPrompt) + estimateTextTokens(text?.type === "text" ? text.text : "") + ESTIMATED_IMAGE_TOKENS * images,
+    reservedOutputTokens: options.maxTokens ?? client.defaults.maxTokens,
+  });
+}
+
+/** Runs the child against a fresh tool server and returns its final result. */
+async function runChild<T extends TSchema>(
+  setup: WorkerRunSetup<T>, prompt: WorkerPrompt, hooks: RunHooks, run: { maxOutputTokens?: number; signal: AbortSignal },
+): Promise<ClaudeRunResult> {
+  const { session } = setup;
   const server = await startToolServer({
     listTools: AsyncResource.bind(() => session.listTools()),
-    callTool: AsyncResource.bind((name: string, args: unknown) => session.callTool(name, args)),
+    callTool: AsyncResource.bind((name: string, args: unknown) => {
+      hooks.activity();
+      return session.callTool(name, args).finally(() => hooks.activity());
+    }),
   });
   hooks.notify = () => server.notifyToolsChanged();
   try {
-    const system = [
-      ...setup.messages.filter((message) => message.role === "system").map((message) => message.content),
-      `Finish by calling ${session.resultTool.name} exactly once. Do not print the result as prose or JSON.`,
-      ...(session.hasSupportingTools ? [BUDGET_SENTENCE, session.budgetBlock(1)] : []),
-    ].join("\n\n");
-    const prompt = toClaudePrompt(setup.messages.filter((message) => message.role !== "system"), options.inputImages);
-    let run: ClaudeRun | undefined;
-    run = startClaude({
-      model: setup.modelId, systemPrompt: system, userContent: prompt.userContent, mcpUrl: server.url,
+    let child: ClaudeRun | undefined;
+    child = startClaude({
+      model: setup.modelId, systemPrompt: prompt.systemPrompt, userContent: prompt.userContent, mcpUrl: server.url,
       allowedTools: session.permittedTools(),
-      ...(options.maxTokens !== undefined ? { maxOutputTokens: options.maxTokens } : {}),
-      ...(options.signal ? { signal: options.signal } : {}),
+      ...(run.maxOutputTokens !== undefined ? { maxOutputTokens: run.maxOutputTokens } : {}),
+      signal: run.signal,
     }, {
       onAssistantBlock: (messageId, block) => session.onAssistantBlock(messageId, block),
       onTextDelta: setup.onTextDelta,
-      onResult: (result) => onRunResult(session, () => run, result),
+      onResult: (result) => onRunResult(session, () => child, result),
+      onLine: () => hooks.activity(),
     });
-    hooks.kill = () => run?.kill();
-    return await run.done;
+    hooks.kill = () => child?.kill();
+    return await child.done;
   } finally {
     await server.close();
   }
 }
 
+/** One run with the idle kill (spec decision 11, Q5): silence past the claude-code idle limit kills the child. */
+async function runAttempt<T extends TSchema>(setup: WorkerRunSetup<T>, hooks: RunHooks, maxOutputTokens: number | undefined): Promise<ClaudeRunResult> {
+  const { client, session, options } = setup;
+  const deadline = createStreamActivityDeadline(options.signal, { firstEventTimeoutMs: FIRST_EVENT_TIMEOUT_MS, idleTimeoutMs: claudeCodeIdleTimeoutMs(client) });
+  hooks.activity = deadline.activity;
+  const prompt = workerPrompt(session, setup.messages, options);
+  let result: ClaudeRunResult;
+  try {
+    result = await runChild(setup, prompt, hooks, { ...(maxOutputTokens !== undefined ? { maxOutputTokens } : {}), signal: deadline.signal });
+  } finally {
+    deadline.stop();
+  }
+  const timeout = deadline.timeoutError();
+  if (timeout) {
+    throw Object.assign(new Error(timeout.message, { cause: timeout }), {
+      code: "MODEL_STREAM_INACTIVITY", resultTool: session.resultTool.name, attempts: session.modelTurns,
+    });
+  }
+  options.signal?.throwIfAborted();
+  return result;
+}
+
+function sumUsage(runs: ReadonlyArray<ClaudeRunResult>) {
+  return runs.map(toWorkerUsage).reduce((total, usage) => ({
+    promptTokens: total.promptTokens + usage.promptTokens,
+    completionTokens: total.completionTokens + usage.completionTokens,
+    totalTokens: total.totalTokens + usage.totalTokens,
+  }), { promptTokens: 0, completionTokens: 0, totalTokens: 0 });
+}
+
+function failureFacts(error: unknown): { code: string } {
+  const code = (error as { code?: unknown }).code;
+  return { code: typeof code === "string" ? code : error instanceof Error ? error.name : "Error" };
+}
+
 /**
  * runWorkerAgentTool for claude-code clients: one `claude -p` child that calls
- * the result tool over a local MCP server; validate() runs unchanged.
+ * the result tool over a local MCP server; validate() runs unchanged. With
+ * `recoverOutputLimit`, a capped run without a submission is run once more
+ * with the output cap doubled (spec decision 11, Q4).
  */
 export async function runClaudeCodeWorkerTool<T extends TSchema>(
   client: LLMClient,
   modelId: string,
   messages: ReadonlyArray<LLMMessage>,
   resultTool: WorkerResultTool<T>,
-  options: WorkerAgentOptions & { readonly inputImages?: readonly ImageContent[] } = {},
+  options: WorkerOptions = {},
 ): Promise<Static<T>> {
   options.signal?.throwIfAborted();
-  const hooks: RunHooks = { kill: () => undefined, notify: () => undefined };
-  const session = new WorkerToolSession(resultTool, resultTool.maxTurns ?? 3, () => hooks.kill(), () => hooks.notify());
   const call = new TextModelCall(beginAgentModelCall(), modelId, options.maxTokens ?? client.defaults.maxTokens);
-  const attempt = call.start();
   const monitor = createStreamMonitor((progress) => {
     options.onStreamProgress?.(progress);
     recordExecutionEvidence("model-stream-progress", { resultTool: resultTool.name, ...progress });
   });
+  const runs: ClaudeRunResult[] = [];
   try {
-    const result = await runChild({ session, modelId, messages, options, onTextDelta: (delta) => monitor.onChunk(delta) }, hooks);
-    attempt.observeUsage("anthropic", result.rawUsage);
-    options.signal?.throwIfAborted();
-    if (!session.hasSubmitted) throw workerFailure(session, result, modelId);
-    attempt.finish("done");
-    call.finish("done");
-    const usage = toWorkerUsage(result);
-    if (usage.totalTokens > 0) options.onUsage?.(usage);
-    return session.submitted as Static<T>;
+    for (let pass = 0; ; pass += 1) {
+      const hooks: RunHooks = { kill: () => undefined, notify: () => undefined, activity: () => undefined };
+      const session = new WorkerToolSession(resultTool, resultTool.maxTurns ?? 3, () => hooks.kill(), () => hooks.notify());
+      if (pass === 0) assertPromptFits(client, modelId, workerPrompt(session, messages, options), options);
+      const attempt = call.start();
+      const maxOutputTokens = pass === 0 ? options.maxTokens : Math.min(2 * (options.maxTokens ?? CLAUDE_CODE_MAX_OUTPUT_TOKENS), CLAUDE_CODE_MAX_OUTPUT_TOKENS);
+      try {
+        const result = await runAttempt({ client, session, modelId, messages, options, onTextDelta: (delta) => monitor.onChunk(delta) }, hooks, maxOutputTokens);
+        attempt.observeUsage("anthropic", result.rawUsage);
+        runs.push(result);
+        if (session.hasSubmitted) {
+          attempt.finish("done");
+          call.finish("done");
+          const usage = sumUsage(runs);
+          if (usage.totalTokens > 0) options.onUsage?.(usage);
+          return session.submitted as Static<T>;
+        }
+        const failure = workerFailure(session, result, modelId);
+        if (pass > 0 || !options.recoverOutputLimit || result.apiError !== "max_output_tokens") throw failure;
+        attempt.finish("error", failureFacts(failure));
+      } catch (error) {
+        attempt.finish("error", failureFacts(error));
+        throw error;
+      }
+    }
   } catch (error) {
-    const code = (error as { code?: unknown }).code;
-    const failure = { code: typeof code === "string" ? code : error instanceof Error ? error.name : "Error" };
-    attempt.finish("error", failure);
-    call.finish("error", failure);
+    call.finish("error", failureFacts(error));
     throw error;
   } finally {
     monitor.stop();

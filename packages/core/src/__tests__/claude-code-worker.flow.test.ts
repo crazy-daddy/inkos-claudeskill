@@ -38,10 +38,10 @@ const INVALID = { ...VALID, sourceQuote: "invented" };
 const TOOL = "submit_chapter_length_bounds";
 const submit = (args: unknown) => ({ toolCalls: [{ name: TOOL, args }] });
 
-function client(): LLMClient {
+function client(extra?: Record<string, unknown>): LLMClient {
   return createLLMClient({
     provider: "claude-code", service: "custom", configSource: "env", model: "opus", baseUrl: "https://claude-code.invalid/v1",
-    apiKey: "", apiFormat: "chat", stream: true, thinkingBudget: 0,
+    apiKey: "", apiFormat: "chat", stream: true, thinkingBudget: 0, ...(extra ? { extra } : {}),
   });
 }
 
@@ -392,5 +392,65 @@ describe("runClaudeCodeWorkerTool: budget text and readback", () => {
     const failure = (await resolveLength()).run;
     await expect(failure).rejects.toMatchObject({ code: "WORKER_MODEL_ERROR" });
     await expect(failure).rejects.toThrow(/login expired/);
+  });
+});
+
+describe("runClaudeCodeWorkerTool: limits", () => {
+  const lengthTool = (): WorkerResultTool<ReturnType<typeof lengthSchema>> => ({ name: TOOL, label: "Length", description: "Length.", parameters: lengthSchema() });
+
+  it("refuses a prompt past the context window before spawning", async () => {
+    const logPath = await install([{ responses: [submit(VALID)] }]);
+    await expect(runWorkerAgentTool(client(), "opus", [{ role: "user", content: "汉".repeat(140_000) }], lengthTool()))
+      .rejects.toMatchObject({ name: "ContextWindowExceededError" });
+    expect(readFakeLog(logPath)).toHaveLength(0);
+  });
+
+  it("kills a step whose stdout stays silent past claudeCodeIdleTimeoutMs", async () => {
+    await install([{ hangMs: 3000, responses: [submit(VALID)] }]);
+    const started = Date.now();
+    await expect(runWorkerAgentTool(client({ claudeCodeIdleTimeoutMs: 200 }), "opus", [{ role: "user", content: "go" }], lengthTool()))
+      .rejects.toMatchObject({ code: "MODEL_STREAM_INACTIVITY" });
+    expect(Date.now() - started).toBeLessThan(2000);
+  });
+
+  it("counts tool calls as activity", async () => {
+    await install([{ responses: [
+      { toolCalls: [call("lookup", { q: "a" })] },
+      { toolCalls: [call("lookup", { q: "b" })] },
+      { toolCalls: [call("lookup", { q: "c" })] },
+      { toolCalls: [call("submit_probe", { key: "Q1" })] },
+    ] }]);
+    const { tool, recorded } = probeTool({ maxTurns: 6, pending: false, final: false, lookup: async () => {
+      await new Promise((resolve) => setTimeout(resolve, 150));
+      return { content: [{ type: "text", text: "slow" }], details: {} };
+    } });
+    recorded.add("Q1");
+    await expect(runWorkerAgentTool(client({ claudeCodeIdleTimeoutMs: 200 }), "opus", PROBE_MESSAGES, tool)).resolves.toEqual({ key: "Q1" });
+  });
+
+  it("re-runs once with a doubled output cap when recoverOutputLimit is set", async () => {
+    let logPath = await install([{ responses: [{ text: "x" }], apiError: "max_output_tokens" }, { responses: [submit(VALID)] }]);
+    const usages: unknown[] = [];
+    await expect(runWorkerAgentTool(client(), "opus", [{ role: "user", content: AUTHOR_REQUEST }], lengthTool(),
+      { recoverOutputLimit: true, maxTokens: 500, onUsage: (usage) => usages.push(usage) })).resolves.toMatchObject({ maximum: 12 });
+    expect(readFakeLog(logPath).map((invocation) => invocation.maxOutputTokens)).toEqual(["500", "1000"]);
+    expect(usages).toEqual([{ promptTokens: 2000, completionTokens: 400, totalTokens: 2400 }]);
+
+    logPath = await install([{ responses: [{ text: "x" }], apiError: "max_output_tokens" }, { responses: [submit(VALID)] }]);
+    await expect(runWorkerAgentTool(client(), "opus", [{ role: "user", content: "go" }], lengthTool(), { maxTokens: 500 }))
+      .rejects.toMatchObject({ code: "MODEL_OUTPUT_LIMIT" });
+    expect(readFakeLog(logPath)).toHaveLength(1);
+
+    logPath = await install([0, 1, 2].map(() => ({ responses: [{ text: "x" }], apiError: "max_output_tokens" })));
+    await expect(runWorkerAgentTool(client(), "opus", [{ role: "user", content: "go" }], lengthTool(), { recoverOutputLimit: true, maxTokens: 500 }))
+      .rejects.toMatchObject({ code: "MODEL_OUTPUT_LIMIT" });
+    expect(readFakeLog(logPath)).toHaveLength(2);
+  });
+
+  it("stops on a usage limit without a re-prompt", async () => {
+    const logPath = await install([{ responses: [], apiError: "rate_limit_error", resultText: "limit" }]);
+    await expect(runWorkerAgentTool(client(), "opus", [{ role: "user", content: "go" }], lengthTool()))
+      .rejects.toMatchObject({ code: "CLAUDE_CODE_USAGE_LIMIT" });
+    expect(readFakeLog(logPath)[0]!.stdinLines).toHaveLength(1);
   });
 });

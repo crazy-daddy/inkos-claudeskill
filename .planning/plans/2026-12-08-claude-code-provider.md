@@ -336,14 +336,14 @@ Spec: "the stub receives one request with `Authorization: Bearer k1` and the oth
   - Output cap (spec decision 11, Q4): when a run ends with `apiError === "max_output_tokens"` and nothing submitted, and `options.recoverOutputLimit` is true, the step runs once more on a fresh `WorkerToolSession` and tool server with `maxOutputTokens = Math.min(2 * (options.maxTokens ?? CLAUDE_CODE_MAX_OUTPUT_TOKENS), CLAUDE_CODE_MAX_OUTPUT_TOKENS)`, as a second attempt of the same `TextModelCall`; on success `onUsage` gets the sum of both runs. `requireToolAfterTruncation` is ignored.
   - Usage limit (deviation, see "For the operator"): `workerFailure` maps `apiError === "rate_limit_error" || apiErrorStatus === 429` to `new LLMProviderRequestError("CLAUDE_CODE_USAGE_LIMIT", "Claude Code usage limit reached: " + (resultText ?? apiError), undefined)` before the `WORKER_MODEL_ERROR` branch.
 
-- [ ] Write the failing tests (chapter-length tool unless said):
+- [x] Write the failing tests (chapter-length tool unless said):
   - a user message of `"汉".repeat(140_000)` rejects with `ContextWindowExceededError` and the fake log has 0 invocations;
   - `claudeCodeClient({ claudeCodeIdleTimeoutMs: 200 })` with `{ hangMs: 3000, responses: [...] }` rejects with `{ code: "MODEL_STREAM_INACTIVITY" }` within 2 s; a supporting tool whose `execute` waits 150 ms, called in three successive responses, with the same 200 ms limit, is not killed;
   - `recoverOutputLimit: true, maxTokens: 500`, entries `{ responses: [{ text: "x" }], apiError: "max_output_tokens" }` then a valid submit: accepted; invocation 2 has `maxOutputTokens: "1000"`; `onUsage` gets `{ promptTokens: 2000, completionTokens: 400, totalTokens: 2400 }`; without `recoverOutputLimit` the same script rejects `{ code: "MODEL_OUTPUT_LIMIT" }` after 1 invocation; with `recoverOutputLimit` and two capped entries it rejects `MODEL_OUTPUT_LIMIT` after 2;
   - `{ responses: [], apiError: "rate_limit_error", resultText: "limit" }` rejects `{ code: "CLAUDE_CODE_USAGE_LIMIT" }` and no re-prompt line was sent.
-- [ ] Run `pnpm --filter @actalk/inkos-core exec vitest run src/__tests__/claude-code-worker.flow.test.ts`; expect FAIL.
-- [ ] Implement. Keep every function under 50 lines and the file under 800.
-- [ ] Run; expect PASS. `pnpm check`; commit.
+- [x] Run `pnpm --filter @actalk/inkos-core exec vitest run src/__tests__/claude-code-worker.flow.test.ts`; expect FAIL.
+- [x] Implement. Keep every function under 50 lines and the file under 800.
+- [x] Run; expect PASS. `pnpm check`; commit.
 
 ### Task 16: Loading a claude-code project, and HTTP overrides beside it
 
