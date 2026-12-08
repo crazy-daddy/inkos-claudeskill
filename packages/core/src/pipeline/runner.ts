@@ -396,7 +396,7 @@ export class PipelineRunner {
       return { model: override.model, client: withLLMModel(this.config.client, override.model) };
     }
     const base = this.config.defaultLLMConfig;
-    const provider = override.provider ?? base?.provider ?? "custom";
+    const provider = override.provider ?? (base?.provider === "claude-code" ? "custom" : base?.provider) ?? "custom";
     const apiKeySource = override.apiKeyEnv
       ? `env:${override.apiKeyEnv}`
       : `base:${base?.apiKey ?? ""}`;

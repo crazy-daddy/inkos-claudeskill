@@ -121,6 +121,7 @@ Every gate test uses the vitest helpers from Task 1 (`gateAssertions`, `gateTest
   - `part6b: the audit step reaches the HTTP stub with the override key`: `{"requests":0,"authorization":null}` (the override inherits `claude-code`, so the audit goes to the fake, which has no entry for it).
   - `part6b: the other steps reach the fake` (unmarked) passes; with the `claude-code` branch of `createLLMClient` removed it fails (checked 2026-12-08).
 - Planted violation: let `resolveOverride` inherit `claude-code` (marked test, at graduation in Task 16); remove the `claude-code` branch of `createLLMClient` (unmarked test, in Task 9).
+- Graduated by Task 16 (2026-12-08). Step 1 with `resolveOverride` inheriting `claude-code`: the marked test XFAILed and the unmarked one still passed.
 - Differs from the spec wording: yes, slightly. "The other steps" is one chapter-length classifier the test runs from a spy on `ComposerAgent.selectTaskContext` under the composer's agent context, because `reviewChapter` on a one-chapter book may make no other model call. The audit step itself is the real pipeline step. Accepted by the operator (Rulings).
 
 ### Part 7: Manual acceptance (operator, own machine)
@@ -360,16 +361,16 @@ Spec: "the stub receives one request with `Authorization: Bearer k1` and the oth
   - `runner.ts:399`: `const provider = override.provider ?? (base?.provider === "claude-code" ? "custom" : base?.provider) ?? "custom";`.
   - `overrides.ts`: `claudeCodeOverrideWarnings(modelOverrides: Record<string, string | AgentLLMOverride> | undefined): string[]`: one line per object override with a `baseUrl` and no `apiKeyEnv` (`"<agent>: HTTP override without apiKeyEnv sends no key"`), and one per override whose `baseUrl` host is `api.anthropic.com` (`"<agent>: HTTP override to the Anthropic API is billed to an API account"`). Exported from `index.ts` with `resolveClaudeCodeProjectConfig`; wave 3's doctor prints it.
 
-- [ ] Write the failing tests: a temp project whose `inkos.json` has `llm: { provider: "claude-code", service: "custom", configSource: "env", model: "opus", baseUrl: "", apiFormat: "chat", stream: true, extra: { claudeCodeIdleTimeoutMs: 600000 } }` and env layers `global: { INKOS_LLM_PROVIDER: "anthropic", INKOS_LLM_BASE_URL: "http://127.0.0.1:9/v1", INKOS_LLM_API_KEY: "sk-x", INKOS_LLM_MODEL: "gpt-x", INKOS_LLM_SERVICE: "openai" }`, `process: { INKOS_LLM_PROVIDER: "openai" }`:
+- [x] Write the failing tests: a temp project whose `inkos.json` has `llm: { provider: "claude-code", service: "custom", configSource: "env", model: "opus", baseUrl: "", apiFormat: "chat", stream: true, extra: { claudeCodeIdleTimeoutMs: 600000 } }` and env layers `global: { INKOS_LLM_PROVIDER: "anthropic", INKOS_LLM_BASE_URL: "http://127.0.0.1:9/v1", INKOS_LLM_API_KEY: "sk-x", INKOS_LLM_MODEL: "gpt-x", INKOS_LLM_SERVICE: "openai" }`, `process: { INKOS_LLM_PROVIDER: "openai" }`:
   - review focus 4, for consumer `cli` with `configSource: "env"`, for `configSource: "studio"` with `services: [{ service: "openai" }]`, and for consumer `studio`: `llm` `toMatchObject({ provider: "claude-code", model: "opus", baseUrl: "https://claude-code.invalid/v1", apiKey: "", extra: { claudeCodeIdleTimeoutMs: 600000 } })`; no `MISSING_API_KEY`;
   - `cli: { model: "sonnet" }` gives `model: "sonnet"`; `cli: { service: "openai", baseUrl: "http://x/v1", apiKeyEnv: "K" }` leaves provider, baseUrl and apiKey as above and adds the warning;
   - an `inkos.json` with `provider: "openai"` behaves as today (one existing `effective-llm-config` test still passes unchanged);
   - `isApiKeyOptionalForEndpoint({ provider: "claude-code" })` is `true`;
   - `claudeCodeOverrideWarnings({ auditor: { model: "m", baseUrl: "https://api.anthropic.com/v1" }, writer: "sonnet", planner: { model: "g", baseUrl: "http://127.0.0.1:1/v1", apiKeyEnv: "G" } })` returns two lines for `auditor` and none for the others.
-- [ ] Run `pnpm --filter @actalk/inkos-core exec vitest run src/__tests__/claude-code-config.test.ts`; expect FAIL.
-- [ ] Implement.
-- [ ] Run; expect PASS. Run `src/__tests__/claude-code.flow.test.ts`: the marked part-6b test XPASSes; graduate it (planted violation: `resolveOverride` inherits `claude-code`; the test goes red). The unmarked part-6b test still passes.
-- [ ] `pnpm check`; commit.
+- [x] Run `pnpm --filter @actalk/inkos-core exec vitest run src/__tests__/claude-code-config.test.ts`; expect FAIL.
+- [x] Implement.
+- [x] Run; expect PASS. Run `src/__tests__/claude-code.flow.test.ts`: the marked part-6b test XPASSes; graduate it (planted violation: `resolveOverride` inherits `claude-code`; the test goes red). The unmarked part-6b test still passes.
+- [x] `pnpm check`; commit.
 
 ### Task 17: New projects default to claude-code
 

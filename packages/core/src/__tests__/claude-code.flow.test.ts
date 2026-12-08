@@ -22,7 +22,7 @@ import { createWorkManifest, saveWorkManifest } from "../harness/work-store.js";
 import { syncWorkSourceArtifacts } from "../harness/source-sync.js";
 import { StateManager } from "../state/manager.js";
 import { buildLengthSpec } from "../utils/length-metrics.js";
-import { gateAssertions, markedGateTest, gateTest } from "./helpers/gate.js";
+import { gateAssertions, gateTest } from "./helpers/gate.js";
 import { argValue, installFakeClaude, readFakeLog, type FakeScriptEntry } from "./helpers/fake-claude.js";
 
 const dirs: string[] = [];
@@ -242,7 +242,7 @@ describe("claude-code goal gate, part 6b: HTTP override beside claude-code", () 
     }
   }
 
-  markedGateTest("part6b: the audit step reaches the HTTP stub with the override key", async () => {
+  gateTest("part6b: the audit step reaches the HTTP stub with the override key", async () => {
     const { stub } = await part6b();
     gateAssertions(() => {
       expect({ requests: stub.length, authorization: stub[0] ?? null }).toEqual({ requests: 1, authorization: "Bearer k1" });
