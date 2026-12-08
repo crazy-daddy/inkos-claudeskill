@@ -278,10 +278,10 @@ Spec: "`POST /api/v1/daemon/start` and `POST /api/v1/agent` on a claude-code pro
 **Interfaces:**
 - Produces: `LLMClient.provider: "openai" | "anthropic" | "claude-code"`; `CLAUDE_CODE_PLACEHOLDER_BASE_URL = "https://claude-code.invalid/v1"` (exported from a new `llm/claude-code/constants.ts`); for `config.provider === "claude-code"`, `createLLMClient` returns `{ provider: "claude-code", service: config.service ?? "custom", configSource, apiFormat: "chat", stream: true, _apiKey: "", _piModel: { id: model, name: model, api: "anthropic-messages", provider: "claude-code", baseUrl: CLAUDE_CODE_PLACEHOLDER_BASE_URL, reasoning: false, input: ["text", "image"], cost: zeros, contextWindow: 200_000, maxTokens: 64_000 }, defaults: { maxTokens: 64_000, temperature: undefined, thinkingBudget: 0, extra: {} } }`.
 
-- [ ] Write the failing tests: `LLMConfigSchema.parse({ provider: "claude-code", model: "opus", baseUrl: "https://claude-code.invalid/v1" })` succeeds; `AgentLLMOverrideSchema.safeParse({ model: "x", provider: "claude-code" }).success` is `false`; the client above has `provider: "claude-code"`, `defaults.maxTokens: 64_000`, `_piModel.contextWindow: 200_000`, `stream: true`, `_apiKey: ""` even when the config carries `apiKey: "sk-x"`; `withLLMModel(client, "sonnet")` has `_piModel.id === "sonnet"`, `contextWindow: 200_000`, `defaults.maxTokens: 64_000`.
-- [ ] Run `pnpm --filter @actalk/inkos-core exec vitest run src/__tests__/claude-code-client.test.ts`; expect FAIL.
-- [ ] Implement. Narrowing errors the widened union causes elsewhere are fixed with the smallest local edit that keeps today's behaviour for `openai`/`anthropic`.
-- [ ] Run; expect PASS. `pnpm check` (typecheck included); commit.
+- [x] Write the failing tests: `LLMConfigSchema.parse({ provider: "claude-code", model: "opus", baseUrl: "https://claude-code.invalid/v1" })` succeeds; `AgentLLMOverrideSchema.safeParse({ model: "x", provider: "claude-code" }).success` is `false`; the client above has `provider: "claude-code"`, `defaults.maxTokens: 64_000`, `_piModel.contextWindow: 200_000`, `stream: true`, `_apiKey: ""` even when the config carries `apiKey: "sk-x"`; `withLLMModel(client, "sonnet")` has `_piModel.id === "sonnet"`, `contextWindow: 200_000`, `defaults.maxTokens: 64_000`.
+- [x] Run `pnpm --filter @actalk/inkos-core exec vitest run src/__tests__/claude-code-client.test.ts`; expect FAIL.
+- [x] Implement. Narrowing errors the widened union causes elsewhere are fixed with the smallest local edit that keeps today's behaviour for `openai`/`anthropic`.
+- [x] Run; expect PASS. `pnpm check` (typecheck included); commit.
 
 ### Task 8: Build step 1: one structured step through `claude -p`
 

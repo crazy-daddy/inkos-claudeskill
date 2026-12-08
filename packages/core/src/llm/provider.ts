@@ -25,6 +25,7 @@ import {
   beginAgentModelCall,
 } from "./agent-trajectory.js";
 import type { LLMApiFormat } from "./api-format.js";
+import { createClaudeCodeClient, withClaudeCodeModel } from "./claude-code/client.js";
 
 
 // === Streaming Monitor Types ===
@@ -318,7 +319,7 @@ export interface LLMMessage {
 }
 
 export interface LLMClient {
-  readonly provider: "openai" | "anthropic";
+  readonly provider: "openai" | "anthropic" | "claude-code";
   readonly service?: string;
   readonly configSource?: LLMConfig["configSource"];
   readonly apiFormat: LLMApiFormat;
@@ -348,6 +349,7 @@ function modelProperties(service: string, model: string) {
 
 /** Change the selected model while retaining this client's transport and credentials. */
 export function withLLMModel(client: LLMClient, model: string): LLMClient {
+  if (client.provider === "claude-code") return withClaudeCodeModel(client, model);
   const base = client._piModel;
   // Embedders can provide a transport without a registered Pi model.
   if (!base || base.name === model || base.id === model) return client;
@@ -356,6 +358,7 @@ export function withLLMModel(client: LLMClient, model: string): LLMClient {
 }
 
 export function createLLMClient(config: LLMConfig): LLMClient {
+  if (config.provider === "claude-code") return createClaudeCodeClient(config);
   const properties = modelProperties(config.service ?? "custom", config.model);
   const defaults = {
     temperature: config.temperature,
