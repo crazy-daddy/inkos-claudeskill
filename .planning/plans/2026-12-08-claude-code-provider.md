@@ -146,14 +146,14 @@ Every gate test uses the vitest helpers from Task 1 (`gateAssertions`, `gateTest
 **Interfaces:**
 - Produces: root script `"check": "node scripts/check.mjs"`. In each `helpers/gate.ts`: `class GateRed extends Error`; `gateAssertions(zone: () => void): void` (rethrows an error whose `name === "AssertionError"` as `GateRed`, anything else unchanged); `runMarked(fn: () => unknown | Promise<unknown>): Promise<"xfail" | "xpass" | { setupFailure: unknown }>`; `gateTest(name: string, fn: () => unknown | Promise<unknown>, timeout?: number): void` (= vitest `it`); `markedGateTest(name, fn, timeout?)` (an `it` that throws unless `runMarked(fn)` is `"xfail"`, naming XPASS or the setup error).
 
-- [ ] `scripts/check.mjs` runs in order, stopping at the first non-zero exit: `pnpm build`, `pnpm typecheck`, `pnpm test`, `pnpm test:flows`, then `node scripts/audit-semantic-patterns.mjs`. The test runs get `process.env` without `HTTPS_PROXY`, `https_proxy`, `HTTP_PROXY`, `http_proxy`, `GLOBAL_AGENT_HTTPS_PROXY`, `npm_config_https_proxy`. The audit step passes when every finding line it prints (lines starting `packages/`) is in `scripts/audit-semantic-patterns.baseline.txt`, and fails listing the new lines otherwise.
-- [ ] Write the baseline from today's audit output (29 lines on commit dfdb90c).
-- [ ] Write the failing test `gate-helpers.test.ts`: `runMarked(() => gateAssertions(() => expect(1).toBe(2)))` resolves `"xfail"`; `runMarked(() => { throw new Error("setup") })` resolves `{ setupFailure: Error("setup") }`; `runMarked(() => gateAssertions(() => expect(1).toBe(1)))` resolves `"xpass"`; `gateAssertions(() => { throw new TypeError("x") })` throws the `TypeError`, not `GateRed`.
-- [ ] Run `pnpm --filter @actalk/inkos-core exec vitest run src/__tests__/gate-helpers.test.ts`; expect FAIL (module not found).
-- [ ] Implement the helpers; copy `gate.ts` to cli and studio.
-- [ ] Run the same command; expect PASS.
-- [ ] Verify: `pnpm check` exits 0. Add `const READ_TOOLS = 1;` to a scratch file in `packages/core/src/agent/`; `pnpm check` exits 1 naming that line; remove the file.
-- [ ] Commit.
+- [x] `scripts/check.mjs` runs in order, stopping at the first non-zero exit: `pnpm build`, `pnpm typecheck`, `pnpm test`, `pnpm test:flows`, then `node scripts/audit-semantic-patterns.mjs`. The test runs get `process.env` without `HTTPS_PROXY`, `https_proxy`, `HTTP_PROXY`, `http_proxy`, `GLOBAL_AGENT_HTTPS_PROXY`, `npm_config_https_proxy`. The audit step passes when every finding line it prints (lines starting `packages/`) is in `scripts/audit-semantic-patterns.baseline.txt`, and fails listing the new lines otherwise.
+- [x] Write the baseline from today's audit output (29 lines on commit dfdb90c).
+- [x] Write the failing test `gate-helpers.test.ts`: `runMarked(() => gateAssertions(() => expect(1).toBe(2)))` resolves `"xfail"`; `runMarked(() => { throw new Error("setup") })` resolves `{ setupFailure: Error("setup") }`; `runMarked(() => gateAssertions(() => expect(1).toBe(1)))` resolves `"xpass"`; `gateAssertions(() => { throw new TypeError("x") })` throws the `TypeError`, not `GateRed`.
+- [x] Run `pnpm --filter @actalk/inkos-core exec vitest run src/__tests__/gate-helpers.test.ts`; expect FAIL (module not found).
+- [x] Implement the helpers; copy `gate.ts` to cli and studio.
+- [x] Run the same command; expect PASS.
+- [x] Verify: `pnpm check` exits 0. Add `const READ_TOOLS = 1;` to a scratch file in `packages/core/src/agent/`; `pnpm check` exits 1 naming that line; remove the file.
+- [x] Commit.
 
 ### Task 2: Fake `claude` and its test harness
 

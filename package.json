@@ -24,6 +24,7 @@
     "url": "https://github.com/Narcooo/inkos"
   },
   "scripts": {
+    "check": "node scripts/check.mjs",
     "build": "pnpm -r build",
     "dev": "pnpm -r --parallel dev",
     "test": "pnpm -r test",
