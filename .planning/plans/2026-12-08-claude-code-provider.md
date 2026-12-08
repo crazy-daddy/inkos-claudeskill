@@ -5,18 +5,21 @@
 
 ## For the operator
 
-### Plan written (2026-12-08)
+### Wave 1 built (2026-12-08)
 
-- **This plan builds:** wave 1 only: a `pnpm check` command, the fake `claude`, gate part 4 as red tests, and the plumbing (spawn, MCP server, prompt rendering, the `claude-code` client) that lets one real InkOS step, the chapter-length classifier, run through `claude -p` against the fake. Nothing user-visible changes yet.
-- **Left after it:** wave 2 (review-step tool rules, text and long-form path, config loading and HTTP overrides), wave 3 (CLI and Studio wiring, disabled chat and daemon, doctor, usage log, the `inkos` skill), then your manual run (gate part 7).
-- **Goal gate:** 8 parts (1-6, 6b, 7 manual). No part differs from the spec's wording. Part 4 is written in wave 1; parts 1-3, 5, 6 and 6b are written by the first later task that has their interface, as the spec marks them "built here".
-- **Deviations:**
-  - The semantic-pattern audit already fails today (29 findings in untouched code). `pnpm check` fails only on findings that are not in a committed baseline. The goal checks are unaffected.
-  - In this cloud box the egress proxy blocks the tests' localhost stubs (70 core tests fail with it, 0 without). `pnpm check` removes the proxy variables for its test runs; nothing changes on your machine.
-  - The fake `claude` gets two small additions to the spec's test double: script entries can pick their invocation by tool name (so a whole `write next` can be scripted), and it prints the partial-message text events the real CLI prints. The spec's per-invocation list still works unchanged.
-- **Assumptions checked:** 1 of the 15 rows could be settled from the code and held (doctor already pings a non-OpenAI provider with one plan). The other 14 need a real run or later code and carry over.
-- **Questions:** none.
-- **Next:** start `harness:build` with this plan's path.
+- **Held:** the review found four things I had not listed that touch the project's rules. Three are test setup inside the goal-gate tests, one is a code-style rule. All four are now written down and the code-style one is fixed. Your OK lets wave 2 be planned:
+  - Yes (recommended): accept them as they are. The gate tests ignore any `INKOS_*` settings from your own shell and use a throwaway home folder. The Studio test project gets the name, version and language fields a project needs to load. The fake `claude` waits 30 ms before each answer so a tool-list change arrives first. Ignored non-JSON lines from `claude` now have a comment saying why.
+  - No: say which one to change, and the next wave starts with that change.
+- **Works now:** nothing you can see yet. InkOS can now run one real step, the chapter-length check, through `claude -p` against a fake `claude`. It checks that no API key reaches the child and stops before sending a prompt if Claude Code reports API-key billing. `pnpm check` runs the whole check in one command.
+- **Goal gate:** 0 of 8 parts green, as planned. Part 4 (no daemon, no in-app chat, clean doctor, skill installed, billing guard) is written: 7 tests, all red for the expected reason, and they turn green in wave 3. The review found two of its checks looser than your spec ("exit non-zero" accepted a process killed at the timeout; "bans `inkos up` and loops/schedules" accepted the bare words). Both now match the spec's wording. Parts 5, 6 and 6b are written in wave 2, parts 1-3 in wave 3, and part 7 is your manual run.
+- **Decide:** nothing.
+- **Approve:** nothing.
+- **Confirm:**
+  - When a step's tool call is refused, Claude sees the error code with the message as JSON, for example `{"code":"CHAPTER_LENGTH_REQUEST_SOURCE_INVALID","message":"Length values require…"}`. The API path shows only the message. This gives Claude the code your plan's tests expected.
+  - When `claude` fails before answering, the error now includes the last lines of what it printed to stderr, for example a login problem.
+- **Blocked:** nothing.
+- **Review:** first review not ready (2 critical gate checks, 2 major), all fixed. Re-review ready. It found 10 mechanisms I had not listed; all are now in the wave record.
+- **Next:** answer Held, then start `harness:plan` with this plan's path for wave 2.
 
 ## Rulings
 
