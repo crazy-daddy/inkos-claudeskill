@@ -643,3 +643,25 @@ Built 2026-12-08 on branch `claude/project-thread-i7aarn` (base `88f0c84`, from 
 - `inkos up` on a claude-code project runs a model call until the wave-3 guard (Found).
 - All assumption rows tied to the manual run stay unverified (no real `claude` in the cloud).
 - Review minors not fixed: review focus 5 is tested only through `assertShellSafeArgs` (the `.cmd` shell path cannot be reached on Linux, where `resolveClaudeBin` never returns a shell bin); the CLI doctor gate test shares its two text entries with the earlier `inkos up` test, which now makes a model call (wave 3's daemon guard removes the cause); commits in this wave do not use CONTRIBUTING's `<type>: <description>` subjects (as in wave 1; from the review fix on they do).
+
+### Wave 3 planned (2026-12-08) (operator entry, replaced by Wave 3 built)
+
+- **This wave builds:** `inkos write next` and `auto` work again (they failed for every provider before any model call). Every command that used Claude prints a usage line and logs it to `.inkos/claude-code-usage.jsonl`, Studio's write buttons too. `inkos up`, `inkos agent`/`interact`/`tui` and Studio's daemon and chat refuse with a pointer to the `inkos` skill; `inkos init` installs that skill; `inkos doctor` checks the `claude` CLI. Studio's model page shows "Claude Code (model: …)" and asks before switching away.
+- **Left after it:** nothing: this is the last wave. Then your manual run: [run sheet](2026-12-08-claude-code-manual-run.md).
+- **Changed since the last entry:** your three answers are in Rulings; no plan change follows from them.
+- **Goal gate:** parts 1-3 are written in this wave (Tasks 19-20) from the spec's sentences, and the rest of part 4 graduates (Tasks 22, 23, 25). Part 1 differs if you pick A under Questions 2. Part 4's Studio tests are tightened to compare the exact disabled text, and the skill's ban check must sit right next to the verb ("never start …"); both move toward the spec's wording.
+- **Deviations:**
+  - `write next`, `auto` and Studio's Write next leave out the chapter number that InkOS 2.0's write action requires, so they stop with "does not match the expected schema" before any model call, on any provider. Proposed fix: pass the next chapter number (Task 18, one line each). With it, the gate project's `write next` runs all 5 steps through the fake. `write rewrite` has the same gap and stays as it is. See Questions 1.
+  - The chapter's `tokenUsage` counts the draft, the state settlement and the continuity review (3 steps here), not the draft alone, as the part-1 sentence says. See Questions 2.
+  - The billing-guard error prints without its code; Task 23 puts `CLAUDE_CODE_NOT_SUBSCRIPTION` in the message, as gate part 4 expects.
+- **Questions:**
+  1. Fix the missing chapter number in `write next`, `auto` and Studio's Write next?
+     - Yes (recommended): your manual run and gate parts 1-3 can run. It is a small edit to upstream files, which upstream will probably fix too (a possible merge conflict of one line each).
+     - No: parts 1-3 and the billing-guard test cannot pass, and the build stops at Task 19.
+  2. Part 1 expects `tokenUsage.totalTokens` = 1200 × the writer-draft invocations (1 here), but the chapter adds the settlement and review steps, so it reads 3600.
+     - A (recommended): expect 1200 × the invocations the chapter counts today (draft, settlement, review). Same claim: the chapter's usage comes from `claude -p`'s reports.
+     - B: keep the wording. The test can never pass, so the build stops there.
+  3. Where should the longest silence per step (for checking the 5-minute limit in your manual run) come from?
+     - Usage log (recommended): each command's line in `.inkos/claude-code-usage.jsonl` gets `byStep` with the longest silence per step. You open one file. Covers text steps too.
+     - Run evidence, as the spec says: a script reads `.inkos/harness.sqlite`; text steps record no such evidence, so they are missed.
+- **Next:** Questions answered (see Rulings). Start `harness:build` with this plan's path.

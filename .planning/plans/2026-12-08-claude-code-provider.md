@@ -5,27 +5,23 @@
 
 ## For the operator
 
-### Wave 3 planned (2026-12-08)
+### Wave 3 built (2026-12-08): the build is done
 
-- **This wave builds:** `inkos write next` and `auto` work again (they failed for every provider before any model call). Every command that used Claude prints a usage line and logs it to `.inkos/claude-code-usage.jsonl`, Studio's write buttons too. `inkos up`, `inkos agent`/`interact`/`tui` and Studio's daemon and chat refuse with a pointer to the `inkos` skill; `inkos init` installs that skill; `inkos doctor` checks the `claude` CLI. Studio's model page shows "Claude Code (model: …)" and asks before switching away.
-- **Left after it:** nothing: this is the last wave. Then your manual run: [run sheet](2026-12-08-claude-code-manual-run.md).
-- **Changed since the last entry:** your three answers are in Rulings; no plan change follows from them.
-- **Goal gate:** parts 1-3 are written in this wave (Tasks 19-20) from the spec's sentences, and the rest of part 4 graduates (Tasks 22, 23, 25). Part 1 differs if you pick A under Questions 2. Part 4's Studio tests are tightened to compare the exact disabled text, and the skill's ban check must sit right next to the verb ("never start …"); both move toward the spec's wording.
-- **Deviations:**
-  - `write next`, `auto` and Studio's Write next leave out the chapter number that InkOS 2.0's write action requires, so they stop with "does not match the expected schema" before any model call, on any provider. Proposed fix: pass the next chapter number (Task 18, one line each). With it, the gate project's `write next` runs all 5 steps through the fake. `write rewrite` has the same gap and stays as it is. See Questions 1.
-  - The chapter's `tokenUsage` counts the draft, the state settlement and the continuity review (3 steps here), not the draft alone, as the part-1 sentence says. See Questions 2.
-  - The billing-guard error prints without its code; Task 23 puts `CLAUDE_CODE_NOT_SUBSCRIPTION` in the message, as gate part 4 expects.
-- **Questions:**
-  1. Fix the missing chapter number in `write next`, `auto` and Studio's Write next?
-     - Yes (recommended): your manual run and gate parts 1-3 can run. It is a small edit to upstream files, which upstream will probably fix too (a possible merge conflict of one line each).
-     - No: parts 1-3 and the billing-guard test cannot pass, and the build stops at Task 19.
-  2. Part 1 expects `tokenUsage.totalTokens` = 1200 × the writer-draft invocations (1 here), but the chapter adds the settlement and review steps, so it reads 3600.
-     - A (recommended): expect 1200 × the invocations the chapter counts today (draft, settlement, review). Same claim: the chapter's usage comes from `claude -p`'s reports.
-     - B: keep the wording. The test can never pass, so the build stops there.
-  3. Where should the longest silence per step (for checking the 5-minute limit in your manual run) come from?
-     - Usage log (recommended): each command's line in `.inkos/claude-code-usage.jsonl` gets `byStep` with the longest silence per step. You open one file. Covers text steps too.
-     - Run evidence, as the spec says: a script reads `.inkos/harness.sqlite`; text steps record no such evidence, so they are missed.
-- **Next:** Questions answered (see Rulings). Start `harness:build` with this plan's path.
+- **Works now:** `inkos write next` and `inkos auto` run again (they failed for every provider before). Every command that used Claude ends with a `Claude Code usage:` line and adds one line to `.inkos/claude-code-usage.jsonl`, with the longest silence per step; Studio's write buttons log there too. `inkos up`, `inkos agent`/`interact`/`tui`, Studio's daemon and chat, and Studio on a non-local host refuse with a pointer to the `inkos` skill. `inkos init` installs `.claude/skills/inkos/SKILL.md`. `inkos doctor` shows the provider and checks the `claude` CLI. Studio's model page shows "Claude Code (model: opus)" and asks before switching away.
+- **Goal gate:** parts 1-6b all green, no test carries a marker, and each part's planted violation turns it red. Part 1's tokenUsage test counts the draft, settlement and review steps, as you ruled. Part 7 is your manual run: [run sheet](2026-12-08-claude-code-manual-run.md).
+- **Decide:**
+  1. With `--json`, the usage line still ends stdout, so `inkos write next <book> --json | jq` fails on claude-code projects (the skill tells Claude to use `--json` when it reads results).
+     - Stderr under `--json` (recommended): JSON output stays parseable; the line still shows in a terminal. A one-line change plus a test.
+     - Keep it on stdout, as the spec says: nothing changes; Claude reads the text output instead.
+- **Approve:** nothing.
+- **Confirm:**
+  - The longest silence per step counts from the moment `claude` starts (its start-up) to its exit, not only between output lines, so it reads a little high. It is what your 5-minute check needs.
+  - A step refused by the billing guard, or a missing `claude`, counts as one failed step with zero tokens in the usage line.
+  - Studio's service page asks the server once more before saving, to know whether the project is on Claude Code.
+  - On the settings page, when you type only a model, the switch question names the model ("Switch it to sonnet?").
+- **Blocked:** nothing.
+- **Review:** ready after one fix cycle (comments on three swallowed errors; one helper moved out of `server.ts`). It checked 12 mechanisms and found 3 the build had not listed.
+- **Next:** your manual run on your PC (run sheet), after answering Decide. Studio's radar scan and style analysis are not in the usage log yet (minor; under Wave 3 result, Open).
 
 ## Rulings
 
@@ -476,6 +472,47 @@ Leave out `<book-id>` when the project has one book. Add `--json` when you need 
 - [x] Implement.
 - [x] Run; expect PASS. `pnpm --filter @actalk/inkos-studio typecheck` passes.
 - [x] `pnpm check`; commit `feat: Studio model page keeps a claude-code project unless you confirm a switch`. Wave 3 ends here: the build writes "Wave 3 result", with the full CLI and Studio gates green (parts 1-6b) and the operator's manual run (part 7, run sheet beside this plan) as the only open part.
+
+## Wave 3 result
+
+- **Names** (all exported from `@actalk/inkos-core` unless a path is given):
+  - `llm/claude-code/usage-ledger.ts`: `ClaudeRunLedgerEntry { step; model; usage: ClaudeUsage; ok; apiError?; longestSilenceMs }`, `ClaudeModelUsage`, `ClaudeUsageSummary { steps; failedSteps; input; cacheCreation; cacheRead; output; byModel; byStep: Record<string, { runs; longestSilenceMs }> }`, `ClaudeUsageRecord`, `CLAUDE_CODE_USAGE_LOG`, `recordClaudeRun(entry)`, `bindClaudeRunRecorder()`, `takeProcessClaudeUsage()`, `runInClaudeUsageScope(fn, onDone)`, `claudeUsageRecord(summary, command, args, at?)`, `claudeUsageLine(summary)`, `appendClaudeUsageRecord(projectRoot, record)`.
+  - `llm/claude-code/guards.ts`: `CHAT_DISABLED_TEXT`, `DAEMON_DISABLED_TEXT`, `REMOTE_STUDIO_DISABLED_TEXT`, `ClaudeCodeDisabledCode`, `ClaudeCodeDisabledError(code, message)`, `usesClaudeCode(llm)`, `refuseChatUnderClaudeCode(llm)`, `refuseDaemon()`, `refuseRemoteStudioUnderClaudeCode(llm, hostname)`, `refusalOf(guard)`.
+  - `llm/claude-code/check.ts`: `ClaudeCodeCliCheck { ok; version?; apiKeyInShell; error? }`, `checkClaudeCodeCli()`.
+  - CLI: `packages/cli/src/claude-code-usage.ts` `installClaudeUsageReport(program)`; `claude-code-guards.ts` `refused(guard)`, `chatRefusedAt(dir)`; `claude-code-skill.ts` `INKOS_SKILL_SOURCE`, `installInkosSkill(projectDir)`; `commands/doctor-claude-code.ts` `DoctorCheck`, `readProjectLlm(root)`, `claudeCodeDoctorChecks(root)`; asset `packages/cli/assets/skills/inkos/SKILL.md` (repo copy `.claude/skills/inkos/SKILL.md`).
+  - Studio: `api/claude-code-usage.ts` `executeWithClaudeUsage(input)` (imported in `server.ts` as `executeExplicitCapabilityTool`); `api/claude-code-model-page.ts` `claudeCodeModelOf(llm)`; `pages/claude-code-provider.ts` `claudeCodeLabel(model)`, `confirmLeavingClaudeCode(claudeCode, target, confirm, isZh)`; `saveServiceConfig({ …, switchProvider? })`; `syncTopLevelLlmMirror(llm, { switchProvider? })` (module-local); GET `/api/v1/services/config` and `/api/v1/project/default-model` return `claudeCode: { model } | null`; PUTs take `switchProvider`.
+  - Stored: `.inkos/claude-code-usage.jsonl`, one `ClaudeUsageRecord` per CLI command (`command` e.g. `"write next"`) or Studio action (`"studio longform.write_chapters"`).
+- **Found:** Task 19's tests all held when written (no marker needed). In the gate's write run, the review step's two responses and the five invocations matched the planned script exactly. `pnpm check` after Task 25 caught a race in the new Studio Write next test (the fire-and-forget action wrote into the project after cleanup); the test now waits for the action's usage line.
+- **Mechanisms:**
+  - `spawn.ts`: `markActivity`, `recordRun`, `RunControl.record/lastLineAt/longestSilenceMs`; silence runs from spawn to the first line and from the last line to the close; a guard refusal or spawn error is recorded as a failed step with zero usage (the snapshot is marked failed when `guardError` is set). Needed so every run, failed ones included, is counted.
+  - Studio `POST /api/v1/agent` reads `inkos.json` with `.catch(() => ({}))` before the refusal, so a project without it reaches the old handler as before.
+  - `doctor-claude-code.ts` module-local `readProjectConfig` (also reads `modelOverrides`); `check.ts` turns a `resolveClaudeBin` throw into `ok: false`.
+  - `ServiceDetailPage` save fetches `GET /services/config` for `claudeCode` first (the page had no such data); a failed fetch means no prompt and no `switchProvider`, so the server keeps claude-code. (found by the review: observable)
+  - `ServiceDetailPage` uses `getAppLanguage() === "zh"` as `isZh`. (found by the review: internal)
+  - `ProjectSettings`: the confirm's target is the typed service, else the typed model. (found by the review: observable)
+  - `api/claude-code-model-page.ts` holds `claudeCodeModelOf` (moved out of `server.ts` by the review's fix, to keep `server.ts` to dispatch lines).
+  - Three swallowing `catch` blocks carry comments (CONTRIBUTING rule). (found by the review: rule)
+  - `daemon.test.ts`: the "removes the pid file when startup fails" test replaced by "up refuses for every provider" (as the plan says); its core mock spreads the real module.
+  - CLI gate file: setup helpers `readUsageLog`, `UsageRecord`, `IndexEntry`, `firstTool`, `GATE_WRITE_SCRIPT`; Studio write test waits for the usage line before cleanup.
+- **Fallout:** 0 files edited only to follow a moved name (`git diff --name-only 78db18f...HEAD`; every file is named by a task's Files line, is a mechanism above, or is the plan/record).
+- **Open:**
+  - `--json` output ends with the usage line (operator decision, "For the operator" Decide 1).
+  - Studio's `POST /api/v1/radar/scan` and `POST /api/v1/style/analyze` make claude-code runs outside a usage scope, so they are not logged (minor; wrap them in `runInClaudeUsageScope` or accept).
+  - In a long-running Studio process, runs outside a scope accumulate in the process scope and are never drained (small entries; minor).
+  - Gate zones call small non-throwing helpers (`errorMessage`, `.some`/`.every`), as the plan prescribed; the review would rather build `observed` before the zone (rejected for this build).
+
+## Result
+
+```
+Result: done
+Goal gate: green (parts 1-6b; part 7 is the operator's manual run); planted violation: fails as expected (parts 1-4 this session, re-run for 5, 6, 6b at the end)
+Checks: pnpm check: passed (on c8ca306; the last code commit b7414fd only rewords a comment)
+Fallbacks fired: none
+Blocks: none
+Deviations from the plan: Task 22 kept the Studio agent refusal safe on a missing inkos.json (.catch); claudeCodeModelOf lives in a new Studio module, not server.ts; Studio Write next test waits for the action to settle; pnpm check ran at the start, after Tasks 20 and 25 and at the end instead of after every task (targeted tests ran per task).
+Review: ready, 1 re-review cycle; rejected findings: gate zones calling helpers (the plan prescribed these shapes and none can throw)
+Needs the operator: Decide 1 (--json and the usage line: stderr under --json, recommended, or keep on stdout); then the manual run on the operator's PC.
+```
 
 ## Later waves
 
