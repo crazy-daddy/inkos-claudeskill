@@ -1,6 +1,6 @@
 # InkOS on Claude Code skills: design
 
-_Status: boundary walked and settled (operator decisions 11); facts checked; first trace too early (32%); spike run on the operator's machine (`.planning/spikes/claude-p-mcp/RESULTS.md`); Design rewritten; re-trace of all five multi-case kinds 33 of 166 sentences (19.9%), single-case kinds ~2% of cases, findings settled. Counter-spec run; accepted findings applied; operator readings pending. Not approved._
+_Status: all four pre-approval checks done (facts; trace, with a spike; boundary; counter-spec), findings settled, operator decisions 1-12 recorded. Awaiting the operator's approval._
 
 ## Goal (verbatim)
 
@@ -27,9 +27,9 @@ Asked: "I'm treating 'Claude does the thinking interactively, and InkOS never ho
 - The operator runs any existing InkOS write command (`book create`, `write next`, `auto`, `revise`, `short run`, `translate run`, …) from a terminal or from a Claude Code session, and every text-model step runs through the `claude` CLI on the operator's own Claude subscription login. No Anthropic API key is read, held or sent by InkOS.
 - Studio's write routes keep working the same way, because they share the pipeline.
 - Per-step model choice stays in `modelOverrides`: a string picks the Claude model (`"auditor": "sonnet"`); an object with `baseUrl` sends that one agent to an HTTP provider (Gemini, local models). The 44 HTTP presets stay selectable as the default provider too.
-- The operator can see what each chapter used: `tokenUsage` is filled from `claude -p`'s reported usage, and `inkos analytics` prints it as it does today.
+- Every command that ran Claude Code steps prints and logs its total usage (`.inkos/claude-code-usage.jsonl`), failed steps included. The operator can also see what each chapter used: `tokenUsage` is filled from `claude -p`'s reported usage, and `inkos analytics` prints it as it does today.
 - A Claude Code skill `inkos` lets the operator say "write the next chapter of X" in a Claude Code session; the session runs the CLI.
-- **Stays impossible:** InkOS's own chat (`inkos agent`, `inkos interact`, `inkos tui`, Studio chat) and the background daemon (`inkos up`/`down`). They exit with a message pointing to the Claude Code skill. Image generation is unchanged (still its own image provider and key).
+- **Stays impossible:** InkOS's own chat (`inkos agent`, `inkos interact`, `inkos tui`, Studio chat) and the background daemon (`inkos up`/`down`). They exit with a message pointing to the Claude Code skill. Image generation is unchanged (still its own image provider and key); subscription-based Gemini images are a later idea.
 
 ## Non-goals
 
@@ -39,7 +39,7 @@ Asked: "I'm treating 'Claude does the thinking interactively, and InkOS never ho
 - No deletion of HTTP providers, no restructuring of `server.ts`, no Studio UI for picking `claude-code` (set it in `inkos.json` / `inkos config set`).
 - No copying the 21 craft skills into `.claude/skills/`; InkOS keeps injecting them into step prompts.
 - No unattended or scheduled runs of any kind.
-- No usage optimisation beyond what falls out of one fresh `claude -p` per step; measure first.
+- No usage optimisation beyond what falls out of one fresh `claude -p` per step and the default `sonnet` overrides for small steps (decision 12); measure first.
 
 **Failure even if every check passes:**
 - A `claude-code` step ends up billed to an API account (an inherited `ANTHROPIC_API_KEY`, `--bare`, or a fallback to an HTTP provider).
@@ -84,6 +84,13 @@ Asked: "I'm treating 'Claude does the thinking interactively, and InkOS never ho
     - **Q4 output cap, structured.** `options.recoverOutputLimit` is honoured once: on `apiError === "max_output_tokens"` with no submission, the step re-runs with `maxOutputTokens` doubled (capped at the synthetic 64_000). `requireToolAfterTruncation` has no meaning without `tool_choice` and is ignored. A submission accepted before the cap hit stands, because `validate()` has already checked it.
     - **Q5 hung or oversized steps.** Before spawning, the structured path calls `assertWithinContextWindow` (as `chatCompletion` does) on the rendered prompt. Both paths kill a step whose stdout is silent for `llm.extra.claudeCodeIdleTimeoutMs` (default 300_000); partial-message events, thinking deltas included, count as activity. The operator wants the 5 minutes tested: the manual acceptance run (gate part 7) logs the longest silence per step, and the default is raised if any step comes within 2 minutes of it.
     - **Q6 rule exceptions, accepted.** (a) `agent/claude-code-worker.ts` keeps its own copy of the worker-loop rules (exception to `docs/harness-result-first-redesign.md:50`, reason: upstream mergeability, Q5 of round 1). (b) Prior assistant output and the continue sentence are rendered into the user message (exception to the `appendRestoredHistoryBoundary`/`pushToolResultsAsUser` audit entries, `scripts/audit-semantic-patterns.mjs:67-68`; reason: the spike showed assistant prefill is not honoured). (c) New files stay under 800 lines and functions under 50; existing files already past 800 lines (`provider.ts`, `server.ts`, `runner.ts`) grow only by dispatch lines.
+
+12. Counter-spec readings (operator, 2026-12-08; their words: "Q1: good / Q2: don't only print - log (probably what you meant though) / Q3: agreed / Q4: Oh, OK, thought it could trigger agy  Then just ignore it for now / Q5: yes"):
+    - **Cheaper model for small steps.** `buildProjectConfig` writes default `modelOverrides` that send classifier and selector steps to `sonnet`, at least `{ composer: "sonnet" }`. Writing, planning, review and state steps stay on the `opus` default. Overrides are keyed by agent name (`runner.ts:386`), so the builder lists which agent context each S-kind classifier runs under (e.g. `chapter-length-request.ts`, `script-notation.ts`) and adds an agent name only when all of its steps are classifiers or selectors; the list goes in the build report.
+    - **Usage logged and printed per command.** New `llm/claude-code/usage-ledger.ts`: `recordClaudeRun(entry: { step: string; model: string; usage; ok: boolean; apiError?: string })` is called from `startClaude`'s `done` for every run, failed and killed runs included (usage summed from assistant events when there is no `result`). At the end of every CLI command that ran a claude-code step, the CLI appends one JSON line to `.inkos/claude-code-usage.jsonl` (`{ at, command, args, steps, failedSteps, input, cacheCreation, cacheRead, output, byModel }`) and prints one line: steps, input (cached shown separately), output, failed steps. Studio write routes append the same line per request.
+    - **Skill location.** The skill's source is `packages/cli/assets/skills/inkos/SKILL.md` (included in the package's published files). `inkos init` and the other `buildProjectConfig` callers copy it to `<project>/.claude/skills/inkos/SKILL.md` when that file does not exist. The repo also keeps `.claude/skills/inkos/SKILL.md` as a copy of it.
+    - **Images.** Ignored for this build. Gemini through the operator's subscription or Antigravity is a later idea, not part of this spec.
+    - **Isolation.** Steps stay isolated from the operator's Claude Code settings, hooks, `CLAUDE.md` and history (`--setting-sources ""`, temp `cwd`, `--no-session-persistence`).
 
 ### Facts from the spike that the design rests on
 Source: `.planning/spikes/claude-p-mcp/RESULTS.md`.
@@ -149,11 +156,11 @@ When `apiError === "max_output_tokens"` it throws `new PartialResponseError(text
 
 **Doctor.** For `claude-code`, `commands/doctor.ts` skips `fetchDoctorModels` (`doctor.ts:269-276`, which would GET `<baseUrl>/models` with any `.env` key), and reports the "Global Config" API-key check (:157-168) and the "LLM API Key" check (:188-201) as "not needed (claude-code)" instead of failing. It adds a "Claude Code CLI" check: `resolveClaudeBin()` plus `claude --version`, with a warning if `ANTHROPIC_API_KEY` is set in the shell. The check lives in core as `checkClaudeCodeCli(): Promise<{ ok; version?; apiKeyInShell; error? }>` in `llm/claude-code/check.ts`, and Studio's diagnostics route (`server.ts:6377-6398`) uses it for `claude-code` projects instead of `probeServiceCapabilities`. The connectivity ping builds one probe plan from the project `llmConfig` and calls `chatCompletion`, which reaches the text path. Studio's service-probe ping (`server.ts:2424-2443`) and `llm/providers/verify.ts` only handle HTTP services and are not changed.
 
-**Usage display.** No change: `inkos analytics` already prints total, prompt and completion tokens and per-chapter `totalTokens` (`cli/src/commands/analytics.ts:32-41`, `core/src/utils/analytics.ts:24-35`), and the claude-code path fills the same `tokenUsage`.
+**Usage display.** Per-command usage is decision 12. Per-chapter usage is unchanged: `inkos analytics` already prints total, prompt and completion tokens and per-chapter `totalTokens` (`cli/src/commands/analytics.ts:32-41`, `core/src/utils/analytics.ts:24-35`), and the claude-code path fills the same `tokenUsage`.
 
 **Other clients.** `play/play-image.ts:262` builds its own client with `createLLMClient(llm)` and gets the claude-code client like everything else. As today, it bypasses `modelOverrides`. Every text and structured call site reaches the model only through `chatCompletion` or `runWorkerAgent*` (checked by the fact-check). That includes Studio's direct `runWorkerAgent` (`server.ts:3112`) and both `completeLongForm` callers.
 
-**Skill.** New `.claude/skills/inkos/SKILL.md`, cut down from the root `skills/SKILL.md` to CLI use. It says that `inkos` must be on PATH (global install or `pnpm link`), which command fits which request, to run long commands in the background and report the persisted result, never to start `inkos up`, and never to wrap `inkos` commands in loops, `/loop`, cron or any scheduled or repeated invocation. The root `skills/SKILL.md` stays for upstream.
+**Skill.** New `packages/cli/assets/skills/inkos/SKILL.md` (copied into projects, decision 12), cut down from the root `skills/SKILL.md` to CLI use. It says that `inkos` must be on PATH (global install or `pnpm link`), which command fits which request, to run long commands in the background and report the persisted result, never to start `inkos up`, and never to wrap `inkos` commands in loops, `/loop`, cron or any scheduled or repeated invocation. The root `skills/SKILL.md` stays for upstream.
 
 **Test double.** New `packages/core/src/__tests__/fixtures/fake-claude.mjs`, grown from the spike's `fake-claude.mjs` and matching the observed CLI behaviour. It:
 - prints `system:init`;
@@ -182,7 +189,7 @@ All parts use the fake from "Test double", reached by putting a temp directory f
 1. **No key, Claude Code does the writing** (built here: the `claude-code` provider; runs through `inkos init` and `write next`, which exist today).
    - Given: `inkos init`, whose default provider is `claude-code`; a book `gate` set up through core state helpers as `core/src/__tests__/longform-harness.flow.test.ts:82-87` does; a global `~/.inkos/.env` (the test's `HOME`) holding `INKOS_LLM_PROVIDER=anthropic`, `INKOS_LLM_BASE_URL=http://127.0.0.1:<tripwire port>`, `INKOS_LLM_API_KEY=sk-tripwire`; and a tripwire HTTP server on that port that records any request.
    - When: `inkos write next gate` runs.
-   - Then: chapter 1's file exists under `works/gate/source/chapters/`. The chapter index has one entry whose `tokenUsage.totalTokens` equals 1200 × the number of writer-draft invocations in the fake log (the chapter counts the writer step, as today). The fake log has ≥ 4 invocations, each with `--model opus` and `--tools ""`, none with `--bare`, and none that saw an `ANTHROPIC_*` key. The tripwire server received no request.
+   - Then: chapter 1's file exists under `works/gate/source/chapters/`. The chapter index has one entry whose `tokenUsage.totalTokens` equals 1200 × the number of writer-draft invocations in the fake log (the chapter counts the writer step, as today). The fake log has ≥ 4 invocations, each with `--model opus` and `--tools ""`, none with `--bare`, and none that saw an `ANTHROPIC_*` key. The tripwire server received no request. `.inkos/claude-code-usage.jsonl` gained exactly one line whose `steps` equals the fake log's invocation count and whose `input + output` equals 1200 × that count, and stdout ends with the usage line.
    - Planted violations: pass the parent env through unstripped (the leaked-key assertion fails); remove the Q1 early-return branch (the tripwire records a request and the test fails).
 2. **Validation still bites** (built here).
    - Given: the fake's script submits `submit_chapter_draft` with an empty title and prose first, then a valid draft in a second response.
@@ -196,7 +203,7 @@ All parts use the fake from "Test double", reached by putting a temp directory f
 4. **No unattended or in-app chat, and doctor is clean** (exists today: `inkos up`, `inkos agent`, `inkos doctor`).
    - Given: the same project.
    - Then: `inkos up` and `inkos agent "hello"` each exit non-zero with stderr naming the `inkos` skill, and the fake log gains no invocation. `inkos doctor` reports no API-key failure and a passing ping, which adds one text-mode invocation.
-   - The skill file `.claude/skills/inkos/SKILL.md` exists, has `name` and `description` frontmatter, and its body mentions `write next`, `auto`, the ban on `inkos up` and the ban on loops and schedules.
+   - After `inkos init`, the project's `.claude/skills/inkos/SKILL.md` exists, has `name` and `description` frontmatter, and its body mentions `write next`, `auto`, the ban on `inkos up` and the ban on loops and schedules.
    - Billing guard: with `FAKE_CLAUDE_API_KEY_SOURCE=ANTHROPIC_API_KEY`, `inkos write next gate` exits non-zero with `CLAUDE_CODE_NOT_SUBSCRIPTION`, and the fake log shows the invocation received no user line.
    - Studio (in `packages/studio`'s flow tests, which its glob picks up): `POST /api/v1/daemon/start` and `POST /api/v1/agent` on a claude-code project return 409 with the disabled text, and the fake log gains no invocation.
    - Planted violation: remove the guard call in `daemon.ts`. The daemon starts or the log grows, and the test fails.
