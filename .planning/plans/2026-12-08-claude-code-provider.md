@@ -83,6 +83,14 @@ Every gate test uses the vitest helpers from Task 1 (`gateAssertions`, `gateTest
   - `part4: billing guard stops before the prompt`: `{"nonZero":true,"code":false,"invocations":0,"userLines":-1}`.
   - `part4: studio daemon start refuses`: `{"status":500,"namesSkill":false,"newInvocations":0}`.
   - `part4: studio agent refuses`: `{"status":400,"namesSkill":false,"newInvocations":0}`.
+- Re-recorded by Task 17 (2026-12-08), after claude-code projects load with no key (Task 16) and become the default (Task 17):
+  - `part4: inkos up refuses and names the skill`: `{"nonZero":true,"namesSkill":false,"newInvocations":1}`. The daemon now starts on the claude-code project and makes one model call through the fake before the 20 s timeout stops it; wave 3's guard closes this.
+  - `part4: inkos agent refuses and names the skill`: unchanged, `{"nonZero":true,"namesSkill":false,"newInvocations":0}`.
+  - `part4: doctor is clean and pings once`: **graduated by Task 17.** It XPASSed (the key checks pass and the ping reaches the fake through the text path). Step 1: the daemon guard named below does not exist yet and does not reach doctor, so the claude-code branch of the text transport choice (Task 14) was taken out; the test XFAILed with `{"keyFailure":false,"pingOk":false,"newTextInvocations":0}`. Put back: XPASS; marker removed.
+  - `part4: init installs the inkos skill`: unchanged.
+  - `part4: billing guard stops before the prompt`: unchanged, `{"nonZero":true,"code":false,"invocations":0,"userLines":-1}`.
+  - `part4: studio daemon start refuses`: `{"status":200,"namesSkill":false,"newInvocations":0}` (was 500: the daemon now starts).
+  - `part4: studio agent refuses`: unchanged, `{"status":400,"namesSkill":false,"newInvocations":0}`.
 - Planted violation: remove the guard call in `daemon.ts` (run at graduation in wave 3).
 - Differs from the spec wording: no.
 
@@ -382,14 +390,14 @@ Spec: "the stub receives one request with `Authorization: Bearer k1` and the oth
 - Consumes: Task 16's loading (a new project must load with no key).
 - Produces: `buildProjectConfig` writes `llm: { provider: "claude-code", service: "custom", configSource: "env", model: "opus", baseUrl: "", apiFormat: "chat", stream: true }` and `modelOverrides: CLAUDE_CODE_DEFAULT_MODEL_OVERRIDES`, a new exported constant in `project-bootstrap.ts` of type `Record<string, string>` holding at least `{ composer: "sonnet" }`.
 
-- [ ] Find the agent names for the Sonnet defaults (spec decision 12): list every agent name passed to `agentCtxFor`/`agentCtx` in `pipeline/runner.ts` and the other `PipelineRunner`-free callers, with the steps each runs (its `runWorkerAgentTool`/`submitStructured`/`chat` calls). Add an agent name only when every step under it is a classifier or selector (kind S that picks, classifies or selects; no writing, planning, review or state step). Write the table into the wave 2 result under "Sonnet defaults".
-- [ ] Write the failing tests: a bootstrapped project's `inkos.json` has `llm.provider: "claude-code"`, `llm.model: "opus"`, `llm.configSource: "env"`, `llm.baseUrl: ""`, and `modelOverrides` equal to `CLAUDE_CODE_DEFAULT_MODEL_OVERRIDES` with `composer: "sonnet"`; `resolveEffectiveLLMConfig({ consumer: "cli", projectRoot, envLayers: { global: {}, project: {}, process: {} } })` on it resolves with `apiKey: ""`. Update the pinned expectations in `project-bootstrap.test.ts:29-32` and `tui-command.test.ts:43-45, :80` to these values (`configSource` `"env"`, `model` `"opus"`).
-- [ ] Run `pnpm --filter @actalk/inkos exec vitest run src/__tests__/project-bootstrap.test.ts src/__tests__/tui-command.test.ts`; expect FAIL.
-- [ ] Implement. `init.ts` prints, for a claude-code project, "Uses Claude Code (`claude` on PATH, your subscription login). No API key needed." in place of the API-key lines.
-- [ ] Run; expect PASS.
-- [ ] Run the CLI part-4 gate (`pnpm --filter @actalk/inkos test:flows`). Each part-4 test either still XFAILs (its observed object may differ from the recorded line; record the new one) or XPASSes. For an XPASS, apply the graduation table of `harness:build`, with these planted violations: billing guard: accept any `apiKeySource` in `handleEvent` (`spawn.ts`); any other part-4 test: the one named under Goal gate part 4.
-- [ ] Any other existing test that fails only because the default provider changed is pinned to its HTTP provider (fallback row), never weakened; list them in the wave result.
-- [ ] `pnpm check`; commit. Wave 2 ends here: the build writes "Wave 2 result".
+- [x] Find the agent names for the Sonnet defaults (spec decision 12): list every agent name passed to `agentCtxFor`/`agentCtx` in `pipeline/runner.ts` and the other `PipelineRunner`-free callers, with the steps each runs (its `runWorkerAgentTool`/`submitStructured`/`chat` calls). Add an agent name only when every step under it is a classifier or selector (kind S that picks, classifies or selects; no writing, planning, review or state step). Write the table into the wave 2 result under "Sonnet defaults".
+- [x] Write the failing tests: a bootstrapped project's `inkos.json` has `llm.provider: "claude-code"`, `llm.model: "opus"`, `llm.configSource: "env"`, `llm.baseUrl: ""`, and `modelOverrides` equal to `CLAUDE_CODE_DEFAULT_MODEL_OVERRIDES` with `composer: "sonnet"`; `resolveEffectiveLLMConfig({ consumer: "cli", projectRoot, envLayers: { global: {}, project: {}, process: {} } })` on it resolves with `apiKey: ""`. Update the pinned expectations in `project-bootstrap.test.ts:29-32` and `tui-command.test.ts:43-45, :80` to these values (`configSource` `"env"`, `model` `"opus"`).
+- [x] Run `pnpm --filter @actalk/inkos exec vitest run src/__tests__/project-bootstrap.test.ts src/__tests__/tui-command.test.ts`; expect FAIL.
+- [x] Implement. `init.ts` prints, for a claude-code project, "Uses Claude Code (`claude` on PATH, your subscription login). No API key needed." in place of the API-key lines.
+- [x] Run; expect PASS.
+- [x] Run the CLI part-4 gate (`pnpm --filter @actalk/inkos test:flows`). Each part-4 test either still XFAILs (its observed object may differ from the recorded line; record the new one) or XPASSes. For an XPASS, apply the graduation table of `harness:build`, with these planted violations: billing guard: accept any `apiKeySource` in `handleEvent` (`spawn.ts`); any other part-4 test: the one named under Goal gate part 4.
+- [x] Any other existing test that fails only because the default provider changed is pinned to its HTTP provider (fallback row), never weakened; list them in the wave result.
+- [x] `pnpm check`; commit. Wave 2 ends here: the build writes "Wave 2 result".
 
 ## Later waves
 

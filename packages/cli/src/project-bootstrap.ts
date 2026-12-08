@@ -59,20 +59,27 @@ export async function ensureProjectGitignore(projectDir: string): Promise<void> 
   await writeFile(path, `${existing}${separator}${missing.join("\n")}\n`, "utf-8");
 }
 
+/**
+ * Sonnet for agents whose steps pick, classify or select (spec decision 12).
+ * Writing, planning, review and state agents stay on the opus default.
+ */
+export const CLAUDE_CODE_DEFAULT_MODEL_OVERRIDES: Record<string, string> = { composer: "sonnet" };
+
 function buildProjectConfig(projectDir: string, language: "zh" | "en") {
   return {
     name: basename(projectDir),
     version: "0.1.0" as const,
     language,
     llm: {
-      provider: "openai" as const,
+      provider: "claude-code" as const,
       service: "custom",
-      configSource: "studio" as const,
+      configSource: "env" as const,
+      model: "opus",
       baseUrl: "",
-      model: "",
       apiFormat: "chat" as const,
       stream: true,
     },
+    modelOverrides: { ...CLAUDE_CODE_DEFAULT_MODEL_OVERRIDES },
     notify: [],
     daemon: {
       schedule: {

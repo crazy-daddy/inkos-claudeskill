@@ -26,9 +26,10 @@ describe("project bootstrap", () => {
     const config = JSON.parse(await readFile(join(tempDir, "inkos.json"), "utf-8"));
     expect(config.name).toMatch(/^inkos-bootstrap-/);
     expect(config.version).toBe("0.1.0");
-    expect(config.llm.configSource).toBe("studio");
+    expect(config.llm.provider).toBe("claude-code");
+    expect(config.llm.configSource).toBe("env");
     expect(config.llm.service).toBe("custom");
-    expect(config.llm.model).toBe("");
+    expect(config.llm.model).toBe("opus");
     expect(config.llm.baseUrl).toBe("");
     await expect(readFile(join(tempDir, ".nvmrc"), "utf-8")).resolves.toBe("22\n");
     await expect(readFile(join(tempDir, ".node-version"), "utf-8")).resolves.toBe("22\n");
@@ -68,4 +69,16 @@ describe("project bootstrap", () => {
 
     await expect(ensureProjectDirectoryInitialized(tempDir, { language: "zh" })).resolves.toBe(false);
   });
+
+  it("writes a claude-code project with Sonnet for small steps that loads with no key", async () => {
+    const { ensureProjectDirectoryInitialized, CLAUDE_CODE_DEFAULT_MODEL_OVERRIDES } = await import("../project-bootstrap.js");
+    const { resolveEffectiveLLMConfig } = await import("@actalk/inkos-core");
+    await ensureProjectDirectoryInitialized(tempDir, { language: "en" });
+    const config = JSON.parse(await readFile(join(tempDir, "inkos.json"), "utf-8"));
+    expect(config.llm).toMatchObject({ provider: "claude-code", model: "opus", configSource: "env", baseUrl: "" });
+    expect(CLAUDE_CODE_DEFAULT_MODEL_OVERRIDES).toMatchObject({ composer: "sonnet" });
+    expect(config.modelOverrides).toEqual(CLAUDE_CODE_DEFAULT_MODEL_OVERRIDES);
+    const resolved = await resolveEffectiveLLMConfig({ consumer: "cli", projectRoot: tempDir, envLayers: { global: {}, project: {}, process: {} } });
+    expect(resolved.llm.apiKey).toBe("");
+  }, 20_000);
 });

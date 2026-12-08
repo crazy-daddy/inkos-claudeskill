@@ -3,6 +3,13 @@ import { mkdir } from "node:fs/promises";
 import { resolve } from "node:path";
 import { log, logError } from "../utils.js";
 import { initializeProjectDirectory } from "../project-bootstrap.js";
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
+
+async function isClaudeCodeProject(projectDir: string): Promise<boolean> {
+  const config = JSON.parse(await readFile(join(projectDir, "inkos.json"), "utf-8")) as { llm?: { provider?: unknown } };
+  return config.llm?.provider === "claude-code";
+}
 
 export const initCommand = new Command("init")
   .description("Initialize an InkOS project (current directory by default)")
@@ -27,7 +34,13 @@ export const initCommand = new Command("init")
           "  inkos book create --title '我的小说' --genre xuanhuan --platform tomato",
           "  # English project? Re-run with: inkos init --lang en",
         ];
-      if (global) {
+      if (await isClaudeCodeProject(projectDir)) {
+        log("Uses Claude Code (`claude` on PATH, your subscription login). No API key needed.");
+        log("");
+        log("Next steps:");
+        if (name) log(`  cd ${name}`);
+        for (const line of exampleCreateLines) log(line);
+      } else if (global) {
         log("Global LLM config detected. Ready to go!");
         log("");
         log("Next steps:");

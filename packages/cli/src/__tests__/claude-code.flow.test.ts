@@ -16,7 +16,7 @@ import {
   createWorkManifest,
   saveWorkManifest,
 } from "@actalk/inkos-core";
-import { gateAssertions, markedGateTest } from "./helpers/gate.js";
+import { gateAssertions, gateTest, markedGateTest } from "./helpers/gate.js";
 import { installFakeClaude, readFakeLog, type FakeScriptEntry } from "./helpers/fake-claude.js";
 
 const testDir = dirname(fileURLToPath(import.meta.url));
@@ -166,7 +166,7 @@ describe("claude-code goal gate, part 4: no unattended or in-app chat, and docto
     });
   }, 60_000);
 
-  markedGateTest("part4: doctor is clean and pings once", () => {
+  gateTest("part4: doctor is clean and pings once", () => {
     const before = readFakeLog(project.logPath).map((invocation) => invocation.index);
     const { stdout } = project.run(["doctor"]);
     const newTextInvocations = readFakeLog(project.logPath)
