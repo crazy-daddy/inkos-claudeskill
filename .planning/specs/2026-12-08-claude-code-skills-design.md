@@ -1,6 +1,6 @@
 # InkOS on Claude Code skills: design
 
-_Status: facts checked; first trace found the design too early (28 of 87 sentences, 32%); operator chose a spike; spike run on the operator's machine (`.planning/spikes/claude-p-mcp/RESULTS.md`); Design rewritten from it. Re-trace, boundary and counter-spec pending. Not approved._
+_Status: facts checked; first trace too early (32%); spike run on the operator's machine (`.planning/spikes/claude-p-mcp/RESULTS.md`); Design rewritten; re-trace of all five multi-case kinds 33 of 166 sentences (19.9%), single-case kinds ~2% of cases, findings settled. Boundary and counter-spec pending. Not approved._
 
 ## Goal (verbatim)
 
