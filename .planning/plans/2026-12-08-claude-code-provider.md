@@ -25,7 +25,7 @@
   3. Where should the longest silence per step (for checking the 5-minute limit in your manual run) come from?
      - Usage log (recommended): each command's line in `.inkos/claude-code-usage.jsonl` gets `byStep` with the longest silence per step. You open one file. Covers text steps too.
      - Run evidence, as the spec says: a script reads `.inkos/harness.sqlite`; text steps record no such evidence, so they are missed.
-- **Next:** start `harness:build` with this plan's path, after answering Questions.
+- **Next:** Questions answered (see Rulings). Start `harness:build` with this plan's path.
 
 ## Rulings
 
@@ -35,7 +35,8 @@
 - 2026-12-08 20:08 UTC, operator: wave-1 Confirm items confirmed: refused tool calls show Claude the error code as JSON; a failed `claude` run's error includes its stderr tail.
 - 2026-12-08 20:08 UTC, operator: deviation accepted: a usage-limit result throws `CLAUDE_CODE_USAGE_LIMIT` on structured steps too (Task 15).
 - 2026-12-08 21:38 UTC, operator, wave 2 entry: Decide 1 "keep it" (bare `opus`/`sonnet`/`haiku` overrides stay skipped on HTTP projects; the operator won't mix subscription and API). Confirm: env idle timeout precedence "OK"; `--api-format`/`--no-stream` ignored without a warning "not really an issue". Wave 2 is done; wave 3 may be planned.
-- 2026-12-08 21:58 UTC, operator, wave 3 Questions 1: "Yes, fix it in Task 18" (write next, auto and Studio's Write next pass the next chapter number). Questions 2 and 3 not answered yet.
+- 2026-12-08 21:58 UTC, operator, wave 3 Questions 1: "Yes, fix it in Task 18" (write next, auto and Studio's Write next pass the next chapter number). 
+- 2026-12-08 21:59 UTC, operator, wave 3 Questions 2 "yes" (A: part 1's tokenUsage test expects 1200 × the draft, settlement and review invocations) and 3 "yes" (longest silence per step goes in the usage log's `byStep`). All wave 3 questions answered; the build may start.
 
 ## Goal gate
 
@@ -50,7 +51,7 @@ Every gate test uses the vitest helpers from Task 1 (`gateAssertions`, `gateTest
 - Test: `packages/cli/src/__tests__/claude-code.flow.test.ts`, one gate test per sentence above (file exists; tokenUsage; invocation flags; tripwire; usage line). Tasks 19 and 20 give the assertions.
 - Fails today with: recorded by Tasks 19 and 20.
 - Planted violation: pass the parent env through unstripped (the invocation-flags test goes red); remove the Q1 early-return branch (the file, tokenUsage, invocation-flags and tripwire tests go red); skip `recordClaudeRun` in `spawn.ts` (the usage-line test goes red).
-- Differs from the spec wording: if the operator picks A under Questions 2 of the wave-3 entry, the tokenUsage test expects 1200 × the invocations the chapter counts today (draft, state settlement, continuity review), not the writer-draft invocations alone. Otherwise no.
+- Differs from the spec wording: yes (operator ruling 21:59 UTC, A): the tokenUsage test expects 1200 × the invocations the chapter counts today (draft, state settlement, continuity review), not the writer-draft invocations alone.
 
 ### Part 2: Validation still bites
 
