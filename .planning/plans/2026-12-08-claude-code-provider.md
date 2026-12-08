@@ -98,6 +98,7 @@ Every gate test uses the vitest helpers from Task 1 (`gateAssertions`, `gateTest
   - `part4: studio daemon start refuses`: `{"status":200,"disabledText":false,"newInvocations":0}`.
   - `part4: studio agent refuses`: `{"status":400,"disabledText":false,"newInvocations":0}`.
 - **Graduated by Task 22** (2026-12-08): `part4: inkos up refuses …`, `part4: inkos agent refuses …`, `part4: studio daemon start refuses`, `part4: studio agent refuses`. Step 1, one at a time: the `refused(refuseDaemon)` line removed from `daemon.ts`; the `chatRefusedAt` line removed from `agent.ts`; the daemon-start refusal disabled in `server.ts`; the agent refusal disabled in `server.ts`. Each XFAILed; put back, each XPASSed; markers removed.
+- **Graduated by Task 23** (2026-12-08): `part4: billing guard stops before the prompt`. Step 1 with `handleEvent` accepting any `apiKeySource`: XFAIL; put back: XPASS; marker removed.
 - Found while planning wave 3: the billing-guard line's `invocations: 0` comes from `write next` failing its action schema before any model call (Task 18), not from the guard.
 - Wave 3: Task 22 corrects the two Studio zones toward "the disabled text" (exact `error.message`) and graduates `inkos up`, `inkos agent` and both Studio tests; Task 23 graduates the billing guard; Task 25 ties `BANS` to the verb and graduates the init test. Each task names its planted violation.
 - Planted violation: remove the guard call in `daemon.ts` (`inkos up`); the others as named in Tasks 22, 23 and 25.
@@ -360,11 +361,11 @@ Spec: "`POST /api/v1/daemon/start` and `POST /api/v1/agent` on a claude-code pro
 - Consumes: `notSubscription(source)`.
 - Produces: its message starts with `"CLAUDE_CODE_NOT_SUBSCRIPTION: "` followed by the current text; the error's `code` is unchanged.
 
-- [ ] Write the failing test: the billing-guard run's rejection has `code: "CLAUDE_CODE_NOT_SUBSCRIPTION"` and `message` starting with `"CLAUDE_CODE_NOT_SUBSCRIPTION: claude reported apiKeySource \"ANTHROPIC_API_KEY\""`.
-- [ ] Run `pnpm --filter @actalk/inkos-core exec vitest run src/__tests__/claude-code-spawn.test.ts`; expect FAIL.
-- [ ] Implement.
-- [ ] Run; expect PASS. Run `pnpm --filter @actalk/inkos test:flows`: `part4: billing guard stops before the prompt` XPASSes; graduate it (planted violation: accept any `apiKeySource` in `handleEvent`; the test goes red).
-- [ ] `pnpm check`; commit `fix: name CLAUDE_CODE_NOT_SUBSCRIPTION in the billing-guard message`.
+- [x] Write the failing test: the billing-guard run's rejection has `code: "CLAUDE_CODE_NOT_SUBSCRIPTION"` and `message` starting with `"CLAUDE_CODE_NOT_SUBSCRIPTION: claude reported apiKeySource \"ANTHROPIC_API_KEY\""`.
+- [x] Run `pnpm --filter @actalk/inkos-core exec vitest run src/__tests__/claude-code-spawn.test.ts`; expect FAIL.
+- [x] Implement.
+- [x] Run; expect PASS. Run `pnpm --filter @actalk/inkos test:flows`: `part4: billing guard stops before the prompt` XPASSes; graduate it (planted violation: accept any `apiKeySource` in `handleEvent`; the test goes red).
+- [x] `pnpm check`; commit `fix: name CLAUDE_CODE_NOT_SUBSCRIPTION in the billing-guard message`.
 
 ### Task 24: Doctor for claude-code projects
 

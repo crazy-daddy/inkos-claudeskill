@@ -115,6 +115,7 @@ describe("startClaude / runClaude", () => {
     const error = await runClaude(TEXT_INPUT).then(() => undefined, (caught: unknown) => caught);
     expect(error).toMatchObject({ code: "CLAUDE_CODE_NOT_SUBSCRIPTION" });
     expect((error as Error).message).toContain("ANTHROPIC_API_KEY");
+    expect((error as Error).message.startsWith('CLAUDE_CODE_NOT_SUBSCRIPTION: claude reported apiKeySource "ANTHROPIC_API_KEY"')).toBe(true);
     expect(readFakeLog(logPath)[0]!.stdinLines).toEqual([]);
   });
 

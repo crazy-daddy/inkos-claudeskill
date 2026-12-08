@@ -249,7 +249,7 @@ function userLine(blocks: ReadonlyArray<ClaudeUserBlock>): string {
 function notSubscription(source: unknown): LLMProviderRequestError {
   return new LLMProviderRequestError(
     "CLAUDE_CODE_NOT_SUBSCRIPTION",
-    `claude reported apiKeySource "${String(source)}", not the Claude subscription login ("none"). `
+    `CLAUDE_CODE_NOT_SUBSCRIPTION: claude reported apiKeySource "${String(source)}", not the Claude subscription login ("none"). `
       + `InkOS stopped before sending a prompt so nothing is billed to an API account. Remove ${String(source)} `
       + "from the environment Claude Code reads, or log in with `claude` using your subscription.",
     undefined,

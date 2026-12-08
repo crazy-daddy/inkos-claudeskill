@@ -201,7 +201,7 @@ describe("claude-code goal gate, part 4: no unattended or in-app chat, and docto
     });
   });
 
-  markedGateTest("part4: billing guard stops before the prompt", () => {
+  gateTest("part4: billing guard stops before the prompt", () => {
     const before = readFakeLog(project.logPath).map((invocation) => invocation.index);
     const { code, stdout, stderr } = project.run(["write", "next", "gate"], { FAKE_CLAUDE_API_KEY_SOURCE: "ANTHROPIC_API_KEY" });
     const newInvocations = readFakeLog(project.logPath).filter((invocation) => !before.includes(invocation.index));
