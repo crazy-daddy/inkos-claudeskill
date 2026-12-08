@@ -144,7 +144,7 @@ describe("claude-code goal gate, part 4: no unattended or in-app chat, and docto
 
   const invocationCount = () => readFakeLog(project.logPath).length;
 
-  markedGateTest("part4: inkos up refuses and names the skill", () => {
+  gateTest("part4: inkos up refuses and names the skill", () => {
     const before = invocationCount();
     const { code, stderr } = project.run(["up"], {}, 20_000);
     project.run(["down"]);
@@ -155,7 +155,7 @@ describe("claude-code goal gate, part 4: no unattended or in-app chat, and docto
     });
   }, 60_000);
 
-  markedGateTest("part4: inkos agent refuses and names the skill", () => {
+  gateTest("part4: inkos agent refuses and names the skill", () => {
     const before = invocationCount();
     const { code, stderr } = project.run(["agent", "hello"]);
     const observed = { nonZero: exitedNonZero(code), namesSkill: NAMES_SKILL.test(stderr), newInvocations: invocationCount() - before };

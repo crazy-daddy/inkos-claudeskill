@@ -85,6 +85,10 @@ import {
   capabilityActionId,
   createBuiltInWorkProfileRegistry,
   createExportBookTool,
+  refusalOf,
+  refuseChatUnderClaudeCode,
+  refuseDaemon,
+  refuseRemoteStudioUnderClaudeCode,
   resolveSessionHarnessBinding,
   parseAgentSkillDocument,
   toPosixPath,
@@ -4255,6 +4259,8 @@ export function createStudioServer(initialConfig: ProjectConfig, root: string, o
   });
 
   app.post("/api/v1/daemon/start", async (c) => {
+    const daemonRefusal = refusalOf(refuseDaemon);
+    if (daemonRefusal) return c.json({ error: { code: daemonRefusal.code, message: daemonRefusal.message } }, 409);
     if (schedulerInstance?.isRunning) {
       return c.json({ error: "Daemon already running" }, 400);
     }
@@ -4649,6 +4655,9 @@ export function createStudioServer(initialConfig: ProjectConfig, root: string, o
   });
 
   app.post("/api/v1/agent", async (c) => {
+    const chatLlm = (await loadRawConfig(root).catch(() => ({} as Record<string, unknown>))).llm;
+    const chatRefusal = refusalOf(() => refuseChatUnderClaudeCode(chatLlm));
+    if (chatRefusal) return c.json({ error: { code: chatRefusal.code, message: chatRefusal.message } }, 409);
     const {
       instruction,
       activeBookId,
@@ -6730,6 +6739,7 @@ export async function startStudioServer(
 ): Promise<void> {
   await recoverAtomicFileSets(root, true);
   const config = await loadProjectConfig(root, { consumer: "studio", requireApiKey: false });
+  refuseRemoteStudioUnderClaudeCode(config.llm, options?.hostname);
 
   const app = createStudioServer(config, root, { hostname: options?.hostname, allowedOrigins: options?.allowedOrigins });
 
