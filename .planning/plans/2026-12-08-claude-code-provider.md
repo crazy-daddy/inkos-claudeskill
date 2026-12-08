@@ -27,11 +27,15 @@
     - A refused tool call shows Claude the error code as JSON. The API path shows only the message.
     - When `claude` fails, the error includes the last lines of its stderr, for example a login problem.
     - Confirm both (recommended), or name one to undo.
-- **Next:** answer the Questions, then start `harness:build` with this plan's path.
+- **Next:** Questions answered (see Rulings). Start `harness:build` with this plan's path.
 
 ## Rulings
 
 - 2026-12-08 19:46 UTC, operator: wave 1 Held answered "Yes, accept all four" (gate env isolation, Studio test project fields, fake 30 ms wait, commented ignored stdout lines). Wave 1 is done; wave 2 may be planned.
+- 2026-12-08 20:08 UTC, operator: gate part 6b setup (audit to the HTTP stub; the "other step" is a chapter-length classifier run under the composer's agent context from a spy) accepted as planned.
+- 2026-12-08 20:08 UTC, operator: CLI LLM flags on a claude-code project: `--model` applies; `--service`, `--llm-base-url` and `--api-key-env` are ignored with a warning (Task 16 as written).
+- 2026-12-08 20:08 UTC, operator: wave-1 Confirm items confirmed: refused tool calls show Claude the error code as JSON; a failed `claude` run's error includes its stderr tail.
+- 2026-12-08 20:08 UTC, operator: deviation accepted: a usage-limit result throws `CLAUDE_CODE_USAGE_LIMIT` on structured steps too (Task 15).
 
 ## Goal gate
 
@@ -107,7 +111,7 @@ Every gate test uses the vitest helpers from Task 1 (`gateAssertions`, `gateTest
 - Test: `packages/core/src/__tests__/claude-code.flow.test.ts`, two gate tests (Task 9): one marked (stub request), one unmarked (the other step reaches the fake, which holds today).
 - Fails today with: recorded by Task 9.
 - Planted violation: let `resolveOverride` inherit `claude-code` (marked test, at graduation in Task 16); remove the `claude-code` branch of `createLLMClient` (unmarked test, in Task 9).
-- Differs from the spec wording: yes, slightly. "The other steps" is one chapter-length classifier the test runs from a spy on `ComposerAgent.selectTaskContext` under the composer's agent context, because `reviewChapter` on a one-chapter book may make no other model call. The audit step itself is the real pipeline step. Operator to accept (Questions).
+- Differs from the spec wording: yes, slightly. "The other steps" is one chapter-length classifier the test runs from a spy on `ComposerAgent.selectTaskContext` under the composer's agent context, because `reviewChapter` on a one-chapter book may make no other model call. The audit step itself is the real pipeline step. Accepted by the operator (Rulings).
 
 ### Part 7: Manual acceptance (operator, own machine)
 
@@ -340,7 +344,7 @@ Spec: "the stub receives one request with `Authorization: Bearer k1` and the oth
 **Interfaces:**
 - Consumes: `resolveEffectiveLLMConfig`, `ResolveEffectiveLLMConfigInput`, `EffectiveLLMConfigResult`, `ProjectConfigSchema`, `LLMEnvLayers`; `CLAUDE_CODE_PLACEHOLDER_BASE_URL`; `AgentLLMOverride`.
 - Produces:
-  - `project-config.ts`: `resolveClaudeCodeProjectConfig(config: Record<string, unknown>, input: ResolveEffectiveLLMConfigInput): EffectiveLLMConfigResult`. It keeps the project file's `llm` as it is and sets `provider: "claude-code"`, `apiKey: ""`, `baseUrl: CLAUDE_CODE_PLACEHOLDER_BASE_URL` when the file's is empty or missing, and `model: input.cli?.model ?? <file model>` (Question 2's recommended answer; with the other answer `input.cli.model` is ignored too). It reads no env layer, no service entry and no Studio secret. When `input.cli` sets `service`, `baseUrl` or `apiKeyEnv`, `diagnostics.warnings` gets `"claude-code project: --service, --llm-base-url and --api-key-env are ignored."`. Diagnostics: `configMode` as `resolveConfigMode` gives it, every source `"project"` (`modelSource: "cli"` when `cli.model` was used). Result parsed through `ProjectConfigSchema`.
+  - `project-config.ts`: `resolveClaudeCodeProjectConfig(config: Record<string, unknown>, input: ResolveEffectiveLLMConfigInput): EffectiveLLMConfigResult`. It keeps the project file's `llm` as it is and sets `provider: "claude-code"`, `apiKey: ""`, `baseUrl: CLAUDE_CODE_PLACEHOLDER_BASE_URL` when the file's is empty or missing, and `model: input.cli?.model ?? <file model>` (operator ruling 2026-12-08 20:08). It reads no env layer, no service entry and no Studio secret. When `input.cli` sets `service`, `baseUrl` or `apiKeyEnv`, `diagnostics.warnings` gets `"claude-code project: --service, --llm-base-url and --api-key-env are ignored."`. Diagnostics: `configMode` as `resolveConfigMode` gives it, every source `"project"` (`modelSource: "cli"` when `cli.model` was used). Result parsed through `ProjectConfigSchema`.
   - `resolveEffectiveLLMConfig`: after `readProjectConfig`, `if ((config.llm as { provider?: unknown } | undefined)?.provider === "claude-code") return resolveClaudeCodeProjectConfig(config, input);`.
   - `isApiKeyOptionalForEndpoint` returns `true` first when `params.provider === "claude-code"`.
   - `runner.ts:399`: `const provider = override.provider ?? (base?.provider === "claude-code" ? "custom" : base?.provider) ?? "custom";`.
