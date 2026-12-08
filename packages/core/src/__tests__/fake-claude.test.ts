@@ -16,7 +16,7 @@ async function setup(script: FakeScriptEntry[]) {
   return installFakeClaude(dir, script);
 }
 
-type Child = { lines: Array<Record<string, unknown>>; send(line: unknown): void; close(): void; exited: Promise<number | null>; alive(): boolean };
+type Child = { lines: Array<Record<string, unknown>>; stderr: NodeJS.ReadableStream; send(line: unknown): void; close(): void; exited: Promise<number | null>; alive(): boolean };
 
 function start(env: Record<string, string>, args: string[]): Child {
   const child = spawn("claude", args, { env: { ...process.env, ...env }, stdio: ["pipe", "pipe", "pipe"] });
@@ -34,6 +34,7 @@ function start(env: Record<string, string>, args: string[]): Child {
   });
   return {
     lines,
+    stderr: child.stderr,
     send: (line) => child.stdin.write(`${JSON.stringify(line)}\n`),
     close: () => child.stdin.end(),
     exited: new Promise((resolve) => child.on("exit", (code) => { exited = true; resolve(code); })),
@@ -107,5 +108,29 @@ describe("fake claude", () => {
     child.send(USER_LINE);
     expect(await child.exited).toBe(1);
     expect(child.lines.at(-1)).toMatchObject({ type: "result", is_error: true, api_error: "fake_script_exhausted" });
+  });
+  it("prints api_error_status, a result text and stderr, with no assistant line for empty responses", async () => {
+    const { env } = await setup([{ responses: [], apiError: "api_error", apiErrorStatus: 529, resultText: "Overloaded", stderr: "boom" }]);
+    const child = start(env, TEXT_ARGS);
+    let stderr = "";
+    child.stderr.on("data", (chunk: Buffer) => { stderr += chunk.toString("utf8"); });
+    await waitFor(() => child.lines.some((line) => line.type === "system"));
+    child.send(USER_LINE);
+    expect(await child.exited).toBe(1);
+    expect(child.lines.some((line) => line.type === "assistant")).toBe(false);
+    expect(child.lines.at(-1)).toMatchObject({ type: "result", is_error: true, api_error: "api_error", api_error_status: 529, result: "Overloaded" });
+    expect(stderr).toContain("boom");
+  });
+
+  it("hangs for hangMs after the first stdin line before its first response", async () => {
+    const { env } = await setup([{ hangMs: 300, responses: [{ text: "x" }] }]);
+    const child = start(env, TEXT_ARGS);
+    await waitFor(() => child.lines.some((line) => line.type === "system"));
+    const sent = Date.now();
+    child.send(USER_LINE);
+    await waitFor(() => child.lines.length > 1);
+    expect(Date.now() - sent).toBeGreaterThanOrEqual(250);
+    child.close();
+    await child.exited;
   });
 });

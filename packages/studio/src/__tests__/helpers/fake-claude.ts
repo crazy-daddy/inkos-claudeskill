@@ -11,6 +11,14 @@ export type FakeScriptEntry = {
   responses: Array<{ text?: string; toolCalls?: Array<{ name: string; args: unknown }> }>;
   apiError?: string;
   crash?: boolean;
+  /** Printed as the result's `api_error_status`. */
+  apiErrorStatus?: number;
+  /** Printed as the result's `result` field instead of the joined text. */
+  resultText?: string;
+  /** After system:init and the first stdin line, silence this long before the first response. */
+  hangMs?: number;
+  /** Written to stderr before the fake exits. */
+  stderr?: string;
 };
 
 export type FakeInvocation = {

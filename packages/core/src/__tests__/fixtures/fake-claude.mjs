@@ -7,7 +7,11 @@
 // env FAKE_CLAUDE_SCRIPT  JSON list of entries:
 //   { when?: { tool?: string; mode?: "text" | "tools" },
 //     responses: Array<{ text?: string; toolCalls?: Array<{ name, args }> }>,
-//     apiError?: string, crash?: boolean }
+//     apiError?: string, crash?: boolean,
+//     apiErrorStatus?: number   printed as the result's api_error_status,
+//     resultText?: string       printed as the result's `result` field,
+//     hangMs?: number           silence after the first stdin line, before any response,
+//     stderr?: string }         written to stderr before the fake exits
 // env FAKE_CLAUDE_LOG     JSON-lines log, one event per line, tagged `inv`.
 // env FAKE_CLAUDE_API_KEY_SOURCE  apiKeySource reported in system:init (default "none").
 import fs from "node:fs";
@@ -174,13 +178,15 @@ out({
 // ---------- responses ----------
 let responseCount = 0;
 let nextResponse = 0;
+let hung = false;
 
 function printResult(text, apiError) {
   const isError = Boolean(apiError);
+  const status = isError && typeof entry?.apiErrorStatus === "number" ? { api_error_status: entry.apiErrorStatus } : {};
   out({
     type: "result", subtype: isError ? "error_during_execution" : "success", is_error: isError,
-    ...(apiError ? { api_error: apiError } : {}),
-    duration_ms: 1, num_turns: responseCount, result: text, usage: RESULT_USAGE,
+    ...(apiError ? { api_error: apiError } : {}), ...status,
+    duration_ms: 1, num_turns: responseCount, result: typeof entry?.resultText === "string" ? entry.resultText : text, usage: RESULT_USAGE,
     modelUsage: { [model ?? "fake"]: { inputTokens: RESULT_USAGE.input_tokens, outputTokens: RESULT_USAGE.output_tokens } },
   });
   log("result", { isError, ...(apiError ? { apiError } : {}) });
@@ -211,7 +217,12 @@ async function runResponse(response) {
   return text;
 }
 
+function writeStderr() {
+  if (entry?.stderr) fs.writeSync(2, entry.stderr);
+}
+
 async function shutdown(code) {
+  writeStderr();
   sseAbort?.abort();
   if (mcpUrl && mcpSession) await fetch(mcpUrl, { method: "DELETE", headers: { "mcp-session-id": mcpSession } }).catch(() => {});
   process.exit(code);
@@ -225,12 +236,17 @@ async function answerLine() {
     printResult("", "fake_script_exhausted");
     await shutdown(1);
   }
+  if (entry.hangMs && !hung) {
+    hung = true;
+    await sleep(entry.hangMs);
+  }
   let text = "";
   while (nextResponse < entry.responses.length) {
     const response = entry.responses[nextResponse++];
     text += await runResponse(response);
     if (entry.crash) {
       log("crash");
+      writeStderr();
       process.exit(3);
     }
     if (!response.toolCalls?.length) break;

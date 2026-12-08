@@ -3,7 +3,7 @@ import { existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
-import { bareToolName, parseCmdShim, runClaude, startClaude, type ClaudeRunResult } from "../llm/claude-code/spawn.js";
+import { assertShellSafeArgs, bareToolName, parseCmdShim, runClaude, startClaude, type ClaudeRunResult } from "../llm/claude-code/spawn.js";
 import { installFakeClaude, readFakeLog, type FakeScriptEntry } from "./helpers/fake-claude.js";
 
 const ENV_KEYS = ["PATH", "FAKE_CLAUDE_SCRIPT", "FAKE_CLAUDE_LOG", "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN",
@@ -124,6 +124,13 @@ describe("startClaude / runClaude", () => {
     expect(result).toMatchObject({ isError: true, exitCode: 3, usage: { input: 100, output: 20, cacheCreation: 0, cacheRead: 0 } });
   });
 
+  it("reports api_error_status, the result text and the stderr tail of a failed run", async () => {
+    await install([{ responses: [], apiError: "api_error", apiErrorStatus: 529, resultText: "Overloaded", stderr: "boom" }]);
+    await expect(runClaude(TEXT_INPUT)).resolves.toMatchObject({
+      isError: true, apiError: "api_error", apiErrorStatus: 529, resultText: "Overloaded", stderrTail: "boom",
+    });
+  });
+
   it("kills the child on abort and removes its cwd", async () => {
     const logPath = await install([{ responses: [{ text: "one" }] }]);
     const controller = new AbortController();
@@ -144,6 +151,15 @@ describe("spawn helpers", () => {
     const script = parseCmdShim('@node "%~dp0\\fake-claude.mjs" %*', "C:\\b")!;
     expect(basename(script.replace(/\\/g, "/"))).toBe("fake-claude.mjs");
     expect(dirname(script.replace(/\\/g, "/"))).toBe("C:/b");
+  });
+
+  it("refuses a multi-line argument for a shell-run shim", () => {
+    let error: unknown;
+    try { assertShellSafeArgs(["-p", "a\nb"]); } catch (caught) { error = caught; }
+    expect(error).toMatchObject({ code: "CLAUDE_CODE_ERROR" });
+    expect((error as Error).message).toContain("claude.exe");
+    expect(() => assertShellSafeArgs(["-p", "a\rb"])).toThrow();
+    expect(() => assertShellSafeArgs(["-p", "a b"])).not.toThrow();
   });
 
   it("strips the inkos MCP prefix", () => {

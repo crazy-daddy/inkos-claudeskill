@@ -49,6 +49,10 @@ export interface ClaudeRunResult {
   readonly rawUsage?: Record<string, unknown>;
   readonly isError: boolean;
   readonly apiError?: string;
+  /** The last result event's `api_error_status`, when a number. */
+  readonly apiErrorStatus?: number;
+  /** The last result event's `result` field, when a string (e.g. a usage-limit message). */
+  readonly resultText?: string;
   readonly exitCode: number | null;
   readonly sessionId?: string;
   /** Last few KB of the child's stderr, when the run failed. */
@@ -120,6 +124,20 @@ function childEnv(maxOutputTokens: number | undefined): NodeJS.ProcessEnv {
   return env;
 }
 
+/**
+ * A `.cmd` shim run through the shell would cut an argument at its first
+ * newline, so a multi-line prompt would be sent truncated. Refuse instead.
+ */
+export function assertShellSafeArgs(args: ReadonlyArray<string>): void {
+  if (!args.some((arg) => /[\r\n]/.test(arg))) return;
+  throw new LLMProviderRequestError(
+    "CLAUDE_CODE_ERROR",
+    "`claude` resolved to a .cmd shim that InkOS cannot run without a shell, and a shell would cut the multi-line prompt "
+      + "at its first line. Install Claude Code's native build (claude.exe) or put the npm package's cli.js shim on PATH.",
+    undefined,
+  );
+}
+
 const winQuote = (arg: string): string => (arg === ""
   ? '""'
   : /[\s"&|<>^()%!]/.test(arg) ? `"${arg.replace(/(\\*)"/g, '$1$1\\"').replace(/(\\+)$/, "$1$1")}"` : arg);
@@ -177,7 +195,7 @@ class ClaudeStreamState {
   results = 0;
   resultUsage: ClaudeUsage = ZERO_USAGE;
   rawUsage?: Record<string, unknown>;
-  last?: { isError: boolean; apiError?: string };
+  last?: { isError: boolean; apiError?: string; apiErrorStatus?: number; resultText?: string };
   readonly messageUsage = new Map<string, ClaudeUsage>();
 
   assistant(event: Record<string, unknown>, events: ClaudeRunEvents): void {
@@ -196,7 +214,12 @@ class ClaudeStreamState {
     this.resultUsage = addUsage(this.resultUsage, usageFrom(event.usage));
     this.rawUsage = addRawUsage(this.rawUsage, event.usage);
     const apiError = typeof event.api_error === "string" ? event.api_error : undefined;
-    this.last = { isError: event.is_error === true, ...(apiError ? { apiError } : {}) };
+    this.last = {
+      isError: event.is_error === true,
+      ...(apiError ? { apiError } : {}),
+      ...(typeof event.api_error_status === "number" ? { apiErrorStatus: event.api_error_status } : {}),
+      ...(typeof event.result === "string" ? { resultText: event.result } : {}),
+    };
     return this.snapshot(exitCode);
   }
 
@@ -210,6 +233,8 @@ class ClaudeStreamState {
       ...(this.results > 0 && this.rawUsage ? { rawUsage: this.rawUsage } : {}),
       isError: failed || !this.last || this.last.isError,
       ...(this.last?.apiError ? { apiError: this.last.apiError } : {}),
+      ...(this.last?.apiErrorStatus !== undefined ? { apiErrorStatus: this.last.apiErrorStatus } : {}),
+      ...(this.last?.resultText !== undefined ? { resultText: this.last.resultText } : {}),
       exitCode,
       ...(this.sessionId ? { sessionId: this.sessionId } : {}),
     };
@@ -311,6 +336,12 @@ function settle(control: RunControl, cwd: string, signal: AbortSignal | undefine
   });
 }
 
+function refusedRun(error: unknown): ClaudeRun {
+  const done = Promise.reject(error);
+  done.catch(() => undefined); // the caller awaits `done`; avoid an unhandled rejection before it does
+  return { sendUser: () => undefined, end: () => undefined, kill: () => undefined, done };
+}
+
 /** Starts one `claude -p` run. The user line goes out after system:init passes the billing guard. */
 export function startClaude(input: ClaudeRunInput, events: ClaudeRunEvents): ClaudeRun {
   const bin = resolveClaudeBin();
@@ -323,7 +354,16 @@ export function startClaude(input: ClaudeRunInput, events: ClaudeRunEvents): Cla
       writeFileSync(mcpConfigArg, config);
     } else mcpConfigArg = config;
   }
-  const child = spawnChild(bin, claudeArgs(input, mcpConfigArg), cwd, childEnv(input.maxOutputTokens));
+  const args = claudeArgs(input, mcpConfigArg);
+  if (bin.shell) {
+    try {
+      assertShellSafeArgs([...bin.prefixArgs, ...args]);
+    } catch (error) {
+      rmSync(cwd, { recursive: true, force: true });
+      return refusedRun(error);
+    }
+  }
+  const child = spawnChild(bin, args, cwd, childEnv(input.maxOutputTokens));
   child.stdin?.on("error", () => { /* child gone; close reports it */ });
   const control: RunControl = { child, state: new ClaudeStreamState(), events, input, firstSent: false, killed: false };
   const kill = () => { control.killed = true; killTree(child); };
