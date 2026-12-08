@@ -309,6 +309,70 @@ Spec: "`POST /api/v1/daemon/start` and `POST /api/v1/agent` on a claude-code pro
 - [x] Run; expect PASS. Run the existing `src/__tests__/chapter-length-request.flow.test.ts`; expect PASS unchanged (HTTP path untouched).
 - [x] `pnpm check`; commit. Wave 1 ends here: the build writes "Wave 1 result".
 
+## Wave 1 result
+
+Built 2026-12-08 on branch `claude/project-thread-3t6yze` (base `7b6f793`, the plan commit on `claude/project-thread-5ta5k3`). All 8 tasks ticked, none blocked. `pnpm check` green on the full suite.
+
+### Names
+
+Check and gate helpers:
+- Root script `"check": "node scripts/check.mjs"`; `node scripts/check.mjs audit` runs only the audit step. Baseline: `scripts/audit-semantic-patterns.baseline.txt` (29 lines; compared without line numbers).
+- `packages/{core,cli,studio}/src/__tests__/helpers/gate.ts` (identical): `class GateRed extends Error`; `gateAssertions(zone: () => void): void`; `type MarkedOutcome = "xfail" | "xpass" | { setupFailure: unknown }`; `runMarked(fn): Promise<MarkedOutcome>`; `gateTest(name, fn, timeout?)`; `markedGateTest(name, fn, timeout?)`.
+
+Fake `claude`:
+- Fixture `packages/core/src/__tests__/fixtures/fake-claude.mjs`. Env: `FAKE_CLAUDE_SCRIPT`, `FAKE_CLAUDE_LOG`, `FAKE_CLAUDE_API_KEY_SOURCE`. Cross-invocation state in `<FAKE_CLAUDE_LOG>.state.json` (+ `.lock` dir).
+- `packages/{core,cli,studio}/src/__tests__/helpers/fake-claude.ts` (identical): `type FakeScriptEntry = { when?: { tool?: string; mode?: "text" | "tools" }; responses: Array<{ text?: string; toolCalls?: Array<{ name: string; args: unknown }> }>; apiError?: string; crash?: boolean }`; `type FakeInvocation = { index; argv: string[]; cwd?: string; anthropicKeys: string[]; useKeys: string[]; maxOutputTokens?: string; entryIndex?: number; stdinLines: unknown[]; toolLists: Array<Array<{ name; inputSchema }>>; listChangedPushes: number; calls: Array<{ name; args; isError: boolean; text: string; content?: unknown[]; response: number }>; results: Array<{ isError: boolean; apiError?: string }>; crashed: boolean }`; `installFakeClaude(dir, script): Promise<{ env; logPath; scriptPath }>`; `readFakeLog(logPath): FakeInvocation[]`; `argValue(argv, flag): string | undefined`.
+- Response rule: one stdin user line is answered by script responses up to and including the first response without tool calls (end of turn), or until the entry runs out; then a `result`. A further user line takes the next responses. `apiError` prints its `result` with `is_error` and exits 1 once the entry's responses are used up. Per-message usage is 100 in / 20 out; each `result` reports 1000 in / 200 out.
+
+Gate:
+- `packages/cli/src/__tests__/claude-code.flow.test.ts` (in `test:flows`): `setupGateProject(script?: FakeScriptEntry[]): Promise<{ root; env; logPath; tripwireRequests(): string[]; run(args, extraEnv?, timeoutMs?): { code; stdout; stderr }; close(): Promise<void> }>` (module-local); `setupGateBook(root)` builds book `gate`. Parts 1-3 go in this file.
+- `packages/studio/src/__tests__/claude-code-guards.flow.test.ts`: two Studio part-4 gate tests.
+
+Core (`packages/core/src/llm/claude-code/`):
+- `spawn.ts`: `CLAUDE_MCP_SERVER_NAME = "inkos"`; `type ClaudeUserBlock`; `interface ClaudeRunInput { model; systemPrompt; userContent: ReadonlyArray<ClaudeUserBlock>; mcpUrl?; allowedTools?: ReadonlyArray<string>; maxOutputTokens?: number; signal?: AbortSignal }`; `interface ClaudeRunEvents { onAssistantBlock?(messageId, block, usage?); onTextDelta?(delta); onResult?(result: ClaudeRunResult); onLine?() }`; `interface ClaudeUsage { input; cacheCreation; cacheRead; output }`; `interface ClaudeRunResult { text; usage: ClaudeUsage; rawUsage?: Record<string, unknown>; isError; apiError?; exitCode: number | null; sessionId? }`; `interface ClaudeRun { sendUser(blocks); end(); kill(); done: Promise<ClaudeRunResult> }`; `interface ClaudeBin { command; prefixArgs: string[]; shell?: boolean }`; `bareToolName(name)`; `parseCmdShim(text, shimDir)`; `resolveClaudeBin(): ClaudeBin`; `startClaude(input, events): ClaudeRun`; `runClaude(input, events = {}): Promise<ClaudeRunResult>`.
+- `mcp-server.ts`: `McpTool`, `McpContent`, `McpCallResult`, `interface ToolServerHandlers { listTools(); callTool(name, args) }`, `interface ToolServer { url; notifyToolsChanged(); close() }`, `startToolServer(handlers): Promise<ToolServer>`. URL form `http://127.0.0.1:<port>/<32 hex>`.
+- `messages.ts`: `CONTINUE_SENTENCE`; `toClaudePrompt(messages, images = []): { systemPrompt: string; userContent: ClaudeUserBlock[] }` (non-system parts joined with a blank line).
+- `constants.ts`: `CLAUDE_CODE_PROVIDER`, `CLAUDE_CODE_PLACEHOLDER_BASE_URL`, `CLAUDE_CODE_CONTEXT_WINDOW` (200_000), `CLAUDE_CODE_MAX_OUTPUT_TOKENS` (64_000).
+- `client.ts`: `claudeCodePiModel(model): PiModel<PiApi>`; `createClaudeCodeClient(config: LLMConfig): LLMClient`; `withClaudeCodeModel(client, model): LLMClient`.
+- `provider.ts`: `export class LLMProviderRequestError` (now exported); `LLMClient.provider` adds `"claude-code"`; `createLLMClient` and `withLLMModel` branch to `client.ts` on their first line.
+- `models/project.ts`: `LLMConfigSchema.provider` adds `"claude-code"`.
+
+Structured path (`packages/core/src/agent/claude-code-worker.ts`):
+- `runClaudeCodeWorkerTool<T extends TSchema>(client, modelId, messages, resultTool: WorkerResultTool<T>, options: WorkerAgentOptions & { inputImages? } = {}): Promise<Static<T>>`; dispatched from `runWorkerAgentTool` (`worker-agent.ts`, one line after the `_piModel` check).
+- `class WorkerToolSession<T>`: fields `submitted?`, `hasSubmitted`, `modelTurns`, `lastSupportingTurn`, `finalTurn`, `collect`, `lastValidationError?`, `currentResponseId?`, `pendingToolUses: {messageId,name,args}[]`, `responseTurns: Map<string, number>`, `exhausted`, `results`, `reprompted`; methods `onAssistantBlock(messageId, block)`, `responseOf(name, args): Promise<number>` (match to oldest queued `tool_use`, waits ≤ 2 s, else `worker-tool-call-unmatched` and the latest response), `callTool(name, args): Promise<McpCallResult>`, `listTools(): McpTool[]`. Constructor `(resultTool, maxTurns, onExhausted)`.
+- Module-local: `onRunResult` (rule 7 decision per `result` event), `workerFailure` (error mapping), `runChild` (tool server + child; handlers bound with `AsyncResource.bind` so evidence lands in the caller's context), `errorText`.
+
+### Found
+
+- The plan's Task 8 tests expect the refused call's text to contain the error code (`CHAPTER_LENGTH_REQUEST_SOURCE_INVALID`, `WORKER_RESULT_ALREADY_FINALIZED`), but those errors' messages are prose, and the Pi path shows the message only. The claude-code path sends a JSON message verbatim and otherwise `{"code","message"}` as JSON (see Mechanisms). Affects wave-2 supporting-tool results (rule 5) and gate part 2's `CHAPTER_DRAFT_EMPTY` assertion, which now holds whatever that validator's message says.
+- `run` in the CLI gate uses `spawnSync`, which blocks the test process, so the tripwire server runs in its own node process and logs requests to a file (`tripwireRequests()` reads it). Parts 1-3 (wave 3) must read the tripwire through that function, and anything else the CLI must reach during `run` must also live out of process. Affects the wave-3 CLI stub.
+- `server/discover` is answered with JSON-RPC method-not-found, as in the spike that the real CLI accepted; the plan's test reads "answered without error", which the test checks as an HTTP 200 JSON-RPC reply followed by a working `initialize`. Affects nothing later unless the manual run shows the CLI needs a real discover answer (then the "MCP protocol moves on" fallback row applies).
+- With several `result` events in one run (re-prompt), `ClaudeRunResult.usage` and `rawUsage` are the sum over all `result` events, so one re-prompted step reports 2 × 1200 against the fake. Affects the wave-3 usage ledger and gate part 1's "1200 × invocations" (true only when no step re-prompts).
+- `inkos up` today starts the daemon and is killed at the gate's 20 s timeout; the part-4 `up` test takes about 21 s until the guard exists.
+
+### Mechanisms
+
+- `scripts/check.mjs` compares audit findings without their line numbers (path + text), so an unrelated edit higher in a baseline file does not create a "new" finding. Also `node scripts/check.mjs audit` runs the audit step alone.
+- `packages/core/src/llm/claude-code/client.ts` (new file, not in the plan): holds the claude-code client factory so `provider.ts` grows only by two dispatch lines and one import.
+- `ClaudeBin.shell?: boolean` (field beyond the spec's `{ command; prefixArgs }`): Windows `.cmd` shims without a resolvable script run through the shell, and then the MCP config goes in a temp file in the child's cwd.
+- A spawn error (no `claude` on PATH) rejects `done` with `LLMProviderRequestError` code `CLAUDE_CODE_ERROR` ("Could not start claude: …").
+- `runClaudeCodeWorkerTool` throws `CLAUDE_CODE_SUPPORTING_TOOLS_UNSUPPORTED` when the result tool has supporting tools; wave 2 replaces this with rules 2-4.
+- Refused-call text (`errorText`): JSON messages verbatim; prose messages with a `code` become `{"code","message"}` JSON. Claude sees the code where the Pi path showed prose only.
+- Calls matched to a response past the budget are never answered (the child is being killed), so the fake log shows them unanswered.
+- `WorkerToolSession` also implements tool-call-to-response matching (rule 2's matching part, without lists/readback use): needed so the budget check knows which response a call belongs to.
+- Fake: `crash` exits 3 after the first response; `apiError` exits 1; a per-invocation `entry` and `exhausted` log event; `content` is logged with each call (used by the image test).
+- Gate part 4 setup repair (no zone change): tripwire moved to a child process (see Found).
+- `setupGateProject` takes an optional fake script and returns `close()`; `tripwireRequests` is a function.
+
+### Fallout
+
+0 existing files edited only to follow a moved name (`git diff --name-only 7b6f793...HEAD` lists every changed file).
+
+### Open
+
+- No blocks. No fallback row fired (all rows need a real run).
+- Per-task `pnpm check` was not run after Tasks 2, 4, 5, 6 and 7 (each ran its own tests, `tsc --noEmit` and the audit step); full `pnpm check` ran green after Tasks 1, 3 and 8.
+
 ## Later waves
 
 | Wave | Scope | Depends on | Written when this is known |
