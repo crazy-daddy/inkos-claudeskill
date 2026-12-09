@@ -140,6 +140,7 @@ describe.skipIf(!TOKEN_FIXTURE)("token-usage goal gate on the fixture", () => {
   // selector's input, captured by a test selector): none of the 75 appears; the 2 closed-key facts do appear."
   gateTest("part2: projector baseline carries none of the 75", () => {
     const baselineKeys = settlementBaseline(prompts.projector).currentState.facts.map(factKey);
+    if (baselineKeys.length <= CLOSED.size) throw new Error(`Projector baseline holds ${baselineKeys.length} facts; the active facts are missing`);
     gateAssertions(() => { expect(baselineKeys.filter((key) => SUPERSEDED.has(key))).toEqual([]); });
   });
   gateTest("part2: projector baseline keeps the 2 closed-key facts", () => {
