@@ -52,21 +52,25 @@ export class PlannerAgent extends BaseAgent {
       bookDir: input.bookDir,
       chapterNumber: input.chapterNumber,
     });
-    const taskGoal = [
+    // `book create --brief` saves the same text as brief.md and author_intent.md,
+    // so drop repeated parts before they reach the goal.
+    const seedParts = [...new Set([
       input.externalContext,
       seedMaterials.currentFocus,
       seedMaterials.authorIntent,
       seedMaterials.brief,
-    ].map((value) => value?.trim()).filter(Boolean).join("\n\n")
+    ].map((value) => value?.trim() ?? "").filter(Boolean))];
+    const taskGoal = seedParts.join("\n\n")
       || (input.book.language === "en"
         ? `Continue chapter ${input.chapterNumber} from the current Work state.`
         : `根据当前作品状态续写第${input.chapterNumber}章。`);
-    const selected = await new ComposerAgent(this.ctx).selectTaskContext({
+    const taskContext = await new ComposerAgent(this.ctx).selectTaskContext({
       bookDir: input.bookDir,
       chapterNumber: input.chapterNumber,
       goal: taskGoal,
       language: input.book.language,
     });
+    const selected = withoutRepeatedSeedParts(taskContext, seedParts, input.externalContext);
     const contextPackage: ContextPackage = seedMaterials.previousEndingExcerpt
       ? {
           ...selected,
@@ -183,4 +187,31 @@ export class PlannerAgent extends BaseAgent {
       memoBody,
     ].join("\n");
   }
+}
+
+/**
+ * The synthesized task memo repeats the seed files that the planner already
+ * sees as their own context entries (current_focus.md, author_intent.md) and
+ * the instruction it gets as its own section. Keep only the parts shown
+ * nowhere else; drop the memo entry when nothing is left.
+ */
+function withoutRepeatedSeedParts(
+  context: ContextPackage,
+  seedParts: ReadonlyArray<string>,
+  instruction: string | undefined,
+): ContextPackage {
+  if (seedParts.length === 0) return context;
+  const shown = new Set(context.selectedContext
+    .filter((entry) => entry.source !== "runtime/chapter_memo")
+    .map((entry) => entry.excerpt.trim()));
+  const trimmedInstruction = instruction?.trim();
+  if (trimmedInstruction) shown.add(trimmedInstruction);
+  const remaining = seedParts.filter((part) => !shown.has(part));
+  return {
+    ...context,
+    selectedContext: context.selectedContext.flatMap((entry) => {
+      if (entry.source !== "runtime/chapter_memo") return [entry];
+      return remaining.length > 0 ? [{ ...entry, excerpt: remaining.join("\n\n") }] : [];
+    }),
+  };
 }
