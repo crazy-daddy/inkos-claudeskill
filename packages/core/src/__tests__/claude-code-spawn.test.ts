@@ -6,7 +6,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { assertShellSafeArgs, bareToolName, parseCmdShim, runClaude, startClaude, type ClaudeRunResult } from "../llm/claude-code/spawn.js";
 import { startToolServer, type ToolServer } from "../llm/claude-code/mcp-server.js";
 import { persistClaudeSessions, setClaudeSessionBook } from "../llm/claude-code/session-home.js";
-import { installFakeClaude, readFakeLog, type FakeScriptEntry } from "./helpers/fake-claude.js";
+import { argValue, installFakeClaude, readFakeLog, type FakeScriptEntry } from "./helpers/fake-claude.js";
 
 const ENV_KEYS = ["PATH", "FAKE_CLAUDE_SCRIPT", "FAKE_CLAUDE_LOG", "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN",
   "ANTHROPIC_BASE_URL", "CLAUDE_CODE_USE_BEDROCK", "FAKE_CLAUDE_API_KEY_SOURCE", "FAKE_CLAUDE_AUTH_METHOD"] as const;
@@ -42,13 +42,27 @@ describe("startClaude / runClaude", () => {
     const logPath = await install([{ responses: [{ text: "hi" }] }]);
     await runClaude(TEXT_INPUT);
     const [invocation] = readFakeLog(logPath);
+    const promptFile = argValue(invocation!.argv, "--system-prompt-file");
     expect(invocation!.argv).toEqual([
       "-p", "--output-format", "stream-json", "--verbose", "--include-partial-messages", "--input-format", "stream-json",
-      "--model", "opus", "--system-prompt", "S", "--tools", "", "--strict-mcp-config", "--setting-sources", "",
+      "--model", "opus", "--system-prompt-file", promptFile, "--tools", "", "--strict-mcp-config", "--setting-sources", "",
       "--disable-slash-commands", "--no-session-persistence",
     ]);
     expect(invocation!.argv).not.toContain("--bare");
     expect(invocation!.argv).not.toContain("--mcp-config");
+  });
+
+  it("spawn: the system prompt goes in a file", async () => {
+    const logPath = await install([{ responses: [{ text: "hi" }] }]);
+    const systemPrompt = "Line one.\nLine two: 写下一章.";
+    await runClaude({ ...TEXT_INPUT, systemPrompt });
+    const [invocation] = readFakeLog(logPath);
+    expect(invocation!.argv).not.toContain("--system-prompt");
+    expect(invocation!.argv.some((arg) => arg.includes("\n"))).toBe(false);
+    const promptFile = argValue(invocation!.argv, "--system-prompt-file")!;
+    expect(basename(promptFile)).toBe("system-prompt.txt");
+    expect(invocation!.systemPrompt).toBe(systemPrompt);
+    expect(existsSync(promptFile)).toBe(false);
   });
 
   it("adds the MCP config and allowed tools when given an MCP url", async () => {

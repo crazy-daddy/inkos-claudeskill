@@ -107,10 +107,10 @@ export function resolveClaudeBin(): ClaudeBin {
   return { command: shim, prefixArgs: [], shell: true };
 }
 
-function claudeArgs(input: ClaudeRunInput, mcpConfigArg: string | undefined, persist: boolean): string[] {
+function claudeArgs(input: ClaudeRunInput, mcpConfigArg: string | undefined, persist: boolean, systemPromptFile: string): string[] {
   const args = [
     "-p", "--output-format", "stream-json", "--verbose", "--include-partial-messages",
-    "--input-format", "stream-json", "--model", input.model, "--system-prompt", input.systemPrompt,
+    "--input-format", "stream-json", "--model", input.model, "--system-prompt-file", systemPromptFile,
     "--tools", "", "--strict-mcp-config", "--setting-sources", "", "--disable-slash-commands",
     ...(persist ? [] : ["--no-session-persistence"]),
   ];
@@ -486,7 +486,7 @@ export function startClaude(input: ClaudeRunInput, events: ClaudeRunEvents): Cla
 
 function spawnRun(input: ClaudeRunInput, events: ClaudeRunEvents, record: (entry: ClaudeRunLedgerEntry) => void): ClaudeRun {
   const bin = resolveClaudeBin();
-  // The temp folder holds this run's MCP config file and is removed at close;
+  // The temp folder holds this run's MCP config and system prompt files and is removed at close;
   // with persistence on, the run starts in its book's fixed folder instead.
   const scratch = mkdtempSync(join(tmpdir(), "inkos-claude-"));
   const sessionHome = claudeSessionHome();
@@ -499,7 +499,10 @@ function spawnRun(input: ClaudeRunInput, events: ClaudeRunEvents, record: (entry
       writeFileSync(mcpConfigArg, config);
     } else mcpConfigArg = config;
   }
-  const args = claudeArgs(input, mcpConfigArg, sessionHome !== undefined);
+  // The system prompt goes in a file: the cache spike's hits came from a system-prompt file.
+  const systemPromptFile = join(scratch, "system-prompt.txt");
+  writeFileSync(systemPromptFile, input.systemPrompt);
+  const args = claudeArgs(input, mcpConfigArg, sessionHome !== undefined, systemPromptFile);
   if (bin.shell) {
     try {
       assertShellSafeArgs([...bin.prefixArgs, ...args]);

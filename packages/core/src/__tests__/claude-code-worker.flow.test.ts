@@ -65,7 +65,7 @@ describe("runClaudeCodeWorkerTool: chapter-length classifier", () => {
     const [invocation] = log;
     expect(argValue(invocation!.argv, "--model")).toBe("opus");
     expect(argValue(invocation!.argv, "--allowedTools")).toBe(`mcp__inkos__${TOOL}`);
-    expect(argValue(invocation!.argv, "--system-prompt")).toContain(`Finish by calling ${TOOL} exactly once.`);
+    expect(invocation!.systemPrompt).toContain(`Finish by calling ${TOOL} exactly once.`);
     expect(invocation!.anthropicKeys).toEqual([]);
     expect(invocation!.toolLists).toHaveLength(1);
     expect(invocation!.toolLists[0]!.map((tool) => tool.name)).toEqual([TOOL]);
@@ -349,7 +349,7 @@ describe("runClaudeCodeWorkerTool: budget text and readback", () => {
     ] }]);
     await expect(runWorkerAgentTool(client(), "opus", PROBE_MESSAGES, probeTool().tool)).resolves.toEqual({ key: "Q1" });
     const [invocation] = readFakeLog(logPath);
-    const system = argValue(invocation!.argv, "--system-prompt")!;
+    const system = invocation!.systemPrompt!;
     expect(system).toContain(BUDGET);
     expect(system.endsWith(budget(1, 4))).toBe(true);
     const [lookup, record] = invocation!.calls;
@@ -385,7 +385,7 @@ describe("runClaudeCodeWorkerTool: budget text and readback", () => {
   it("adds no budget text without supporting tools", async () => {
     const logPath = await install([{ responses: [submit(VALID)] }]);
     await (await resolveLength()).run;
-    expect(argValue(readFakeLog(logPath)[0]!.argv, "--system-prompt")).not.toContain("workerBudget");
+    expect(readFakeLog(logPath)[0]!.systemPrompt).not.toContain("workerBudget");
   });
 
   it("accepts the first of two submissions in one response while validate() is still running", async () => {
@@ -417,6 +417,18 @@ describe("runClaudeCodeWorkerTool: limits", () => {
   it("refuses a prompt past the context window before spawning", async () => {
     const logPath = await install([{ responses: [submit(VALID)] }]);
     await expect(runWorkerAgentTool(client(), "opus", [{ role: "user", content: "汉".repeat(140_000) }], lengthTool()))
+      .rejects.toMatchObject({ name: "ContextWindowExceededError" });
+    expect(readFakeLog(logPath)).toHaveLength(0);
+  });
+
+  it("worker: the context check counts every text block", async () => {
+    const logPath = await install([{ responses: [submit(VALID)] }]);
+    const messages = [
+      { role: "user" as const, content: "go" },
+      { role: "assistant" as const, content: "ok" },
+      { role: "user" as const, content: "汉".repeat(140_000) },
+    ];
+    await expect(runWorkerAgentTool(client(), "opus", messages, lengthTool()))
       .rejects.toMatchObject({ name: "ContextWindowExceededError" });
     expect(readFakeLog(logPath)).toHaveLength(0);
   });

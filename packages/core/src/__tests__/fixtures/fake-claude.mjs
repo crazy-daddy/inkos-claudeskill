@@ -87,8 +87,12 @@ if (mcpConfigArg) {
 }
 const mode = mcpUrl ? "tools" : "text";
 const model = opt("--model");
+// The system prompt comes from --system-prompt-file (read now: the file goes with the run's temp folder) or --system-prompt.
+const systemPromptFile = opt("--system-prompt-file");
+const systemPrompt = systemPromptFile !== undefined ? fs.readFileSync(systemPromptFile, "utf8") : opt("--system-prompt");
 log("start", {
   argv,
+  systemPrompt,
   cwd: process.cwd(),
   anthropicKeys: Object.keys(process.env).filter((key) => key.startsWith("ANTHROPIC_")).sort(),
   useKeys: Object.keys(process.env).filter((key) => key.startsWith("CLAUDE_CODE_USE_")).sort(),

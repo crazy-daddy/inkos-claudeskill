@@ -7,23 +7,34 @@ describe("toClaudePrompt", () => {
     expect(systemPrompt).toBe("A\n\nB");
   });
 
-  it("renders prior assistant output into the user text and adds the continue sentence", () => {
+  it("messages: each message is its own block", () => {
+    const { userContent } = toClaudePrompt([
+      { role: "system", content: "S" },
+      { role: "user", content: "u1" },
+      { role: "assistant", content: "a1" },
+      { role: "user", content: "u2" },
+    ]);
+    expect(userContent).toEqual([
+      { type: "text", text: "u1" },
+      { type: "text", text: "<previous-assistant-output>a1</previous-assistant-output>" },
+      { type: "text", text: `u2\n\n${CONTINUE_SENTENCE}` },
+    ]);
+  });
+
+  it("messages: the continue sentence ends the last block", () => {
     const { userContent } = toClaudePrompt([
       { role: "user", content: "u1" },
       { role: "assistant", content: "a1" },
       { role: "user", content: "u2" },
     ]);
-    expect(userContent).toHaveLength(1);
-    const text = (userContent[0] as { text: string }).text;
-    const order = ["u1", "<previous-assistant-output>a1</previous-assistant-output>", "u2"].map((part) => text.indexOf(part));
-    expect(order.every((index) => index >= 0)).toBe(true);
-    expect([...order].sort((a, b) => a - b)).toEqual(order);
-    expect(text.indexOf(CONTINUE_SENTENCE)).toBeGreaterThan(text.indexOf("u2"));
+    const texts = userContent.map((block) => (block as { text: string }).text);
+    expect(texts.at(-1)!.endsWith(CONTINUE_SENTENCE)).toBe(true);
+    expect(texts.slice(0, -1).some((text) => text.includes(CONTINUE_SENTENCE))).toBe(false);
   });
 
   it("adds no continue sentence without prior assistant output", () => {
     const { userContent } = toClaudePrompt([{ role: "user", content: "u1" }, { role: "user", content: "u2" }]);
-    expect((userContent[0] as { text: string }).text).not.toContain(CONTINUE_SENTENCE);
+    expect(userContent).toEqual([{ type: "text", text: "u1" }, { type: "text", text: "u2" }]);
   });
 
   it("maps images to base64 source blocks", () => {

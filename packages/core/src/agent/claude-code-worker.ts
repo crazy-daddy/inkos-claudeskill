@@ -390,12 +390,12 @@ function workerPrompt<T extends TSchema>(session: WorkerToolSession<T>, messages
 
 /** Spec decision 11, Q5: the structured path checks the context window before spawning, as chatCompletion does. */
 function assertPromptFits(client: LLMClient, modelId: string, prompt: WorkerPrompt, options: WorkerOptions): void {
-  const text = prompt.userContent.find((block) => block.type === "text");
+  const textTokens = prompt.userContent.reduce((sum, block) => sum + (block.type === "text" ? estimateTextTokens(block.text) : 0), 0);
   const images = prompt.userContent.filter((block) => block.type === "image").length;
   assertWithinContextWindow({
     piModel: client._piModel!,
     model: modelId,
-    estimatedInputTokens: estimateTextTokens(prompt.systemPrompt) + estimateTextTokens(text?.type === "text" ? text.text : "") + ESTIMATED_IMAGE_TOKENS * images,
+    estimatedInputTokens: estimateTextTokens(prompt.systemPrompt) + textTokens + ESTIMATED_IMAGE_TOKENS * images,
     reservedOutputTokens: options.maxTokens ?? client.defaults.maxTokens,
   });
 }

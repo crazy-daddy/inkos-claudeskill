@@ -24,6 +24,8 @@ export type FakeScriptEntry = {
 export type FakeInvocation = {
   index: number;
   argv: string[];
+  /** The system prompt the run was given, read by the fake from its file at start. */
+  systemPrompt?: string;
   cwd?: string;
   anthropicKeys: string[];
   useKeys: string[];
@@ -92,6 +94,7 @@ function applyEvent(target: FakeInvocation, event: LogEvent): void {
     case "start":
       target.argv = event.argv as string[];
       target.cwd = event.cwd as string;
+      if (typeof event.systemPrompt === "string") target.systemPrompt = event.systemPrompt;
       target.anthropicKeys = event.anthropicKeys as string[];
       target.useKeys = event.useKeys as string[];
       if (typeof event.maxOutputTokens === "string") target.maxOutputTokens = event.maxOutputTokens;
