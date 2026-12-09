@@ -86,11 +86,6 @@ export function buildCorrectionUserPrompt(params: {
   ].join("");
 }
 
-/**
- * Lean correction pass: the earlier projection is pre-issued as receipts
- * 1..n; the model keeps the ones that still hold and records only new or
- * corrected changes. No Selected Context and no chapter control block.
- */
 /** The closing instruction; with no earlier changes there are no receipts to keep. */
 function receiptInstruction(count: number): string {
   const keep = count === 0
@@ -99,6 +94,11 @@ function receiptInstruction(count: number): string {
   return `${keep} Then submit the summary and the numbers of all changes to keep.`;
 }
 
+/**
+ * Lean correction pass: the earlier projection is pre-issued as receipts
+ * 1..n; the model keeps the ones that still hold and records only new or
+ * corrected changes. No Selected Context and no chapter control block.
+ */
 export async function settleCorrection(params: {
   readonly submit: StructuredSubmit;
   readonly maxTokens: number;
