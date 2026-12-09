@@ -21,7 +21,7 @@ InkOS writes books through its own pipeline: planner, writer, state settlement a
 | the next N chapters | `inkos write next <book-id> --count <N>` |
 | all chapters up to chapter N | `inkos auto <book-id> <N>` |
 | the next chapter, with guidance | `inkos write next <book-id> --context "<guidance>"` |
-| a new book | `inkos book create --title "<title>" --genre <genre> --lang en` |
+| a new book | see "Starting a book from a brief and inspirations" below |
 | a revision of a chapter | `inkos revise <book-id> <chapter> --mode <spot-fix, polish, rewrite, rework or anti-detect>` |
 | the review notes | `inkos review <book-id>` |
 | progress | `inkos status <book-id> --chapters` |
