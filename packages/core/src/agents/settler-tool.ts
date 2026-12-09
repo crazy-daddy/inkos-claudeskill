@@ -72,7 +72,7 @@ function baselineFactSelector(baselineFacts: ReadonlyArray<BaselineFact>, factId
 
 /** Record one grounded operation per call; review and select a whole chapter at once. */
 export function createSettlementTools(knownHookIds: ReadonlySet<string>, allowNewHooks: boolean,
-  baselineFacts: ReadonlyArray<BaselineFact>, _preissued?: SettlementChanges) {
+  baselineFacts: ReadonlyArray<BaselineFact>, preissued?: SettlementChanges) {
   const recorded = new RecordedInputs<(changes: SettlementChanges) => void>();
   function existingHook(id: string) {
     if (!knownHookIds.has(id)) {
@@ -101,8 +101,29 @@ export function createSettlementTools(knownHookIds: ReadonlySet<string>, allowNe
     for(const apply of recorded.select(ids,"STATE_CHANGE_RECEIPT_UNKNOWN")) apply(changes);
     return changes;
   }
-  const preissuedReceipts: ReadonlyArray<PreissuedReceipt> = [];
+  const preissuedReceipts = preissued ? preissue(recorded, preissued) : [];
   return {tools,selectedChanges,preissuedReceipts};
+}
+
+/**
+ * Record an earlier projection's operations as receipts 1..n, before any
+ * tool runs: fact upserts, fact expires, hook upserts, hook transitions,
+ * new-hook candidates.
+ */
+function preissue(recorded: RecordedInputs<(changes: SettlementChanges) => void>, earlier: SettlementChanges): PreissuedReceipt[] {
+  const receipts: PreissuedReceipt[] = [];
+  const add = (operation: string, change: unknown, apply: (changes: SettlementChanges) => void) =>
+    receipts.push({changeId:recorded.record(apply),operation,change});
+  for (const fact of earlier.factOps.upsert) add("record_chapter_fact",fact,changes=>changes.factOps.upsert.push(fact));
+  for (const selector of earlier.factOps.expire) add("expire_chapter_fact",selector,changes=>changes.factOps.expire.push(selector));
+  for (const hook of earlier.hookOps.upsert) add("update_existing_hook",hook,changes=>changes.hookOps.upsert.push(hook));
+  for (const operation of ["mention","resolve","defer"] as const) {
+    for (const hookId of earlier.hookOps[operation]) {
+      add("record_hook_transition",{hookId,operation},changes=>changes.hookOps[operation].push(hookId));
+    }
+  }
+  for (const candidate of earlier.newHookCandidates) add("propose_new_hook",candidate,changes=>changes.newHookCandidates.push(candidate));
+  return receipts;
 }
 
 /** The chapter's delta from the selected changes and the submitted summary. */
