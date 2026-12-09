@@ -9,7 +9,7 @@
 
 - **Works now:** every cut in the spec is built. On the engine branch: the validator sees only changed records, shorter context headings, the duplicate memo and other volumes cut, expire-by-id with short receipts, and small revises and reconciliation retries settle through a lean correction pass. On your book a one-paragraph revise now settles once with a projector prompt at 0.30 of today's. On the cc branch: 5-minute cache, the child is ended before it can make a closing request after its final submit, one cache-friendly block per message with the system prompt from a file, and the two skill rules. `agg.py --window` compares chapters and flags runs with a request after their accepted submit.
 - **Goal gate:** parts 1-4 and 6 green except one test (part 5 is your run). Prompt sizes against today: projector 0.63 (limit 0.65), writer 0.70, auditor 0.73, reviser 0.70, planner 0.54; validator 0.408 against its 0.40 limit (below).
-- **Decide:**
+- **Decide (answered 22:09 UTC: raise to 0.41, see Rulings):**
   1. Validator size (0.408, limit 0.40). Recommend: accept a 0.41 limit; it is 1,570 characters over on your book and its JSON is already compact. Other option: plan one more cut, e.g. shorter `unchangedActive` entries (subject and id only), which needs a spec change.
 - **Confirm (answered 22:08 UTC: accepted, see Rulings):**
   - The run now ends before the final submit's reply is written, not after it is sent as the spec words it. The review showed the real CLI fires its next request right after it reads a reply, so killing after the reply let that request out. The goal (no closing request, step counted as done) holds; the child just never sees the "accepted" text.
@@ -22,7 +22,8 @@
 
 ## Rulings
 
-- 2026-12-09 22:08 UTC, operator, wave 2 Confirm: "Accepted deviation - makes sense". C2 ends the child before the accepted submit's reply is written; the provider-gate tests (parts 2, 3, 6b, review flow) prove acceptance host-side plus the sent call; part 3 fallback checks compare the settle order. Validator limit (Decide 1) still open.
+- 2026-12-09 22:09 UTC, operator, wave 2 Decide 1: "Not worth another spec - accepting the raise." The validator limit is 41% of today's; the gate test graduated (engine a32b40c, merged into cc 6866266; pnpm check passed).
+- 2026-12-09 22:08 UTC, operator, wave 2 Confirm: "Accepted deviation - makes sense". C2 ends the child before the accepted submit's reply is written; the provider-gate tests (parts 2, 3, 6b, review flow) prove acceptance host-side plus the sent call; part 3 fallback checks compare the settle order.
 - 2026-12-09 20:39 UTC, operator, wave 2 Question 2: "Today's full projector prompt" (2A). Part 3's size test uses `LEAN_LIMIT = 0.35` and `LEAN_BASIS = TODAY_CHARS.projector` (265239).
 - 2026-12-09 20:38 UTC, operator, wave 2 Question 1: "Relax the limit to 65%" (1B). Only the spec's cuts are built; Task 8 sets the projector factor to 0.65. Current-state entries stay in the projector's Selected Context.
 - 2026-12-09 20:09 UTC, operator, wave 1 Held: "yes". The unlisted setup guards and the two stricter gate checks (validator reads id-only lists; E4 a counts every memo section) stand as built.
@@ -455,14 +456,14 @@ Fixture ratios after the wave (cc HEAD, chars of today): projector 0.626 (limit 
 ## Result
 
 ```
-Result: done with blocks
-Goal gate: red: part1 validator 77551 > 75982 (0.408 of today, limit 0.40), still marked; every other part green; planted violation: fails as expected (parts 1-4, 6 swept on the final branches)
+Result: done
+Goal gate: green (validator 0.408 against 0.41 by ruling; no marker left); planted violation: fails as expected (parts 1-4, 6 swept on the final branches)
 Checks: claude/token-usage-cc pnpm check: passed (6faa30e; comment-only 138462b after it); claude/token-usage-engine build+typecheck+test+test:flows: passed (25cb9d7; 4660d84 moves a comment, typecheck passed); fixture gates on cc: 29 + 2 passed; check-engine-branch: engine-only
 Fallbacks fired: Task 5 "if the size test stays XFAIL": ratio recorded under Blocks, no extra cut
-Blocks: Task 5 validator size 0.408 > 0.40 (operator decides)
+Blocks: none (Task 5's validator size settled by the 22:09 ruling)
 Deviations from the plan: C2 kills before the reply is written (spec: after it is sent), found by the final review; part 3 fallback zones compare the settle sequence; part 4 setup uses noWait; provider-gate parts 2, 3, 6b and the review flow test check the sent submit plus host-side acceptance; agg.py also reports after-submit requests and the 5m tier (spec part 5)
 Review: ready after 2 re-review cycles; rejected findings: projector test name "60%" (renaming a frozen gate test is a block; the ruling comment sits above it), composer.ts over 800 lines (pre-existing; +2 within the plan's allowance), mcp-server ordering test cannot tell the old hook from the new one (dropped: gate part 4 with noWait catches the old ordering, 0 of 27 red now vs ~3 in 7 before)
-Needs the operator: validator limit (accept 0.41 / plan another cut); confirm C2's kill-before-reply and the provider-gate test changes
+Needs the operator: nothing (both answered 22:08-22:09 UTC); part 5 is the operator's real run
 ```
 
 ## Later waves
