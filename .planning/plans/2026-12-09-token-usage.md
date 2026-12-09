@@ -22,14 +22,15 @@
   1. Projector prompt limit (60% of today) (answered 20:38 UTC: B, see Rulings):
      - A (recommended): also leave the current-state entries out of the projector's Selected Context, since its baseline JSON already carries the same facts (your analysis's finding 2). Estimated 0.52. Only the projector changes.
      - B: keep the spec's cuts only and set the projector limit to 65% of today. Estimated 0.625.
-  2. Part 3, "at most 35% of the full projection prompt":
+  2. Part 3, "at most 35% of the full projection prompt" (answered 20:39 UTC: A, see Rulings):
      - A (recommended): read it as today's full projection prompt (265,239 characters, the same base the other size limits use). Estimated 0.31.
      - B: the same build's full prompt, with the limit raised to 65%. Estimated 0.50 with 1B, 0.60 with 1A.
 - **Watch:** the validator lands near its limit (estimated 0.38 against 0.40), and the auditor at 0.79 against 0.80 before this wave's cuts, which only shrink it.
-- **Next:** start `harness:build` with this plan's path after answering the Questions. That session may push `claude/token-usage-engine` and `claude/token-usage-cc`, and it needs the fixture in the project files.
+- **Next:** start `harness:build` with this plan's path (both Questions answered). That session may push `claude/token-usage-engine` and `claude/token-usage-cc`, and it needs the fixture in the project files.
 
 ## Rulings
 
+- 2026-12-09 20:39 UTC, operator, wave 2 Question 2: "Today's full projector prompt" (2A). Part 3's size test uses `LEAN_LIMIT = 0.35` and `LEAN_BASIS = TODAY_CHARS.projector` (265239).
 - 2026-12-09 20:38 UTC, operator, wave 2 Question 1: "Relax the limit to 65%" (1B). Only the spec's cuts are built; Task 8 sets the projector factor to 0.65. Current-state entries stay in the projector's Selected Context.
 - 2026-12-09 20:09 UTC, operator, wave 1 Held: "yes". The unlisted setup guards and the two stricter gate checks (validator reads id-only lists; E4 a counts every memo section) stand as built.
 - 2026-12-09 20:09 UTC, operator, wave 1 Decide 1: "no". Part 1 keeps counting message text only, not tool descriptions; `TODAY_CHARS` stays as measured.
