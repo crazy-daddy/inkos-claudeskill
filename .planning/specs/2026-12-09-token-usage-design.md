@@ -65,12 +65,12 @@ Q: round 1, Q1–Q8 (2026-12-09 18:28 UTC):
 ## Design
 
 ### Branches (my call)
-- `claude/token-usage-engine`, made from `master`, holds only engine commits (items 1–4, 8–9 below).
+- `claude/token-usage-engine`, made from `origin/master` (5b2523c; the local `master` ref in the container is stale), holds only engine commits (items 1–4, 8–9 below).
 - `claude/token-usage-cc`, made from the engine branch, holds the `claude -p` and skill commits.
 - The PRs go to `master` in that order. Before the build, compare the touched engine files with upstream Narcooo/inkos main, if the builder can reach it, and note any drift in the report.
 
 ### E1. Expired facts out of prompts (operator: Q1)
-- New pure function `promptFacts(facts: ReadonlyArray<StateFact>, chapter: number): StateFact[]` in `state/state-projections.ts`, next to the existing active filter at line 94. It keeps:
+- New pure function `promptFacts(facts: ReadonlyArray<CurrentStateFact>, chapter: number): CurrentStateFact[]` (`CurrentStateFact`: `models/runtime-state.ts:67`) in `state/state-projections.ts`, next to the existing active filter at line 94. It keeps:
   - every active fact (`validUntilChapter === null || validUntilChapter >= chapter`);
   - for each subject+predicate key with no active fact, only the expired fact with the highest `validUntilChapter`.
 - Callers:
@@ -92,7 +92,7 @@ Q: round 1, Q1–Q8 (2026-12-09 18:28 UTC):
   - the `reason` line;
   - the `{"source":…,"protection":…}` line, keeping the source id once in the heading.
 - `protection` is still carried on the entry object for the context compiler. The rendered text is the only change.
-- This is the builder's call if the compiler reads the rendered line. In that case keep the line and note it.
+- The compiler reads `fragment.protection`, not the rendered text (`harness/context-compiler.ts:112-113`, `agents/semantic-context-compiler.ts:20`).
 
 ### E4. Duplicates (operator: Q4)
 Each is verified on the fixture before it's cut. A duplicate that turns out not to be one is left as it is and noted.
@@ -109,9 +109,9 @@ A new function `settleCorrection` in `agents/writer.ts`, beside `settle`, with t
   - `## Previous projection of this chapter`, which lists the earlier delta's operations as pre-issued receipts;
   - then either `## Changed passages` (old and new text of each changed range) or `## Reconciliation observations`.
 - **Left out:** Selected Context and the chapter control block.
-- **Pre-issued receipts:** `createSettlementTools` (`agents/settler-tool.ts:60`) gains an optional `preissued: Changes` argument. It records each earlier operation in `RecordedInputs` before the model starts, so receipts 1..n are the earlier operations. The model keeps them by id in `submit_runtime_state_delta.changeIds`, drops wrong ones by leaving them out, and records only new ones. Output shrinks to the corrections.
+- **Pre-issued receipts:** `createSettlementTools` (`agents/settler-tool.ts:60`) gains an optional `preissued: Changes` argument. Each call builds its own `RecordedInputs` (`settler-tool.ts:61`), so other tools' numbering is unaffected. It records each earlier operation in `RecordedInputs` before the model starts, so receipts 1..n are the earlier operations. The model keeps them by id in `submit_runtime_state_delta.changeIds`, drops wrong ones by leaving them out, and records only new ones. Output shrinks to the corrections.
 - **Where it runs:**
-  - **Revise path** (`pipeline/runner.ts:1071`): when the revised text differs from the stored text in changed ranges covering at most 30% of the chapter's characters (operator: Q10). The earlier delta is the difference between the snapshot at this chapter and at chapter−1, built with the existing snapshot loaders. Larger rewrites, and the `rewrite`/`rework` modes, use today's full `settleChapterState`.
+  - **Revise path** (`pipeline/runner.ts:1071`): when the revised text differs from the stored text in changed ranges covering at most 30% of the chapter's characters (operator: Q10). The earlier delta is the difference between the snapshot at this chapter and at chapter−1, built with the existing snapshot loaders. On the fixture, `snapshots/11` has 20 facts with `validFromChapter` 11, and hooks go from 25 to 26. Larger rewrites, and the `rewrite`/`rework` modes, use today's full `settleChapterState`.
   - **Reconciliation retry** (`pipeline/chapter-state-recovery.ts:61`): always uses the correction pass, with `trigger.kind = "validation"` and `previous` set to the failed projection's delta.
 - **Fallback:** the validator checks the result in full, as today. If it fails validation, or the correction call throws, one full `settleChapterState` runs. That's the same path as today, followed by today's validation and retry, so behaviour then matches today. There is at most one correction pass per settle.
 - **Diff of changed ranges:** `ReviseOutput` (`agents/reviser.ts:252`) gains an optional `changedRanges` from the `editableRanges` already computed at `reviser.ts:222`. When missing, the runner diffs old and new text by paragraph.
@@ -130,12 +130,12 @@ A new function `settleCorrection` in `agents/writer.ts`, beside `settle`, with t
 
 ### C2. End on submit (operator: Q5)
 - When the final tool is accepted, the worker ends the child process after the tool result is sent, so `claude` makes no closing request. This happens at the `hasSubmitted = true` branch (`agent/claude-code-worker.ts:238`), via the run's existing kill hook (line 429).
-- The run's usage is the sum of the `assistant` usage lines seen so far, because a killed run emits no `result` line.
+- The run's usage is the sum of the `assistant` usage lines seen so far (`ClaudeStreamState.snapshot`, `spawn.ts:229-231` already does this), because a killed run emits no `result` line. `rawUsage` today comes only from the result event (`spawn.ts:216-217, 235`) and feeds `attempt.observeUsage` (`claude-code-worker.ts:500`). A run ended after submit builds `rawUsage` from the summed assistant usage, including the `cache_creation` tier breakdown, so the trajectory keeps cache-tier data.
 - A kill after submit is not an error, and the ledger records the step as done.
 
 ### C3. Cache layout (operator: Q6; spike done 2026-12-09)
 
-**Spike** (operator's machine, Claude Code 2.1.340, haiku, about 48.6k-token stable text; results in the operator's `token-analysis/spike-cache/RESULTS.md`):
+**Spike** (operator's machine, Claude Code 2.1.340, haiku, about 48.6k-token stable text; results copied to `.planning/spikes/cache-layout/RESULTS.md`):
 
 | Test | Second run's cache read | Result |
 |---|---|---|
@@ -159,7 +159,7 @@ A new function `settleCorrection` in `agents/writer.ts`, beside `settle`, with t
 
 ## Goal gate
 
-Fixture: `/mnt/project-files/token-usage/book-snapshot.tgz`, the operator's book after chapter 11. "Today" means `master` at 5b2523c on the same fixture.
+Fixture: `/mnt/project-files/token-usage/book-snapshot.tgz`, the operator's book after chapter 11. "Today" means `origin/master` at 5b2523c on the same fixture.
 
 1. **Prompt sizes (exists today: the prompt builders plus the fake `claude` binary capturing the prompt):**
    - **Given** the fixture with chapter 11 as the chapter being settled, and the baseline at chapter 10.
@@ -175,11 +175,11 @@ Fixture: `/mnt/project-files/token-usage/book-snapshot.tgz`, the operator's book
 
    - **Planted violation:** revert `promptFacts` to return all facts. The projector part fails.
 2. **No stale facts (exists today):**
-   - **Given** the same fixture.
-   - **Then:**
-     - none of the 90 expired facts whose key has an active fact appears in any of those prompts;
-     - the 2 closed-key facts do appear.
-   - **Planted violation:** drop the closed-key rule. The second check fails.
+   - **Projector and writer prompts,** built on the chapter-10 baseline (`snapshots/10`: 135 facts, 58 active, 77 expired, of which 75 share a key with an active fact and 2 are on closed keys):
+     - none of the 75 appears;
+     - the 2 closed-key facts do appear (Tessaly / core-side bank query, and Scavenger crew / dawn plan (per Wren), both `validUntilChapter` 9).
+   - **Validator prompt,** built on the proposed chapter-11 state (155 facts, 92 expired, 90 sharing a key with an active fact): none of the 90 appears.
+   - **Planted violation:** drop the closed-key rule. The "do appear" check fails.
 3. **Lean pass (built here: `settleCorrection`):**
    - **Given** a revise of chapter 11 that changes one paragraph.
    - **When** state is settled.
@@ -187,7 +187,7 @@ Fixture: `/mnt/project-files/token-usage/book-snapshot.tgz`, the operator's book
      - the projector prompt has no Selected Context and is at most 35% of the full projection prompt;
      - when the fake validator rejects the lean result, one full projection runs.
    - **Planted violation:** always call `settleChapterState`. The size check fails.
-4. **`claude -p` settings (exists today: spawn env and the fake `claude`):**
+4. **`claude -p` settings (exists today: `childEnv` in `llm/claude-code/spawn.ts:122`, exported for the test, and the fake `claude` at `__tests__/fixtures/fake-claude.mjs`):**
    - The child env has `CLAUDE_CODE_PROMPT_CACHE_TTL=5m`, unless the parent env sets it.
    - After an accepted final submit, the fake `claude` is ended before a second request, and the step is recorded as done.
 5. **Operator's real run (manual, on their machine):**
@@ -211,9 +211,4 @@ None.
 
 | Assumption | The builder notices it is false when | Then |
 | --- | --- | --- |
-| The context compiler does not read the rendered source/protection line | a search finds the compiler parsing rendered text | keep that line, drop only the reason line, and note it |
-| The snapshot at chapter N minus the snapshot at N−1 gives this chapter's delta | facts with `validFromChapter` N are missing from the snapshot | use the stored chapter trace/runtime artifacts instead. If there are none, the revise path uses the full projection |
-| `RecordedInputs` can hold pre-issued entries without changing receipt numbering for other tools | a non-settler tool's test fails | give the settler its own pre-issued list. Behaviour is unchanged |
 | Upstream main has not changed the touched engine files much | the builder can't reach upstream, or the diff is large | build on our `master` anyway and note it in the report |
-| Claude Code on the operator's machine is ≥ v2.1.242 (spike: 2.1.340, confirmed) | — | — |
-| Killing `claude` after submit loses no usage data the ledger needs | usage lines appear only in the `result` event | keep the closing request (drop C2) and note it |
