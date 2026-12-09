@@ -11,7 +11,7 @@
 - **Goal gate:** parts 1-4 and 6 green except one test (part 5 is your run). Prompt sizes against today: projector 0.63 (limit 0.65), writer 0.70, auditor 0.73, reviser 0.70, planner 0.54; validator 0.408 against its 0.40 limit (below).
 - **Decide:**
   1. Validator size (0.408, limit 0.40). Recommend: accept a 0.41 limit; it is 1,570 characters over on your book and its JSON is already compact. Other option: plan one more cut, e.g. shorter `unchangedActive` entries (subject and id only), which needs a spec change.
-- **Confirm:**
+- **Confirm (answered 22:08 UTC: accepted, see Rulings):**
   - The run now ends before the final submit's reply is written, not after it is sent as the spec words it. The review showed the real CLI fires its next request right after it reads a reply, so killing after the reply let that request out. The goal (no closing request, step counted as done) holds; the child just never sees the "accepted" text.
   - Because of that, the test fake can no longer log the reply to an accepted submit. Tests from the earlier provider plan now prove acceptance on the host side (persisted chapter or review, resolved bounds) plus the sent call: provider gate parts 2, 3 and 6b and the review flow test. 6b is not in the spec's list of changed tests.
   - The lean-pass fallback checks compare the settle order (lean, then full). The plan's "one full settle" check passed on today's code, so it could not catch anything.
@@ -22,6 +22,7 @@
 
 ## Rulings
 
+- 2026-12-09 22:08 UTC, operator, wave 2 Confirm: "Accepted deviation - makes sense". C2 ends the child before the accepted submit's reply is written; the provider-gate tests (parts 2, 3, 6b, review flow) prove acceptance host-side plus the sent call; part 3 fallback checks compare the settle order. Validator limit (Decide 1) still open.
 - 2026-12-09 20:39 UTC, operator, wave 2 Question 2: "Today's full projector prompt" (2A). Part 3's size test uses `LEAN_LIMIT = 0.35` and `LEAN_BASIS = TODAY_CHARS.projector` (265239).
 - 2026-12-09 20:38 UTC, operator, wave 2 Question 1: "Relax the limit to 65%" (1B). Only the spec's cuts are built; Task 8 sets the projector factor to 0.65. Current-state entries stay in the projector's Selected Context.
 - 2026-12-09 20:09 UTC, operator, wave 1 Held: "yes". The unlisted setup guards and the two stricter gate checks (validator reads id-only lists; E4 a counts every memo section) stand as built.
