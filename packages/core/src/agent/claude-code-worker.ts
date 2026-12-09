@@ -405,16 +405,19 @@ async function runChild<T extends TSchema>(
   setup: WorkerRunSetup<T>, prompt: WorkerPrompt, hooks: RunHooks, run: { maxOutputTokens?: number; signal: AbortSignal },
 ): Promise<ClaudeRunResult> {
   const { session } = setup;
+  let child: ClaudeRun | undefined;
   const server = await startToolServer({
     listTools: AsyncResource.bind(() => session.listTools()),
     callTool: AsyncResource.bind((name: string, args: unknown) => {
       hooks.activity();
       return session.callTool(name, args).finally(() => hooks.activity());
     }),
+    // Spec C2: once the final submit is accepted and its reply written, end the
+    // child so it makes no closing request.
+    afterCall: () => { if (session.hasSubmitted) child?.finish(); },
   });
   hooks.notify = () => server.notifyToolsChanged();
   try {
-    let child: ClaudeRun | undefined;
     child = startClaude({
       model: setup.modelId, systemPrompt: prompt.systemPrompt, userContent: prompt.userContent, mcpUrl: server.url,
       allowedTools: session.permittedTools(),

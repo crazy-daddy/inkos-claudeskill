@@ -120,4 +120,17 @@ describe("startToolServer", () => {
     await server.close();
     await expect(rpc(server.url, { jsonrpc: "2.0", id: 3, method: "ping" })).rejects.toThrow();
   });
+
+  it("afterCall runs once the tools/call reply is written", async () => {
+    let calls = 0;
+    const server = await startToolServer({ listTools: () => [ECHO], callTool: async () => ({ content: [{ type: "text", text: "ok" }] }), afterCall: () => { calls += 1; } });
+    servers.push(server);
+    const listed = await rpc(server.url, { jsonrpc: "2.0", id: 1, method: "tools/list" });
+    await listed.json();
+    expect(calls).toBe(0);
+    const called = await rpc(server.url, { jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "echo", arguments: {} } });
+    expect(await called.json()).toMatchObject({ id: 2, result: { content: [{ type: "text", text: "ok" }] } });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(calls).toBe(1);
+  });
 });

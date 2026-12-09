@@ -65,6 +65,8 @@ export interface ClaudeRun {
   sendUser(blocks: ReadonlyArray<ClaudeUserBlock>): void;
   end(): void;
   kill(): void;
+  /** Ends the child after an accepted final submit: the run counts as done, not killed. */
+  finish(): void;
   readonly done: Promise<ClaudeRunResult>;
 }
 
@@ -204,11 +206,15 @@ class ClaudeStreamState {
   rawUsage?: Record<string, unknown>;
   last?: { isError: boolean; apiError?: string; apiErrorStatus?: number; resultText?: string };
   readonly messageUsage = new Map<string, ClaudeUsage>();
+  readonly messageRawUsage = new Map<string, Record<string, unknown>>();
 
   assistant(event: Record<string, unknown>, events: ClaudeRunEvents): void {
     const message = (event.message ?? {}) as { id?: string; content?: unknown[]; usage?: unknown };
     const id = message.id ?? "";
-    if (message.usage) this.messageUsage.set(id, usageFrom(message.usage));
+    if (message.usage) {
+      this.messageUsage.set(id, usageFrom(message.usage));
+      if (typeof message.usage === "object") this.messageRawUsage.set(id, message.usage as Record<string, unknown>);
+    }
     for (const block of message.content ?? []) {
       const typed = block as { type?: string; text?: string };
       if (typed.type === "text" && typeof typed.text === "string") this.text += typed.text;
@@ -230,15 +236,23 @@ class ClaudeStreamState {
     return this.snapshot(exitCode);
   }
 
-  snapshot(exitCode: number | null, failed = false): ClaudeRunResult {
+  /**
+   * A run without a result line (ended after its final submit, or cut off)
+   * reports the per-message-id sum of the assistant usage; a finished one
+   * also sums each message's raw usage, cache tiers included.
+   */
+  snapshot(exitCode: number | null, failed = false, finished = false): ClaudeRunResult {
     const usage = this.results > 0
       ? this.resultUsage
       : [...this.messageUsage.values()].reduce(addUsage, ZERO_USAGE);
+    const rawUsage = this.results > 0 ? this.rawUsage
+      : finished ? [...this.messageRawUsage.values()].reduce<Record<string, unknown> | undefined>(addRawUsage, undefined) : undefined;
+    const finishedClean = finished && this.results === 0;
     return {
       text: this.text,
       usage,
-      ...(this.results > 0 && this.rawUsage ? { rawUsage: this.rawUsage } : {}),
-      isError: failed || !this.last || this.last.isError,
+      ...(rawUsage ? { rawUsage } : {}),
+      isError: failed || (!finishedClean && (!this.last || this.last.isError)),
       ...(this.last?.apiError ? { apiError: this.last.apiError } : {}),
       ...(this.last?.apiErrorStatus !== undefined ? { apiErrorStatus: this.last.apiErrorStatus } : {}),
       ...(this.last?.resultText !== undefined ? { resultText: this.last.resultText } : {}),
@@ -306,6 +320,10 @@ type RunControl = {
   readonly input: ClaudeRunInput;
   guardError?: Error;
   killed: boolean;
+  /** Ended by finish() after an accepted final submit. */
+  finished: boolean;
+  /** finish() was called: end the child at its next tool-result line, or after FINISH_GRACE_MS. */
+  finishTimer?: NodeJS.Timeout;
   readonly record: (entry: ClaudeRunLedgerEntry) => void;
   lastLineAt: number;
   longestSilenceMs: number;
@@ -331,6 +349,26 @@ function recordRun(control: RunControl, usage: ClaudeRunResult["usage"], ok: boo
   });
 }
 
+/** Longest wait for the child to echo the accepted submit's tool result before it is ended anyway. */
+const FINISH_GRACE_MS = 250;
+
+/**
+ * Spec C2: after an accepted final submit, end the child once it has taken
+ * the tool result (its `user` tool-result line), before it can make another
+ * request. The run counts as done, not killed.
+ */
+function requestFinish(control: RunControl): void {
+  if (control.finishTimer || control.finished) return;
+  control.finishTimer = setTimeout(() => endFinished(control), FINISH_GRACE_MS);
+}
+
+function endFinished(control: RunControl): void {
+  clearTimeout(control.finishTimer);
+  if (control.finished) return;
+  control.finished = true;
+  killTree(control.child);
+}
+
 function handleEvent(control: RunControl, event: Record<string, unknown>): void {
   const { state, events } = control;
   if (typeof event.session_id === "string") state.sessionId = event.session_id;
@@ -348,6 +386,7 @@ function handleEvent(control: RunControl, event: Record<string, unknown>): void 
     if (delta?.type === "text_delta" && typeof delta.text === "string") events.onTextDelta?.(delta.text);
     return;
   }
+  if (event.type === "user" && control.finishTimer) return endFinished(control);
   if (event.type === "assistant") return state.assistant(event, events);
   if (event.type === "result") events.onResult?.(state.result(event, null));
 }
@@ -355,7 +394,8 @@ function handleEvent(control: RunControl, event: Record<string, unknown>): void 
 function attachStdout(control: RunControl): void {
   let buffer = "";
   const flush = (line: string) => {
-    if (!line.trim()) return;
+    // A finished run's outcome is fixed: lines the child wrote before the kill landed are ignored.
+    if (!line.trim() || control.finished) return;
     markActivity(control);
     control.events.onLine?.();
     let event: unknown;
@@ -391,8 +431,10 @@ function settle(control: RunControl, scratch: string, signal: AbortSignal | unde
     });
     control.child.on("close", (code) => {
       signal?.removeEventListener("abort", onAbort);
+      clearTimeout(control.finishTimer);
       rmSync(scratch, { recursive: true, force: true });
-      const result = control.state.snapshot(code, Boolean(control.guardError) || control.killed || code !== 0);
+      const failed = Boolean(control.guardError) || ((control.killed || code !== 0) && !control.finished);
+      const result = control.state.snapshot(code, failed, control.finished);
       recordRun(control, result.usage, !result.isError, result.apiError);
       if (control.guardError) return reject(control.guardError);
       resolve(result.isError && stderr.trim() ? { ...result, stderrTail: stderr.trim() } : result);
@@ -403,7 +445,7 @@ function settle(control: RunControl, scratch: string, signal: AbortSignal | unde
 function refusedRun(error: unknown): ClaudeRun {
   const done = Promise.reject(error);
   done.catch(() => undefined); // the caller awaits `done`; avoid an unhandled rejection before it does
-  return { sendUser: () => undefined, end: () => undefined, kill: () => undefined, done };
+  return { sendUser: () => undefined, end: () => undefined, kill: () => undefined, finish: () => undefined, done };
 }
 
 const ZERO_RUN: ClaudeRunResult = { text: "", usage: ZERO_USAGE, isError: true, exitCode: null };
@@ -437,6 +479,7 @@ export function startClaude(input: ClaudeRunInput, events: ClaudeRunEvents): Cla
     sendUser: (blocks) => later((run) => run.sendUser(blocks)),
     end: () => later((run) => run.end()),
     kill: () => { killed = true; live?.kill(); },
+    finish: () => later((run) => run.finish()),
     done,
   };
 }
@@ -468,7 +511,7 @@ function spawnRun(input: ClaudeRunInput, events: ClaudeRunEvents, record: (entry
   const child = spawnChild(bin, args, cwd, childEnv(input.maxOutputTokens));
   child.stdin?.on("error", () => { /* child gone; close reports it */ });
   const control: RunControl = {
-    child, state: new ClaudeStreamState(), events, input, killed: false,
+    child, state: new ClaudeStreamState(), events, input, killed: false, finished: false,
     record, lastLineAt: Date.now(), longestSilenceMs: 0,
   };
   const kill = () => { control.killed = true; killTree(child); };
@@ -481,6 +524,7 @@ function spawnRun(input: ClaudeRunInput, events: ClaudeRunEvents, record: (entry
     sendUser: (blocks) => { if (child.stdin?.writable) child.stdin.write(userLine(blocks)); },
     end: () => { child.stdin?.end(); },
     kill,
+    finish: () => requestFinish(control),
     done,
   };
 }

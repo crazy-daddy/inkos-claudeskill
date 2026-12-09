@@ -34,6 +34,8 @@ export type FakeInvocation = {
   listChangedPushes: number;
   calls: Array<{ name: string; args: unknown; isError: boolean; text: string; content?: unknown[]; response: number }>;
   results: Array<{ isError: boolean; apiError?: string }>;
+  /** Model requests the fake answered (its `response` events). */
+  responses: number;
   crashed: boolean;
 };
 
@@ -79,7 +81,7 @@ export async function installFakeClaude(dir: string, script: FakeScriptEntry[]):
 function emptyInvocation(index: number): FakeInvocation {
   return {
     index, argv: [], anthropicKeys: [], useKeys: [], stdinLines: [], toolLists: [],
-    listChangedPushes: 0, calls: [], results: [], crashed: false,
+    listChangedPushes: 0, calls: [], results: [], responses: 0, crashed: false,
   };
 }
 
@@ -105,6 +107,7 @@ function applyEvent(target: FakeInvocation, event: LogEvent): void {
     case "result": target.results.push({
       isError: event.isError as boolean, ...(event.apiError ? { apiError: event.apiError as string } : {}),
     }); break;
+    case "response": target.responses += 1; break;
     case "crash": target.crashed = true; break;
     default: break;
   }

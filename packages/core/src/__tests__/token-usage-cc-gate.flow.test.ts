@@ -9,7 +9,7 @@ import { createLLMClient, type LLMClient } from "../llm/provider.js";
 import { runWorkerAgentTool } from "../agent/worker-agent.js";
 import { childEnv } from "../llm/claude-code/spawn.js";
 import { runInClaudeUsageScope, type ClaudeUsageSummary } from "../llm/claude-code/usage-ledger.js";
-import { gateAssertions, gateTest, markedGateTest } from "./helpers/gate.js";
+import { gateAssertions, gateTest } from "./helpers/gate.js";
 import { installFakeClaude, type FakeScriptEntry } from "./helpers/fake-claude.js";
 
 const ENV_KEYS = ["PATH", "FAKE_CLAUDE_SCRIPT", "FAKE_CLAUDE_LOG", "ANTHROPIC_API_KEY"] as const;
@@ -71,7 +71,7 @@ function client(): LLMClient {
 async function submitStep() {
   const dir = await mkdtemp(join(tmpdir(), "inkos-token-cc-gate-"));
   dirs.push(dir);
-  const script: FakeScriptEntry[] = [{ responses: [{ toolCalls: [{ name: TOOL, args: VALID }] }, { text: "done" }] }];
+  const script: FakeScriptEntry[] = [{ responses: [{ text: "Submitting.", toolCalls: [{ name: TOOL, args: VALID }] }, { text: "done" }] }];
   const fake = await installFakeClaude(dir, script);
   Object.assign(process.env, fake.env);
   const usages: Array<{ promptTokens: number; completionTokens: number }> = [];
@@ -88,7 +88,7 @@ async function submitStep() {
 // Spec: "After an accepted final submit, the fake claude is ended before a second request, and the
 // step is recorded as done. Its usage equals the per-message-id sum of the fake's assistant usage."
 describe("part 4: end on submit", () => {
-  markedGateTest("part4: no request after the accepted submit", async () => {
+  gateTest("part4: no request after the accepted submit", async () => {
     const { responseEvents } = await submitStep();
     gateAssertions(() => { expect(responseEvents).toBe(1); });
   });
@@ -96,7 +96,7 @@ describe("part 4: end on submit", () => {
     const { result, ledger } = await submitStep();
     gateAssertions(() => { expect({ result, steps: ledger?.steps, failedSteps: ledger?.failedSteps }).toEqual({ result: VALID, steps: 1, failedSteps: 0 }); });
   });
-  markedGateTest("part4: usage is the per-message-id sum", async () => {
+  gateTest("part4: usage is the per-message-id sum", async () => {
     const { usages, responseEvents } = await submitStep();
     const { promptTokens, completionTokens } = usages.at(-1) ?? { promptTokens: -1, completionTokens: -1 };
     const summed = { promptTokens: MESSAGE_USAGE.input * responseEvents, completionTokens: MESSAGE_USAGE.output * responseEvents };

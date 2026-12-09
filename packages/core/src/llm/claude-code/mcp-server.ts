@@ -12,6 +12,8 @@ export type McpCallResult = { content: McpContent[]; isError?: boolean };
 export interface ToolServerHandlers {
   listTools(): McpTool[];
   callTool(name: string, args: unknown): Promise<McpCallResult>;
+  /** Runs once the reply to a POST holding a tools/call request has been written. */
+  afterCall?(): void;
 }
 
 export interface ToolServer {
@@ -83,6 +85,7 @@ async function handlePost(state: ServerState, request: IncomingMessage, response
     return;
   }
   const messages = Array.isArray(parsed) ? parsed : [parsed];
+  if (messages.some((message) => message.method === "tools/call")) response.on("finish", () => state.handlers.afterCall?.());
   const replies: JsonRpcReply[] = [];
   for (const message of messages) {
     const answered = await reply(state, message);

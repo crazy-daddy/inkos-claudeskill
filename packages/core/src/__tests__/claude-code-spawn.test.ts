@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { assertShellSafeArgs, bareToolName, parseCmdShim, runClaude, startClaude, type ClaudeRunResult } from "../llm/claude-code/spawn.js";
+import { startToolServer, type ToolServer } from "../llm/claude-code/mcp-server.js";
 import { persistClaudeSessions, setClaudeSessionBook } from "../llm/claude-code/session-home.js";
 import { installFakeClaude, readFakeLog, type FakeScriptEntry } from "./helpers/fake-claude.js";
 
@@ -199,5 +200,35 @@ describe("spawn helpers", () => {
 
   it("strips the inkos MCP prefix", () => {
     expect(bareToolName("mcp__inkos__submit_x")).toBe("submit_x");
+  });
+});
+
+describe("finished runs (C2)", () => {
+  const servers: ToolServer[] = [];
+  afterEach(async () => { await Promise.all(servers.splice(0).map((server) => server.close())); });
+
+  /** Two responses with a tool call each; the second carries text too (two assistant lines of one id). Finished after the second call. */
+  async function finishedRun(): Promise<ClaudeRunResult> {
+    await install([{ responses: [{ toolCalls: [{ name: "echo", args: {} }] }, { text: "Submitting.", toolCalls: [{ name: "echo", args: {} }] }, { text: "never" }] }]);
+    let calls = 0;
+    let run: ReturnType<typeof startClaude> | undefined;
+    const server = await startToolServer({
+      listTools: () => [{ name: "echo", description: "Echo.", inputSchema: { type: "object", properties: {} } }],
+      callTool: async () => { calls += 1; return { content: [{ type: "text", text: "ok" }] }; },
+      afterCall: () => { if (calls === 2) run?.finish(); },
+    });
+    servers.push(server);
+    run = startClaude({ ...TEXT_INPUT, mcpUrl: server.url, allowedTools: ["echo"] }, { onResult: () => run?.end() });
+    return run.done;
+  }
+
+  it("spawn: a finished run without a result line is not an error and sums usage per message id", async () => {
+    const result = await finishedRun();
+    expect({ isError: result.isError, usage: result.usage }).toEqual({ isError: false, usage: { input: 200, cacheCreation: 0, cacheRead: 0, output: 40 } });
+  });
+
+  it("spawn: a finished run reports summed raw usage", async () => {
+    const result = await finishedRun();
+    expect(result.rawUsage).toEqual({ input_tokens: 200, output_tokens: 40, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 });
   });
 });

@@ -270,6 +270,15 @@ const GATE_WRITE_SCRIPT: FakeScriptEntry[] = [
   { when: { tool: "submit_state_validation" }, responses: [{ toolCalls: [{ name: "submit_state_validation", args: { correctionIds: [], observations: "" } }] }] },
 ];
 
+/**
+ * Tokens the fake reports for one run: for a run ended after its accepted submit (token-usage
+ * spec C2), its assistant messages (100 + 20 each); otherwise its result lines (1000 + 200 each).
+ */
+const fakeRunTokens = (invocation: FakeInvocation): number =>
+  invocation.calls.some((call) => call.name === firstTool(invocation) && !call.isError)
+    ? 120 * invocation.responses
+    : 1200 * invocation.results.length;
+
 const firstTool = (invocation: FakeInvocation): string =>
   argValue(invocation.argv, "--allowedTools")?.split(",")[0]?.replace("mcp__inkos__", "") ?? "text";
 
@@ -325,10 +334,10 @@ describe("claude-code goal gate, parts 1-3: Claude Code writes a chapter, valida
 
   gateTest("part1: the chapter's tokenUsage comes from the fake's usage", () => {
     // Operator ruling (wave 3, Questions 2: A): the chapter counts the draft, settlement and review steps.
-    const counted = log.filter((i) => ["submit_chapter_draft", "submit_runtime_state_delta", "submit_chapter_review"].includes(firstTool(i))).length;
+    const counted = log.filter((i) => ["submit_chapter_draft", "submit_runtime_state_delta", "submit_chapter_review"].includes(firstTool(i)));
     gateAssertions(() => {
       expect({ entries: index.length, totalTokens: index[0]?.tokenUsage?.totalTokens ?? null })
-        .toEqual({ entries: 1, totalTokens: 1200 * counted });
+        .toEqual({ entries: 1, totalTokens: counted.reduce((sum, i) => sum + fakeRunTokens(i), 0) });
     });
   });
 
@@ -397,7 +406,7 @@ describe("claude-code goal gate, parts 1-3: Claude Code writes a chapter, valida
     const observed = {
       lines: usageLines.length,
       steps: rec?.steps === log.length,
-      tokens: rec ? rec.input + rec.output === 1200 * log.length : false,
+      tokens: rec ? rec.input + rec.output === log.reduce((sum, i) => sum + fakeRunTokens(i), 0) : false,
       endsWithLine: write.stdout.trimEnd().split("\n").at(-1) === expectedLine,
     };
     gateAssertions(() => {
