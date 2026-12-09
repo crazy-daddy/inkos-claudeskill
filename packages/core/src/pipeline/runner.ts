@@ -1100,6 +1100,7 @@ export class PipelineRunner {
           bookDir,
           chapterNumber: targetChapter,
           baselineChapter,
+          failedDelta: settledRevision.runtimeStateDelta,
           title: chapterMeta.title,
           content: revisedContent,
           reducedControlInput: {
@@ -1621,7 +1622,7 @@ export class PipelineRunner {
             book.language,withStateProjectionContext(authority,baseline,output.runtimeStateSnapshot));
           if (!validation.consistent || validation.reconciliationRequired) {
             const recovery = await reconcileChapterStateAfterReview({writer,validator,book,bookDir,chapterNumber:chapter.number,
-              title:chapter.title,content,reducedControlInput:control,allowNewHooks:options.allowNewHooks,oldState,oldHooks,
+              failedDelta:output.runtimeStateDelta,title:chapter.title,content,reducedControlInput:control,allowNewHooks:options.allowNewHooks,oldState,oldHooks,
               originalValidation:validation,authorityContext:authority,previousProjection:baseline,language:book.language,logger:this.config.logger});
             if (recovery.kind !== "reconciled") throw Object.assign(new Error("The chapter projection could not be reconciled."),{
               code:recovery.validation.failureCode ?? "STATE_PROJECTION_UNRESOLVED",observations:recovery.observations});

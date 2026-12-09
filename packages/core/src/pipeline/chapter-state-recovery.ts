@@ -12,13 +12,16 @@ import type { Logger } from "../utils/logger.js";
 import type { BookConfig } from "../models/book.js";
 import type { ContextPackage } from "../models/input-governance.js";
 import type { LengthLanguage } from "../utils/length-metrics.js";
+import type { RuntimeStateDelta } from "../models/runtime-state.js";
 
 export interface SettlementRetryParams {
-  readonly writer: Pick<WriterAgent, "settleChapterState">;
+  readonly writer: Pick<WriterAgent, "settleChapterState" | "settleCorrectionState">;
   readonly validator: Pick<StateValidatorAgent, "validate">;
   readonly book: BookConfig;
   readonly bookDir: string;
   readonly chapterNumber: number;
+  /** The rejected projection's delta; the correction pass starts from it. */
+  readonly failedDelta: RuntimeStateDelta;
   readonly baselineChapter?: number;
   readonly allowNewHooks?: boolean;
   readonly title: string;
@@ -50,6 +53,27 @@ export type SettlementRetryResult =
     readonly observations: ReadonlyArray<Observation>;
   };
 
+/**
+ * Structured-output failures of a correction call. Only these fall back to
+ * a full settle; usage limits, aborts and every other error surface.
+ */
+export const CORRECTION_FALLBACK_CODES: ReadonlySet<string> = new Set([
+  "WORKER_SCHEMA_INVALID", "WORKER_DOMAIN_INVALID", "WORKER_RESULT_READBACK_REQUIRED",
+  "WORKER_FINAL_SUBMISSION_REQUIRED", "WORKER_RESULT_MISSING", "MODEL_OUTPUT_LIMIT",
+  "STATE_CHANGE_RECEIPT_UNKNOWN", "STATE_FACT_ID_UNKNOWN", "STATE_HOOK_ID_UNKNOWN",
+]);
+
+export function isCorrectionFallbackError(error: unknown): boolean {
+  const code = error instanceof Error && "code" in error ? error.code : undefined;
+  return typeof code === "string" && CORRECTION_FALLBACK_CODES.has(code);
+}
+
+/**
+ * One reconciliation: a lean correction pass from the failed delta, then,
+ * when it does not validate or fails with a structured-output error, one
+ * full settle with the feedback. At most three settles with the first
+ * projection; a validator error on the correction is unresolved, as today.
+ */
 export async function reconcileChapterStateAfterReview(
   params: SettlementRetryParams,
 ): Promise<SettlementRetryResult> {
@@ -57,8 +81,22 @@ export async function reconcileChapterStateAfterReview(
     zh: `状态投影需要对账，正在仅重算第${params.chapterNumber}章结算层`,
     en: `State projection needs reconciliation; recalculating settlement for chapter ${params.chapterNumber}`,
   });
+  const feedback = buildStateReconciliationFeedback(params.originalValidation.observations, params.language);
+  const corrected = await correctionAttempt(params, feedback);
+  if (corrected) {
+    const check = await validateRetry(params, corrected);
+    if (check.result.kind === "reconciled" || check.validatorFailed) return check.result;
+  }
+  params.logWarn?.({
+    zh: `第${params.chapterNumber}章的精简修正未通过，改为完整结算`,
+    en: `The lean correction for chapter ${params.chapterNumber} did not hold; running a full settlement`,
+  });
+  const retryOutput = await params.writer.settleChapterState({ ...retrySettleInput(params), validationFeedback: feedback });
+  return (await validateRetry(params, retryOutput)).result;
+}
 
-  const retryOutput = await params.writer.settleChapterState({
+function retrySettleInput(params: SettlementRetryParams) {
+  return {
     book: params.book,
     bookDir: params.bookDir,
     chapterNumber: params.chapterNumber,
@@ -70,12 +108,31 @@ export async function reconcileChapterStateAfterReview(
     allowNewHooks: params.allowNewHooks,
     chapterIntent: params.reducedControlInput.chapterIntent,
     contextPackage: params.reducedControlInput.contextPackage,
-    validationFeedback: buildStateReconciliationFeedback(
-      params.originalValidation.observations,
-      params.language,
-    ),
-  });
+  };
+}
 
+async function correctionAttempt(params: SettlementRetryParams, feedback: string): Promise<WriteChapterOutput | undefined> {
+  try {
+    return await params.writer.settleCorrectionState({
+      ...retrySettleInput(params),
+      previous: params.failedDelta,
+      trigger: { kind: "validation", feedback },
+    });
+  } catch (error) {
+    // Handles only CORRECTION_FALLBACK_CODES (WORKER_SCHEMA_INVALID, WORKER_DOMAIN_INVALID,
+    // WORKER_RESULT_READBACK_REQUIRED, WORKER_FINAL_SUBMISSION_REQUIRED, WORKER_RESULT_MISSING,
+    // MODEL_OUTPUT_LIMIT, STATE_CHANGE_RECEIPT_UNKNOWN, STATE_FACT_ID_UNKNOWN, STATE_HOOK_ID_UNKNOWN):
+    // the caller runs one full settle instead. Every other error surfaces.
+    if (!isCorrectionFallbackError(error)) throw error;
+    params.logger?.warn(`Lean correction failed for chapter ${params.chapterNumber}: ${String(error)}`);
+    return undefined;
+  }
+}
+
+async function validateRetry(
+  params: SettlementRetryParams,
+  retryOutput: WriteChapterOutput,
+): Promise<{ readonly result: SettlementRetryResult; readonly validatorFailed: boolean }> {
   let retryValidation: ValidationResult;
   try {
     retryValidation = await params.validator.validate(
@@ -90,40 +147,31 @@ export async function reconcileChapterStateAfterReview(
     );
   } catch (error) {
     const validation = unavailableStateValidation(error);
-    return {
-      kind: "unresolved",
-      output: retryOutput,
-      validation,
-      observations: validation.observations,
-    };
+    return { validatorFailed: true, result: { kind: "unresolved", output: retryOutput, validation, observations: validation.observations } };
   }
-
-  if (retryValidation.observations.length > 0) {
-    params.logWarn?.({
-      zh: `状态校验重试后，第${params.chapterNumber}章仍有 ${retryValidation.observations.length} 条观察`,
-      en: `State validation retry still reports ${retryValidation.observations.length} observation(s) for chapter ${params.chapterNumber}`,
-    });
-    for (const observation of retryValidation.observations) {
-      params.logger?.warn(`  [${observation.code}] ${observation.summary}`);
-    }
-  }
-
+  logRetryObservations(params, retryValidation);
   if (retryValidation.consistent && !retryValidation.reconciliationRequired) {
-    return {
-      kind: "reconciled",
-      output: retryOutput,
-      validation: retryValidation,
-    };
+    return { validatorFailed: false, result: { kind: "reconciled", output: retryOutput, validation: retryValidation } };
   }
-
-  return {
+  return { validatorFailed: false, result: {
     kind: "unresolved",
     output: retryOutput,
     validation: retryValidation,
     observations: retryValidation.observations.length > 0
       ? retryValidation.observations
       : [unresolvedStateObservation(params.language)],
-  };
+  } };
+}
+
+function logRetryObservations(params: SettlementRetryParams, retryValidation: ValidationResult): void {
+  if (retryValidation.observations.length === 0) return;
+  params.logWarn?.({
+    zh: `状态校验重试后，第${params.chapterNumber}章仍有 ${retryValidation.observations.length} 条观察`,
+    en: `State validation retry still reports ${retryValidation.observations.length} observation(s) for chapter ${params.chapterNumber}`,
+  });
+  for (const observation of retryValidation.observations) {
+    params.logger?.warn(`  [${observation.code}] ${observation.summary}`);
+  }
 }
 
 export function buildStateReconciliationFeedback(

@@ -321,7 +321,7 @@ describe("long-form harness mini-flow", () => {
     const output = chapterOutput(2);
 
     const result = await validateChapterTruthPersistence({
-      writer: { settleChapterState: async () => output },
+      writer: { settleChapterState: async () => output, settleCorrectionState: async () => output },
       validator: { validate: async () => { throw new Error("validator unavailable"); } },
       book: {
         id: "novel",
