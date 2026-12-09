@@ -111,14 +111,18 @@ A new function `settleCorrection` in `agents/writer.ts`, beside `settle`, with t
 - **Left out:** Selected Context and the chapter control block.
 - **Pre-issued receipts:** `createSettlementTools` (`agents/settler-tool.ts:60`) gains an optional `preissued: Changes` argument. It records each earlier operation in `RecordedInputs` before the model starts, so receipts 1..n are the earlier operations. The model keeps them by id in `submit_runtime_state_delta.changeIds`, drops wrong ones by leaving them out, and records only new ones. Output shrinks to the corrections.
 - **Where it runs:**
-  - **Revise path** (`pipeline/runner.ts:1071`): when the revised text differs from the stored text in changed ranges covering at most 30% of the chapter's characters (my call). The earlier delta is the difference between the snapshot at this chapter and at chapter−1, built with the existing snapshot loaders. Larger rewrites, and the `rewrite`/`rework` modes, use today's full `settleChapterState`.
+  - **Revise path** (`pipeline/runner.ts:1071`): when the revised text differs from the stored text in changed ranges covering at most 30% of the chapter's characters (operator: Q10). The earlier delta is the difference between the snapshot at this chapter and at chapter−1, built with the existing snapshot loaders. Larger rewrites, and the `rewrite`/`rework` modes, use today's full `settleChapterState`.
   - **Reconciliation retry** (`pipeline/chapter-state-recovery.ts:61`): always uses the correction pass, with `trigger.kind = "validation"` and `previous` set to the failed projection's delta.
 - **Fallback:** the validator checks the result in full, as today. If it fails validation, or the correction call throws, one full `settleChapterState` runs. That's the same path as today, followed by today's validation and retry, so behaviour then matches today. There is at most one correction pass per settle.
 - **Diff of changed ranges:** `ReviseOutput` (`agents/reviser.ts:252`) gains an optional `changedRanges` from the `editableRanges` already computed at `reviser.ts:222`. When missing, the runner diffs old and new text by paragraph.
 
-### E6. Smaller projector output (round 2, pending)
-- Receipts (my call): the tool receipt at `agent/recorded-inputs.ts:17` returns `{changeId, operation, label}`, where label is subject/predicate or hookId, instead of echoing the full input. Every caller of `RecordedInputs.tool` gets this.
-- *Expire by id:* see round-2 question.
+### E6. Smaller projector output (operator: Q9 yes; receipts my call)
+- **Expire by id (operator: Q9).**
+  - In the `## Settlement baseline` JSON (`agents/writer.ts:355`), each fact carries `id: "f<index+1>"`. The index is into the full stored fact list, so ids are stable under E1's filtering.
+  - `expire_chapter_fact` (`agents/settler-tool.ts:71`) takes `{factId: string}` instead of `StateFactSelectorToolSchema`. `createSettlementTools` gains a `baselineFacts` argument to map the id to the stored `{subject, predicate, object}`. It then pushes that selector into `changes.factOps.expire`, exactly as today, so `RuntimeStateDelta` and the reducer don't change.
+  - An unknown id is refused with code `STATE_FACT_ID_UNKNOWN`, like `existingHook` does for hooks.
+- **No redundant expire (my call, from the code):** the reducer already closes the active fact with the same subject+predicate when a new value is recorded (`state/state-reducer.ts:179-182`). The `expire_chapter_fact` description and the settler system prompt (`agents/settler-prompts.ts`) say so: "Recording a new value for the same subject and predicate closes the old one; expire only facts that end with no replacement."
+- **Receipts (my call):** the tool receipt at `agent/recorded-inputs.ts:17` returns `{changeId, operation, label}`, where label is subject/predicate, fact id or hookId, instead of echoing the full input. Every caller of `RecordedInputs.tool` gets this. Each tool passes its label function, and the default is the operation name only.
 
 ### C1. Five-minute cache tier (operator: Q5, and the operator's cache-billing note)
 - `childEnv` (`llm/claude-code/spawn.ts:122`) sets `CLAUDE_CODE_PROMPT_CACHE_TTL=5m` unless the parent env already sets `CLAUDE_CODE_PROMPT_CACHE_TTL`, `FORCE_PROMPT_CACHING_5M` or `ENABLE_PROMPT_CACHING_1H`.
