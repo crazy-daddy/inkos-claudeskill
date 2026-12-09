@@ -203,7 +203,7 @@ function withoutRepeatedSeedParts(
   if (seedParts.length === 0) return context;
   const shown = new Set(context.selectedContext
     .filter((entry) => entry.source !== "runtime/chapter_memo")
-    .map((entry) => entry.excerpt.trim()));
+    .map((entry) => entry.excerpt?.trim() ?? ""));
   const trimmedInstruction = instruction?.trim();
   if (trimmedInstruction) shown.add(trimmedInstruction);
   const remaining = seedParts.filter((part) => !shown.has(part));
