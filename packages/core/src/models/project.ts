@@ -34,6 +34,8 @@ export const LLMConfigSchema = z.object({
   services: z.array(LLMServiceEntrySchema).optional(),
   defaultModel: z.string().min(1).optional(),
   cover: LLMCoverConfigSchema,
+  /** claude-code only: keep each `claude -p` run's transcript, one Claude Code project per book. */
+  persistSessions: z.boolean().optional(),
 }).strict();
 
 export type LLMConfig = z.infer<typeof LLMConfigSchema>;

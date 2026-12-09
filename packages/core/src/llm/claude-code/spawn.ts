@@ -7,6 +7,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "no
 import { tmpdir } from "node:os";
 import { join, posix, win32 } from "node:path";
 import { LLMProviderRequestError } from "../provider.js";
+import { claudeSessionHome } from "./session-home.js";
 import { bindClaudeRunRecorder, type ClaudeRunLedgerEntry } from "./usage-ledger.js";
 
 export const CLAUDE_MCP_SERVER_NAME = "inkos";
@@ -104,12 +105,12 @@ export function resolveClaudeBin(): ClaudeBin {
   return { command: shim, prefixArgs: [], shell: true };
 }
 
-function claudeArgs(input: ClaudeRunInput, mcpConfigArg: string | undefined): string[] {
+function claudeArgs(input: ClaudeRunInput, mcpConfigArg: string | undefined, persist: boolean): string[] {
   const args = [
     "-p", "--output-format", "stream-json", "--verbose", "--include-partial-messages",
     "--input-format", "stream-json", "--model", input.model, "--system-prompt", input.systemPrompt,
     "--tools", "", "--strict-mcp-config", "--setting-sources", "", "--disable-slash-commands",
-    "--no-session-persistence",
+    ...(persist ? [] : ["--no-session-persistence"]),
   ];
   if (mcpConfigArg !== undefined) {
     args.push("--mcp-config", mcpConfigArg);
@@ -375,7 +376,7 @@ function attachStdout(control: RunControl): void {
   control.child.stdout?.on("end", () => { flush(buffer); buffer = ""; });
 }
 
-function settle(control: RunControl, cwd: string, signal: AbortSignal | undefined, onAbort: () => void): Promise<ClaudeRunResult> {
+function settle(control: RunControl, scratch: string, signal: AbortSignal | undefined, onAbort: () => void): Promise<ClaudeRunResult> {
   return new Promise((resolve, reject) => {
     let stderr = "";
     control.child.stderr?.setEncoding("utf8");
@@ -385,7 +386,7 @@ function settle(control: RunControl, cwd: string, signal: AbortSignal | undefine
     });
     control.child.on("close", (code) => {
       signal?.removeEventListener("abort", onAbort);
-      rmSync(cwd, { recursive: true, force: true });
+      rmSync(scratch, { recursive: true, force: true });
       const result = control.state.snapshot(code, Boolean(control.guardError) || control.killed || code !== 0);
       recordRun(control, result.usage, !result.isError, result.apiError);
       if (control.guardError) return reject(control.guardError);
@@ -437,21 +438,25 @@ export function startClaude(input: ClaudeRunInput, events: ClaudeRunEvents): Cla
 
 function spawnRun(input: ClaudeRunInput, events: ClaudeRunEvents, record: (entry: ClaudeRunLedgerEntry) => void): ClaudeRun {
   const bin = resolveClaudeBin();
-  const cwd = mkdtempSync(join(tmpdir(), "inkos-claude-"));
+  // The temp folder holds this run's MCP config file and is removed at close;
+  // with persistence on, the run starts in its book's fixed folder instead.
+  const scratch = mkdtempSync(join(tmpdir(), "inkos-claude-"));
+  const sessionHome = claudeSessionHome();
+  const cwd = sessionHome ?? scratch;
   let mcpConfigArg: string | undefined;
   if (input.mcpUrl !== undefined) {
     const config = JSON.stringify({ mcpServers: { [CLAUDE_MCP_SERVER_NAME]: { type: "http", url: input.mcpUrl } } });
     if (bin.shell) {
-      mcpConfigArg = join(cwd, "inkos-mcp.json");
+      mcpConfigArg = join(scratch, "inkos-mcp.json");
       writeFileSync(mcpConfigArg, config);
     } else mcpConfigArg = config;
   }
-  const args = claudeArgs(input, mcpConfigArg);
+  const args = claudeArgs(input, mcpConfigArg, sessionHome !== undefined);
   if (bin.shell) {
     try {
       assertShellSafeArgs([...bin.prefixArgs, ...args]);
     } catch (error) {
-      rmSync(cwd, { recursive: true, force: true });
+      rmSync(scratch, { recursive: true, force: true });
       return refusedRun(error);
     }
   }
@@ -464,7 +469,7 @@ function spawnRun(input: ClaudeRunInput, events: ClaudeRunEvents, record: (entry
   const kill = () => { control.killed = true; killTree(child); };
   attachStdout(control);
   child.stdin?.write(userLine(input.userContent));
-  const done = settle(control, cwd, input.signal, kill);
+  const done = settle(control, scratch, input.signal, kill);
   if (input.signal?.aborted) kill();
   else input.signal?.addEventListener("abort", kill, { once: true });
   return {

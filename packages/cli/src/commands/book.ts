@@ -8,6 +8,7 @@ import {
   executeExplicitCapabilityTool,
   PlatformSchema,
   PipelineRunner,
+  setClaudeSessionBook,
   StateManager,
   workDirectory,
   type BookConfig,
@@ -45,6 +46,7 @@ bookCommand
       const root = findProjectRoot();
 
       const bookId = deriveBookIdFromTitle(opts.title) || `book-${Date.now().toString(36)}`;
+      setClaudeSessionBook(bookId);
 
       const workDir = workDirectory(root, bookId);
       const bookDir = join(workDir, "source");

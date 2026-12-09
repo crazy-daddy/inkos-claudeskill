@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { assertShellSafeArgs, bareToolName, parseCmdShim, runClaude, startClaude, type ClaudeRunResult } from "../llm/claude-code/spawn.js";
+import { persistClaudeSessions, setClaudeSessionBook } from "../llm/claude-code/session-home.js";
 import { installFakeClaude, readFakeLog, type FakeScriptEntry } from "./helpers/fake-claude.js";
 
 const ENV_KEYS = ["PATH", "FAKE_CLAUDE_SCRIPT", "FAKE_CLAUDE_LOG", "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN",
@@ -15,6 +16,8 @@ beforeAll(() => {
   for (const key of ENV_KEYS) saved[key] = process.env[key];
 });
 afterEach(async () => {
+  persistClaudeSessions(undefined);
+  setClaudeSessionBook(undefined);
   for (const key of ENV_KEYS) {
     if (saved[key] === undefined) delete process.env[key];
     else process.env[key] = saved[key];
@@ -70,6 +73,21 @@ describe("startClaude / runClaude", () => {
     expect(invocation!.maxOutputTokens).toBe("500");
     expect(invocation!.cwd).toMatch(/inkos-claude-/);
     expect(existsSync(invocation!.cwd!)).toBe(false);
+  });
+
+  it("with sessions persisted, runs in the book's folder, keeps it and drops --no-session-persistence", async () => {
+    const logPath = await install([{ responses: [{ text: "hi" }] }, { responses: [{ text: "hi" }] }]);
+    const sessions = await mkdtemp(join(tmpdir(), "inkos-sessions-"));
+    dirs.push(sessions);
+    persistClaudeSessions(sessions);
+    await runClaude(TEXT_INPUT);
+    setClaudeSessionBook("my-book");
+    await runClaude(TEXT_INPUT);
+    const [noBook, withBook] = readFakeLog(logPath);
+    expect(noBook!.cwd).toBe(join(sessions, "_project"));
+    expect(withBook!.cwd).toBe(join(sessions, "my-book"));
+    expect(existsSync(withBook!.cwd!)).toBe(true);
+    expect(withBook!.argv).not.toContain("--no-session-persistence");
   });
 
   it("writes the user line byte for byte", async () => {

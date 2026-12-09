@@ -439,6 +439,7 @@ export { createLogger, createStderrSink, createJsonLineSink, nullSink, type Logg
 export { loadProjectConfig, GLOBAL_CONFIG_DIR, GLOBAL_ENV_PATH, isApiKeyOptionalForEndpoint } from "./utils/config-loader.js";
 export { resolveClaudeCodeProjectConfig } from "./llm/claude-code/project-config.js";
 export { claudeCodeOverrideWarnings } from "./llm/claude-code/overrides.js";
+export { persistClaudeSessions, setClaudeSessionBook } from "./llm/claude-code/session-home.js";
 export {
   CLAUDE_CODE_USAGE_LOG,
   appendClaudeUsageRecord,
