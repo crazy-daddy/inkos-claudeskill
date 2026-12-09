@@ -37,11 +37,19 @@ function validatorFactKeys(request: StubRequest, proposed: ReadonlyArray<Current
   const keys = validatorTargets(request).map((target) => factKey(target.after));
   for (const [field, value] of Object.entries(input)) {
     if (field === "targets" || !Array.isArray(value)) continue;
-    for (const entry of value as Array<{ id?: unknown }>) {
-      const match = typeof entry?.id === "string" ? /^fact-(\d+)$/.exec(entry.id) : null;
-      if (!match) continue;
+    for (const entry of value as unknown[]) {
+      const record = (typeof entry === "object" && entry !== null ? entry : { id: entry }) as { id?: unknown; subject?: unknown };
+      const match = typeof record.id === "string" ? /^fact-(\d+)$/.exec(record.id) : null;
+      if (!match) {
+        // Fail closed: a fact listed without a resolvable id would be invisible to this check.
+        if (record.subject !== undefined || (typeof record.id === "string" && record.id.startsWith("fact"))) {
+          throw new Error(`Validator prompt field ${field} lists a fact this check cannot resolve: ${JSON.stringify(entry)}`);
+        }
+        continue;
+      }
+      const entryId = record.id as string;
       const fact = proposed[Number(match[1])];
-      if (!fact) throw new Error(`Validator prompt names unknown fact id ${String(entry.id)}`);
+      if (!fact) throw new Error(`Validator prompt names unknown fact id ${entryId}`);
       keys.push(factKey(fact));
     }
   }
@@ -121,14 +129,18 @@ describe.skipIf(!TOKEN_FIXTURE)("token-usage goal gate on the fixture", () => {
 
   // Part 1, E4. Spec: "each duplicate E4 removes occurs exactly once in its prompt."
   // (a) The chapter control text occurs in both ## Chapter Control Inputs and Context 1 of the projector prompt.
-  // The control text is the goal and the memo body; each memo section heading stands for its section.
+  // The control text is the goal and the memo body; each memo section is stood for by its first prose line
+  // (heading lines are re-rendered in the settler's control block, prose lines are not).
   markedGateTest("part1: E4 a occurs once", () => {
     const text = userText(prompts.projector);
-    const sections = fx.plan11.memo.body.split("\n").filter((line) => line.startsWith("## "));
-    if (sections.length === 0) throw new Error("Chapter-11 memo body has no section headings");
-    const occurrences = { goal: count(text, fx.plan11.intent.goal), memoSections: Math.max(...sections.map((line) => count(text, line))) };
-    gateAssertions(() => { expect(occurrences).toEqual({ goal: 1, memoSections: 1 }); });
+    const sectionLines = fx.plan11.memo.body.split(/^## .*$/m).slice(1)
+      .map((section) => section.split("\n").find((line) => line.trim() && !line.startsWith("#")))
+      .filter((line): line is string => line !== undefined);
+    if (sectionLines.length === 0) throw new Error("Chapter-11 memo body has no sections");
+    const occurrences = { goal: count(text, fx.plan11.intent.goal), memoSections: sectionLines.map((line) => count(text, line)) };
+    gateAssertions(() => { expect(occurrences).toEqual({ goal: 1, memoSections: sectionLines.map(() => 1) }); });
   });
+
   // (b) volume_map.md is included beyond the current volume (chapter 11 is in Volume 1).
   markedGateTest("part1: E4 b occurs once", () => {
     const text = userText(prompts.projector) + "\n" + userText(prompts.writer);
