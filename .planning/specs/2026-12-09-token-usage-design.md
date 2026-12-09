@@ -122,16 +122,31 @@ A new function `settleCorrection` in `agents/writer.ts`, beside `settle`, with t
 
 ### C1. Five-minute cache tier (operator: Q5, and the operator's cache-billing note)
 - `childEnv` (`llm/claude-code/spawn.ts:122`) sets `CLAUDE_CODE_PROMPT_CACHE_TTL=5m` unless the parent env already sets `CLAUDE_CODE_PROMPT_CACHE_TTL`, `FORCE_PROMPT_CACHING_5M` or `ENABLE_PROMPT_CACHING_1H`.
-- Needs Claude Code ≥ v2.1.242 ([docs](https://code.claude.com/docs/en/prompt-caching.md#choose-the-ttl-yourself)). The spike checks the operator's version.
+- Needs Claude Code ≥ v2.1.242 ([docs](https://code.claude.com/docs/en/prompt-caching.md#choose-the-ttl-yourself)). The operator has 2.1.340, and the spike confirmed 5-minute billing.
 
 ### C2. End on submit (operator: Q5)
 - When the final tool is accepted, the worker ends the child process after the tool result is sent, so `claude` makes no closing request. This happens at the `hasSubmitted = true` branch (`agent/claude-code-worker.ts:238`), via the run's existing kill hook (line 429).
 - The run's usage is the sum of the `assistant` usage lines seen so far, because a killed run emits no `result` line.
 - A kill after submit is not an error, and the ledger records the step as done.
 
-### C3. Cache layout (operator: Q6, spike running)
-- Built only if the spike shows a cross-run cache read. Then `toClaudePrompt` (`llm/claude-code/messages.ts:23`) passes the stable leading part of the prompt through `--system-prompt-file` (a temp file), or as a separate content block, whichever the spike shows hits.
-- The volatile parts (reconciliation observations, editableRanges) move after the stable context in `buildSettlerUserPrompt` (`agents/settler-prompts.ts:36`). That ordering is an engine change, so it goes on the engine branch.
+### C3. Cache layout (operator: Q6; spike done 2026-12-09)
+
+**Spike** (operator's machine, Claude Code 2.1.340, haiku, about 48.6k-token stable text; results in the operator's `token-analysis/spike-cache/RESULTS.md`):
+
+| Test | Second run's cache read | Result |
+|---|---|---|
+| Stable text as `--system-prompt-file` | read 47.8k | hit |
+| Stable text at the start of the same user text block | none | miss |
+| Tail appended inside the same block | none | miss |
+| Tail sent as a separate content block | read 48.0k, wrote 678 | hit |
+| `CLAUDE_CODE_PROMPT_CACHE_TTL=5m` | writes billed as `ephemeral_5m`, reads still hit | works |
+| Default (no TTL setting) | writes always on `ephemeral_1h` | — |
+
+**Change (claude-code branch only):**
+- `toClaudePrompt` (`llm/claude-code/messages.ts:23`) renders each non-system message as its own text block instead of joining them into one. The second reviser call (`reviser.ts:228`, the first prompt plus one appended user message) then reads the first call's prompt from cache.
+- The continue sentence stays appended to the last block.
+- The system prompt goes through `--system-prompt-file`, a temp file that is removed when the run ends, instead of `--system-prompt` (`spawn.ts:111`). This keeps long system prompts off the Windows command line. Byte-identical system prompts were cached in the spike.
+- **Not done:** sharing a cache between the full projection and the lean correction pass. Claude Code places one breakpoint at the end of the last block, so a shared leading block is only reused if it ends a request. Moving the chapter body and baseline into the system prompt for that would change the engine's prompt shape for every provider, and the lean pass is already small.
 
 ### C4. Skill guidance (operator: Q7)
 `.claude/skills/inkos/SKILL.md` and the CLI's copy of the skill asset (kept in sync, see commit f0e9822) gain two rules:
@@ -196,5 +211,5 @@ None.
 | The snapshot at chapter N minus the snapshot at N−1 gives this chapter's delta | facts with `validFromChapter` N are missing from the snapshot | use the stored chapter trace/runtime artifacts instead. If there are none, the revise path uses the full projection |
 | `RecordedInputs` can hold pre-issued entries without changing receipt numbering for other tools | a non-settler tool's test fails | give the settler its own pre-issued list. Behaviour is unchanged |
 | Upstream main has not changed the touched engine files much | the builder can't reach upstream, or the diff is large | build on our `master` anyway and note it in the report |
-| Claude Code on the operator's machine is ≥ v2.1.242 | the spike's `claude --version` is older | still set the env var, and tell the operator to update |
+| Claude Code on the operator's machine is ≥ v2.1.242 (spike: 2.1.340, confirmed) | — | — |
 | Killing `claude` after submit loses no usage data the ledger needs | usage lines appear only in the `result` event | keep the closing request (drop C2) and note it |
