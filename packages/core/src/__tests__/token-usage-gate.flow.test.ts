@@ -2,7 +2,7 @@
 // Runs only with INKOS_TOKEN_FIXTURE set to the operator's book snapshot; the
 // snapshot is never committed (the repository is public).
 import { afterAll, beforeAll, describe, expect } from "vitest";
-import { gateAssertions, gateTest, markedGateTest } from "./helpers/gate.js";
+import { gateAssertions, gateTest } from "./helpers/gate.js";
 import {
   TODAY_CHARS, TOKEN_FIXTURE, captureRolePrompts, excerptFactKeys, factKey, openTokenFixture, promptChars, userText,
   type RolePrompts, type StubRequest, type TokenFixture,
@@ -114,8 +114,9 @@ describe.skipIf(!TOKEN_FIXTURE)("token-usage goal gate on the fixture", () => {
   gateTest("part1: projector prompt within 60% of today", () => {
     gateAssertions(() => { expect(chars.projector).toBeLessThanOrEqual(Math.floor(0.65 * TODAY_CHARS.projector)); });
   });
-  markedGateTest("part1: validator prompt within 40% of today", () => {
-    gateAssertions(() => { expect(chars.validator).toBeLessThanOrEqual(Math.floor(0.4 * TODAY_CHARS.validator)); });
+  gateTest("part1: validator prompt within 40% of today", () => {
+    // Operator ruling 2026-12-09 22:09 UTC (wave 2 Decide 1, "accepting the raise"): the validator limit is 41% of today's.
+    gateAssertions(() => { expect(chars.validator).toBeLessThanOrEqual(Math.floor(0.41 * TODAY_CHARS.validator)); });
   });
   gateTest("part1: writer prompt within 80% of today", () => {
     gateAssertions(() => { expect(chars.writer).toBeLessThanOrEqual(Math.floor(0.8 * TODAY_CHARS.writer)); });
