@@ -19,7 +19,7 @@
   - The lean pass can't reach 35% of the *new* full projection prompt: the chapter body plus the baseline alone are about 61k characters, so the lean prompt is about 82k. Against today's full prompt (265k) it is about 0.31. See Question 2.
   - The revise path's settle error note ("revision saved, retry continues the projection") now also covers a failed state validation there. Today a validator error in a revise has no note. The goal checks don't change.
 - **Questions:**
-  1. Projector prompt limit (60% of today):
+  1. Projector prompt limit (60% of today) (answered 20:38 UTC: B, see Rulings):
      - A (recommended): also leave the current-state entries out of the projector's Selected Context, since its baseline JSON already carries the same facts (your analysis's finding 2). Estimated 0.52. Only the projector changes.
      - B: keep the spec's cuts only and set the projector limit to 65% of today. Estimated 0.625.
   2. Part 3, "at most 35% of the full projection prompt":
@@ -30,6 +30,7 @@
 
 ## Rulings
 
+- 2026-12-09 20:38 UTC, operator, wave 2 Question 1: "Relax the limit to 65%" (1B). Only the spec's cuts are built; Task 8 sets the projector factor to 0.65. Current-state entries stay in the projector's Selected Context.
 - 2026-12-09 20:09 UTC, operator, wave 1 Held: "yes". The unlisted setup guards and the two stricter gate checks (validator reads id-only lists; E4 a counts every memo section) stand as built.
 - 2026-12-09 20:09 UTC, operator, wave 1 Decide 1: "no". Part 1 keeps counting message text only, not tool descriptions; `TODAY_CHARS` stays as measured.
 - 2026-12-09 19:20 UTC, operator: plan read and approved ("read - and good"). The coordinator passes the branch permissions (`claude/token-usage-engine`, `claude/token-usage-cc`) to the build session.
