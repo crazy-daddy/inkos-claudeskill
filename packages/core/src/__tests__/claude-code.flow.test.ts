@@ -256,7 +256,7 @@ describe("claude-code goal gate, part 6b: HTTP override beside claude-code", () 
     const { logPath, resolved } = await part6b();
     gateAssertions(() => {
       expect({
-        // C2 (token-usage spec): a run ends before its accepted submit's reply is sent, so the proof is the fake's
+        // C2 (token-usage spec): a run ends before its accepted submit's reply is written, so the proof is the fake's
         // sent submit plus the host's result: the step resolved to the fake's bounds (12), not the fallback (20).
         composerStepOnFake: readFakeLog(logPath).some((inv) => argValue(inv.argv, "--allowedTools") === "mcp__inkos__submit_chapter_length_bounds"
           && inv.sentCalls.some((call) => call.name === "submit_chapter_length_bounds"))

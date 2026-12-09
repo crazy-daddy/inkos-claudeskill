@@ -354,10 +354,10 @@ function recordRun(control: RunControl, usage: ClaudeRunResult["usage"], ok: boo
 }
 
 /**
- * Spec C2: after an accepted final submit, end the child as soon as the
- * tool result is sent, before it can make another request (the real CLI
- * starts its next request right after it takes the result). The run counts
- * as done, not killed.
+ * Spec C2: after an accepted final submit, end the child before the tool
+ * result is written (the tool server calls this first), so it cannot make
+ * another request: the real CLI starts its next request right after it takes
+ * a result. The run counts as done, not killed.
  */
 function requestFinish(control: RunControl): void {
   endFinished(control);

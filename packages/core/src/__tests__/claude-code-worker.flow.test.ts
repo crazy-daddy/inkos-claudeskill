@@ -73,7 +73,7 @@ describe("runClaudeCodeWorkerTool: chapter-length classifier", () => {
     expect(invocation!.toolLists[0]![0]!.inputSchema).toMatchObject({
       type: "object", additionalProperties: false, required: ["target", "minimum", "maximum", "sourceQuote"],
     });
-    // Ended once the submit reply is sent (C2): the fake sent the call; the resolved result shows the host accepted it.
+    // Ended before the submit reply is written (C2): the fake sent the call; the resolved result shows the host accepted it.
     expect(invocation!.sentCalls.map((call) => ({ name: call.name, args: call.args }))).toEqual([{ name: TOOL, args: VALID }]);
     const types = events.map((event) => event.type);
     expect(types).toEqual(expect.arrayContaining(["model-call-started", "model-attempt-completed", "model-call-completed"]));
@@ -414,7 +414,7 @@ describe("runClaudeCodeWorkerTool: budget text and readback", () => {
       validate: async (value) => { await new Promise((resolve) => setTimeout(resolve, 50)); return value; },
     };
     await expect(runWorkerAgentTool(client(), "opus", [{ role: "user", content: "go" }], tool)).resolves.toMatchObject({ maximum: 12 });
-    // The child is ended once the accepted submit's reply is sent; the second submission is refused if it got out first.
+    // The child is ended before the accepted submit's reply is written; the second submission is refused if it got out first.
     const [invocation] = readFakeLog(logPath);
     expect(invocation!.sentCalls[0]).toMatchObject({ name: TOOL, args: VALID });
     for (const late of invocation!.calls.slice(1)) expect(late.text).toContain("WORKER_RESULT_ALREADY_FINALIZED");

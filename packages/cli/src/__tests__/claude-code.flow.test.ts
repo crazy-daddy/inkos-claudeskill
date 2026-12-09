@@ -363,7 +363,7 @@ describe("claude-code goal gate, parts 1-3: Claude Code writes a chapter, valida
   gateTest("part2: a second submission follows in the same invocation", () => {
     const draft = byTool("submit_chapter_draft");
     gateAssertions(() => {
-      // C2: the run ends as soon as the accepted submit's reply is sent, so the fake logs the second submission
+      // C2: the run ends before the accepted submit's reply is written, so the fake logs the second submission
       // as sent; its acceptance shows in the chapter persisted from it (next test).
       expect({ second: draft?.sentCalls[1]?.name === "submit_chapter_draft" && draft?.calls[0]?.isError === true })
         .toEqual({ second: true });
@@ -382,7 +382,7 @@ describe("claude-code goal gate, parts 1-3: Claude Code writes a chapter, valida
     const answered = (review?.calls ?? [])
       .filter((c) => c.name === "submit_chapter_review")
       .map((c) => ({ isError: c.isError, readback: c.text.includes("WORKER_RESULT_READBACK_REQUIRED") }));
-    // C2: the run ends as soon as the accepted submit's reply is sent, so only the refused one is answered in the
+    // C2: the run ends before the accepted submit's reply is written, so only the refused one is answered in the
     // fake's log; the accepted one is the second sent, and its observation is persisted (next test).
     const sent = (review?.sentCalls ?? []).filter((c) => c.name === "submit_chapter_review").length;
     gateAssertions(() => {
