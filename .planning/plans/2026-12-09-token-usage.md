@@ -1,0 +1,225 @@
+# Token usage cut implementation plan
+
+**Spec:** `.planning/specs/2026-12-09-token-usage-design.md` (approved, frozen at 57540c7; the builder reads both)
+**Approach:** Two branches. `claude/token-usage-engine` starts at upstream state 21bc2d2 and holds only engine commits (E1–E6); `claude/token-usage-cc` starts at `origin/master` (5b2523c), merges the engine branch in, and holds the `claude -p` and skill commits (C1–C4). The plan runs in waves: wave 1 sets up both branches and their checks, writes every gate part that runs on today's code, and builds E1 (Build step 1) on the fixture. Wave 2 builds E2–E6, the lean correction pass with its gate part, and C1–C4.
+
+## For the operator
+
+### Plan written (2026-12-09)
+
+- **This plan builds:** wave 1 creates both branches, writes gate parts 1, 2, 4 and 6 against today's code, and builds E1 (expired facts out of the projector baseline, the composer candidates and so the writer prompt), measured on your book. Left after it: E2–E6 and the lean pass (gate part 3), then C1–C4 and the `agg.py` update. Those are planned in one more short session after wave 1, as the planning rules require a wave end after Build step 1.
+- **Goal gate:** 6 parts (5 is your manual run). Where they differ from the spec's wording:
+  - Parts 1–3 need the fixture, so they are skipped when `INKOS_TOKEN_FIXTURE` is unset, as the spec says. The builder must run them with it set at every wave end.
+  - Part 1's E4 checks are written only for duplicates Task 2 actually finds on your book. The others are reported as "not one".
+  - Part 4's skill check looks for two exact sentences that this plan fixes (Task 3).
+  - Part 6 is a script (`scripts/check-engine-branch.mjs`) on the cc branch, run at each wave end and by the reviewer. It is not part of `pnpm check`, because your local clone may lack the engine branch.
+- **Deviations:**
+  - Upstream 21bc2d2 has no `pnpm check` (`scripts/check.mjs` is a fork file). The engine branch's check is upstream's own build, typecheck, test and test:flows, all green on 21bc2d2 today. The cc branch keeps `pnpm check`, which runs the engine tests too after the merge.
+  - The gate helper (`__tests__/helpers/gate.ts`) exists only in the fork. The engine branch gets a byte-identical copy, so the later merge is clean.
+- **Assumptions checked:** the fixture numbers hold (snapshot 10: 135 facts, 58 active, 77 expired, 75 on a live key, 2 closed keys, both `validUntilChapter` 9; snapshot 11: 155/63/92, 20 facts from chapter 11; hooks 25 → 26). None of the spec's six fallback rows can be settled before the build or your run, so all stay open.
+- **Questions:** none.
+- **Next:** start `harness:build` with this plan's path. Tell that session it may push both `claude/token-usage-engine` and `claude/token-usage-cc`, because a build session usually gets only one branch.
+
+## Rulings
+
+(none yet)
+
+## Goal gate
+
+Every gate test uses the vitest helpers in `packages/core/src/__tests__/helpers/gate.ts` (`gateAssertions`, `gateTest`, `markedGateTest`, `GateRed`; cli has an identical copy). **Vitest form of the vocabulary:** the marker `xfail(strict=True, raises=GateRed)` is `markedGateTest(name, fn)`, which passes only when `fn` throws `GateRed`. Graduation replaces `markedGateTest` with `gateTest` and changes nothing else. A zone is `gateAssertions(() => { expect(observed).toEqual(expected); })` with one `expect`, comparing values built in setup.
+
+**Fixture parts (1–3)** sit inside `describe.skipIf(!process.env.INKOS_TOKEN_FIXTURE)`. This skip is the spec's rule (Constraints) and the only skip allowed. With the variable set, a missing or unreadable fixture is a setup failure.
+
+### Part 1: Prompt sizes
+
+- Spec wording: "**Given** the fixture with chapter 11 as the chapter being settled, and the baseline at chapter 10. **When** the projector, validator, writer and auditor prompts for chapter 11 are built. **Then:** projector at most 60% of today's; validator 40%; writer 80%; auditor 80%; reviser (both calls) 80%; planner reported, no limit." / "**E4:** each duplicate E4 removes occurs exactly once in its prompt. A duplicate E4 kept as "not one" is listed in the build report with what was found."
+- Runs through: exists today: `captureRolePrompts` (Task 2) driving the real agents against an HTTP stub that records requests.
+- Test: `packages/core/src/__tests__/token-usage-gate.flow.test.ts`, one marked gate test per limited role: `part1: projector prompt within 60% of today`, `part1: validator prompt within 40% of today`, `part1: writer prompt within 80% of today`, `part1: auditor prompt within 80% of today`, `part1: reviser prompts within 80% of today`. Each zone: `expect(chars.<role>).toBeLessThanOrEqual(Math.floor(<pct> * TODAY_CHARS.<role>))`. `TODAY_CHARS` is a constant in the test file, measured by Task 2 on 21bc2d2. Planner chars are printed only. E4: one marked gate test per duplicate Task 2 finds (see Task 2).
+- Fails today with: written by Task 2.
+- Planted violation: revert `promptFacts` to return all facts. The projector test goes red (once it has graduated).
+- Differs from the spec wording: E4 tests exist only for duplicates found today. The others go to the build report as "not one".
+
+### Part 2: No stale facts
+
+- Spec wording: see spec "Goal gate" part 2 (inputs 135/58/77, 75 + 2; matching by subject + predicate + `validFromChapter`; projector baseline JSON and composer candidates: none of the 75, the 2 closed-key facts appear; writer prompt: none of the 75; validator: none of the 77 already expired at chapter 10, and facts closed by chapter 11 appear as changed targets).
+- Runs through: exists today: same harness as part 1, plus a test `outlineSectionSelector` that records each `kind: "current-state"` request's `candidates`.
+- Test: same file, seven gate tests (Task 2 gives assertions).
+- Fails today with: written by Task 2.
+- Planted violation: drop the closed-key rule from `promptFacts`. Both "keeps the 2 closed-key facts" tests go red.
+- Differs from the spec wording: no.
+
+### Part 3: Lean pass
+
+- Runs through: built here: `settleCorrection` / `WriterAgent.settleCorrectionState`, wave 2. Its first task writes this part, test first.
+- Differs from the spec wording: to be stated by wave 2.
+
+### Part 4: `claude -p` settings
+
+- Spec wording: "The child env has `CLAUDE_CODE_PROMPT_CACHE_TTL=5m`, unless the parent env sets it. One case per override: with `CLAUDE_CODE_PROMPT_CACHE_TTL=1h`, `FORCE_PROMPT_CACHING_5M=1` or `ENABLE_PROMPT_CACHING_1H=1` in the parent, the child env doesn't get the 5m value from InkOS." / "After an accepted final submit, the fake `claude` is ended before a second request, and the step is recorded as done. Its usage equals the per-message-id sum of the fake's assistant usage." / "The two skill copies (…) are byte-identical, and both carry the two C4 rules."
+- Runs through: exists today on `origin/master`: `childEnv` (exported by Task 3), the fake `claude`, the two skill copies.
+- Test: `packages/core/src/__tests__/token-usage-cc-gate.flow.test.ts` and `packages/cli/src/__tests__/token-usage-skill-gate.test.ts` (Task 3).
+- Fails today with: written by Task 3.
+- Planted violation: `childEnv` always sets `5m` (the override tests go red); no kill after submit (the second-request test goes red).
+- Differs from the spec wording: the two C4 rules are checked as the exact sentences fixed in Task 3.
+
+### Part 5: Operator's real run
+
+Manual, after both PRs merge. Wave 2 updates `/mnt/project-files/token-usage/analysis-scripts/agg.py` (tier weights 1.25× / 2×). Not code in the repo.
+
+### Part 6: Engine branch stays engine-only
+
+- Spec wording: "`git diff --name-only 21bc2d2...claude/token-usage-engine` lists no path under `packages/core/src/llm/claude-code/`, `packages/core/src/agent/claude-code-worker.ts`, `.claude/skills/` or `packages/cli/assets/skills/`. No engine file it touched imports from those paths. Planted violation: put the C1 commit on the engine branch."
+- Runs through: exists today: git. Script `scripts/check-engine-branch.mjs` on the cc branch (Task 3).
+- Test: `node scripts/check-engine-branch.mjs claude/token-usage-engine` exits 0. Run at every wave end and by the reviewer.
+- Planted violation: a scratch branch off the engine branch with one commit touching `packages/core/src/llm/claude-code/spawn.ts` (in wave 2: the C1 commit). The script exits 1 and names the path.
+- Differs from the spec wording: a script, not a vitest test (see the operator entry).
+
+## Global constraints
+
+- Engine branch `claude/token-usage-engine` starts at `21bc2d2a9cde9cdbb31a40b970cd96229d35cf71`. It never touches or imports `packages/core/src/llm/claude-code/`, `packages/core/src/agent/claude-code-worker.ts`, `.claude/skills/` or `packages/cli/assets/skills/`.
+- cc branch `claude/token-usage-cc` starts at `origin/master` (5b2523c) and gets the engine branch by merge, never by cherry-pick.
+- The repository is public. Never commit the fixture, files extracted from it, or chapter text from it. Fixture tests read the archive path from `INKOS_TOKEN_FIXTURE` and extract it into an OS temp dir. Fact names quoted in the spec may appear in tests.
+- Fixture: `/mnt/project-files/token-usage/book-snapshot.tgz`. Set `INKOS_TOKEN_FIXTURE` to it for every gate run at a wave end.
+- Engine-branch tests capture prompts with an HTTP stub (`createLLMClient({service:'custom',provider:'openai',…, baseUrl: stub})`, as in `__tests__/state-authority-recovery.test.ts`), never with the fork's fake `claude`.
+- Checks. Engine branch: `env -u HTTPS_PROXY -u https_proxy -u HTTP_PROXY -u http_proxy pnpm build && pnpm typecheck && env -u HTTPS_PROXY -u https_proxy -u HTTP_PROXY -u http_proxy pnpm test && env -u HTTPS_PROXY -u https_proxy -u HTTP_PROXY -u http_proxy pnpm test:flows` (call it **engine check**). cc branch: `pnpm check`. Run either in a separate git worktree.
+- CONTRIBUTING.md: files under 800 lines, functions under 50 lines, immutable updates, errors surface (a `catch` that doesn't rethrow carries a comment). Commits use `type(scope): subject`.
+- The operator's OAuth login never goes into the cloud session. Real runs are the operator's.
+
+## Assumptions and fallbacks
+
+Unchanged from the spec. None could be settled before the build.
+
+| Assumption | The builder notices it is false when | Then |
+| --- | --- | --- |
+| The engine branch merges into the fork's `master` without conflicts | the merge into the cc branch conflicts | resolve in the cc branch's merge commit, keeping the engine branch upstream-shaped, and note it |
+| Assistant `message.usage` lines carry the `cache_creation` tier breakdown | the trajectory's rawUsage for a killed run has no tier object | record totals only for killed runs and note it; the ledger is unaffected |
+| The lean pass usually validates | the operator's run shows fallbacks on more than half of lean passes | report it; the spec's bounds still hold, and the operator decides on a follow-up |
+| `editableRanges` match the real text difference | `changedSourceRegion` on the same texts covers more than the ranges | use the larger of the two for the 30% rule |
+| The semantic selector behaves the same with fewer candidates | gate 2's writer check fails in semantic mode | stop |
+| Five minutes beats one hour for this workflow | the operator's run shows many cache misses on reruns 5–60 minutes apart | report it; the operator can set `CLAUDE_CODE_PROMPT_CACHE_TTL=1h`, which C1 respects |
+
+## Review focus
+
+1. A closed key with two expired facts of the same `validUntilChapter`: `promptFacts` keeps exactly one, the later in stored order (Task 4 test `promptFacts keeps one fact per closed key on a tie`).
+2. With `INKOS_TOKEN_FIXTURE` unset, the gate files skip cleanly and the engine check stays green (Task 2 step "run without the fixture").
+3. Kept facts keep today's candidate ids (`runtime/current_state#<stored index + 1>-…`), so a fact's id does not shift when expired facts before it are dropped (Task 4 test `candidate ids keep stored numbering`).
+4. The fixture's own current state is chapter 11. Every capture must run on the chapter-10 rollback, or the "today" numbers mix baselines (Task 2 setup guard: `snapshot10.manifest.lastAppliedChapter === 10` and the composer's loaded snapshot chapter is 10).
+5. A stub reply that ends a role's run must not trigger the client's retry loop, or captures double-count (Task 2 setup guard: exactly one request per single-call role).
+
+## Tasks
+
+### Task 1: Branches and checks
+
+**Depends on:** none
+**Rests on:** none
+**Files:** create branch `claude/token-usage-engine` at 21bc2d2; create `packages/core/src/__tests__/helpers/gate.ts` and `packages/core/src/__tests__/gate-helpers.test.ts` on it, both copied byte-identical from `origin/master`; create branch `claude/token-usage-cc` at `origin/master`.
+
+**Interfaces:**
+- Produces: the two branches; `gate.ts` on the engine branch with the exports listed under "Goal gate".
+
+- [ ] Create both branches at the commits above.
+- [ ] On the engine branch, copy the two files with `git show origin/master:<path> > <path>`. Verify with `git diff --no-index <(git show origin/master:<path>) <path>`: no output for either file.
+- [ ] Run the engine check in a worktree of the engine branch. Expect exit 0 (on 21bc2d2 this planning session saw all four green: test core 819, studio 311, cli 88; test:flows core 193, studio 15, cli 11).
+- [ ] Run `pnpm check` in a worktree of the cc branch. Expect `check: passed`.
+- [ ] Commit on the engine branch: `test(core): add goal-gate helpers`.
+
+### Task 2: Fixture harness, gate parts 1 and 2, E4 findings (engine branch)
+
+**Depends on:** Task 1
+**Rests on:** none
+**Files:** create `packages/core/src/__tests__/helpers/token-fixture.ts`, `packages/core/src/__tests__/token-usage-gate.flow.test.ts`.
+
+**Interfaces:**
+- Consumes: `WriterAgent.settleChapterState`, `WriterAgent.writeChapter`, `StateValidatorAgent.validate`, `ContinuityAuditor.auditChapter`, `ReviserAgent.reviseChapter` (mode `"spot-fix"`), `PlannerAgent.planChapter`, `ComposerAgent.composeChapter`, `loadRuntimeStateSnapshotAtChapter`, `withStateProjectionContext`, `chapterDocumentBody` (`utils/chapter-document.ts`), `createLLMClient`.
+- Produces (in `token-fixture.ts`):
+  - `export const TOKEN_FIXTURE: string | undefined` (= `process.env.INKOS_TOKEN_FIXTURE`)
+  - `export interface TokenFixture { root: string; bookDir: string; book: BookConfig; chapter11: { title: string; content: string }; intent11: string; plan11: PlanChapterOutput; snapshot10: RuntimeStateSnapshot; snapshot11: RuntimeStateSnapshot; cleanup(): Promise<void> }`
+  - `export async function openTokenFixture(archive: string): Promise<TokenFixture>`. It extracts with `tar -xzf` into `mkdtemp(os.tmpdir())`, takes the single `works/*/source` dir as `bookDir`, and rolls the book's current state back to chapter 10. It copies `story/snapshots/10/state/*` over `story/state/` and `story/snapshots/10/*.md` over `story/`. `plan11` comes from `story/runtime/chapter-0011.plan.json` plus `intentMarkdown: intent11` and `runtimePath`. `intent11` is `story/runtime/chapter-0011.intent.md`.
+  - `export interface StubRequest { body: { messages: Array<{ role: string; content: unknown }> } }`
+  - `export function promptChars(request: StubRequest): number`, the sum over messages of `content.length` for a string, else `JSON.stringify(content).length`.
+  - `export interface RolePrompts { projector: StubRequest; validator: StubRequest; writer: StubRequest; auditor: StubRequest; reviser: [StubRequest, StubRequest]; planner: StubRequest; currentStateCandidates: ReadonlyArray<{ source: string; excerpt: string }>; }`
+  - `export async function captureRolePrompts(fx: TokenFixture): Promise<RolePrompts>`. It composes chapter 11 through `ComposerAgent.composeChapter` with an `outlineSectionSelector` and `memorySemanticSelector` that return every candidate, recording the `kind: "current-state"` candidates. No model request is allowed during compose: any is a setup failure. With that context package it calls each role once. The stub records the request and ends the run without a retry. The reviser's first call is answered with `submit_chapter_edit_ranges` naming one paragraph's lines, so its second call is captured. Validator inputs: previous `snapshot10`, proposed `snapshot11`, through `withStateProjectionContext`.
+  - `export function factKey(f: { subject: string; predicate: string; validFromChapter: number }): string` (`subject|predicate|validFromChapter`)
+  - `export function excerptFactKeys(text: string): string[]`, which parses `subject:` / `predicate:` / `validFromChapter:` line triples out of rendered context or candidate excerpts.
+
+- [ ] Write `token-usage-gate.flow.test.ts` with a shared `beforeAll` that opens the fixture and captures once. Setup guards (plain `Error`, outside any zone): `snapshot10.currentState.facts.length === 135`; the derived sets have sizes `SUPERSEDED.size === 75`, `CLOSED.size === 2`, `EXPIRED10.size === 77`; one request per single-call role. Sets: `EXPIRED10` = facts of `snapshot10` with `validUntilChapter !== null && validUntilChapter < 10`; `SUPERSEDED` = those whose subject+predicate has an active fact at 10; `CLOSED` = the rest. Keys via `factKey`.
+- [ ] Part 1. Quote the spec's sentence above the step. Run the harness once on 21bc2d2 and write the measured `TODAY_CHARS = { projector, validator, writer, auditor, reviser }` constant (reviser = sum of both calls) with a comment naming 21bc2d2 and the date. Write the five marked gate tests listed under Part 1. Print a before/after table, planner included, with `console.log`.
+- [ ] E4, on today's captures, before writing any E4 test:
+  - (a) the chapter control text (`intent11`'s goal line) occurs in both `## Chapter Control Inputs` and Context 1 of the projector prompt;
+  - (b) the projector or writer prompt includes `volume_map.md` beyond the current volume (a `## Volume 2` heading occurs);
+  - (c) `author_intent.md`'s text occurs twice in the writer prompt.
+  For each one found, write a marked gate test `part1: E4 <a|b|c> occurs once` whose zone is `expect(count).toBe(1)` (for b: `expect(otherVolumeHeadings).toBe(0)`). Write each one not found under "Blocks" in this plan as `E4 <x>: not one — <what was found>`. Wave 2 implements the cuts for the found ones.
+- [ ] Part 2, seven gate tests. Quote the spec's sentence above each:
+  - `part2: projector baseline carries none of the 75` (marked): `expect(baselineKeys.filter(k => SUPERSEDED.has(k))).toEqual([])`, where `baselineKeys` are `factKey`s of `currentState.facts` parsed from the projector's `## Settlement baseline` JSON;
+  - `part2: projector baseline keeps the 2 closed-key facts` (unmarked): `expect([...CLOSED].filter(k => !baselineKeys.includes(k))).toEqual([])`;
+  - `part2: selector candidates carry none of the 75` (marked) and `part2: selector candidates keep the 2 closed-key facts` (unmarked): the same over `excerptFactKeys` of `currentStateCandidates`;
+  - `part2: writer prompt carries none of the 75` (marked): the same over `excerptFactKeys` of the writer's user message;
+  - `part2: validator carries none of the 77` (marked): over `factKey(t.after)` of the validator's `targets`;
+  - `part2: validator shows facts closed by chapter 11 as changed targets` (unmarked): every fact of `snapshot11` with `validUntilChapter === 10` that is `null` in `snapshot10` appears as a target whose `before.validUntilChapter === null` and `after.validUntilChapter === 10`.
+- [ ] Run with the fixture: `INKOS_TOKEN_FIXTURE=/mnt/project-files/token-usage/book-snapshot.tgz pnpm --filter @actalk/inkos-core exec vitest run src/__tests__/token-usage-gate.flow.test.ts`. Expect every marked test XFAIL and every unmarked one PASS. Record each marked test's failing observed value under its part's "Fails today with" in this plan.
+- [ ] Planted violations for the three unmarked "keeps/shows" tests: serialise only active facts in the `## Settlement baseline` JSON, and filter composer candidates to active. Both "keeps" tests go red. Make the validator's targets skip facts whose `before` differs; the "shows" test goes red. Revert each.
+- [ ] Run without the fixture (variable unset): the file reports skipped and the engine check is green.
+- [ ] Commit `test(core): token-usage goal gate parts 1-2 on the fixture`.
+
+### Task 3: cc-branch gate parts 4 and 6
+
+**Depends on:** Task 1
+**Rests on:** none
+**Files (cc branch):** modify `packages/core/src/llm/claude-code/spawn.ts:122` (export `childEnv`), modify `packages/core/src/__tests__/fixtures/fake-claude.mjs` (log a `response` event `{ n }` at the start of `runResponse`), create `packages/core/src/__tests__/token-usage-cc-gate.flow.test.ts`, `packages/cli/src/__tests__/token-usage-skill-gate.test.ts`, `scripts/check-engine-branch.mjs`.
+
+**Interfaces:**
+- Consumes: `installFakeClaude`, `readFakeLog` (`__tests__/helpers/fake-claude.ts`); the structured-step setup used in `__tests__/claude-code-worker.flow.test.ts`.
+- Produces: `export function childEnv(maxOutputTokens: number | undefined): NodeJS.ProcessEnv` (unchanged body); the C4 sentences below; `scripts/check-engine-branch.mjs <ref>`.
+
+C4 sentences, exact (wave 2 adds them to both skill copies):
+- S1: `Gather every change the user wants for a chapter into one \`inkos revise\` call, with all of them in the instruction text.`
+- S2: `After a revise, report the audit notes and ask the user before running another revise for minor notes.`
+
+- [ ] Gate tests, each with the spec's sentence quoted above it:
+  - `part4: child env gets the 5-minute cache tier` (marked): with none of the three variables in the parent env (`vi.stubEnv`), `expect(childEnv(undefined).CLAUDE_CODE_PROMPT_CACHE_TTL).toBe("5m")`;
+  - `part4: parent CLAUDE_CODE_PROMPT_CACHE_TTL=1h is kept` (unmarked): `.toBe("1h")`;
+  - `part4: parent FORCE_PROMPT_CACHING_5M=1 gets no TTL from InkOS` and `part4: parent ENABLE_PROMPT_CACHING_1H=1 gets no TTL from InkOS` (unmarked): `.toBeUndefined()`;
+  - `part4: no request after the accepted submit` (marked): fake entry `responses: [{ toolCalls: [<valid submit>] }, { text: "done" }]`; `expect(responseEvents).toBe(1)`, counting `response` events of that invocation;
+  - `part4: the step is recorded as done` (unmarked): the step resolves with the submitted result, and its usage-ledger step entry shows success;
+  - `part4: usage is the per-message-id sum` (marked): `expect({ promptTokens, completionTokens }).toEqual(<sum of the logged assistant usage per message id>)` (100/20 per response in the fake).
+  - In cli: `part4: skill copies are byte-identical` (unmarked) and `part4: both skill copies carry the two C4 rules` (marked): `expect([a, b].map(t => [t.includes(S1), t.includes(S2)])).toEqual([[true, true], [true, true]])`.
+- [ ] Run both files. Expect marked XFAIL and unmarked PASS. Record the observed values under Part 4 "Fails today with".
+- [ ] Planted violations: `childEnv` always sets `5m` (the override tests go red); delete `.claude/skills/inkos/SKILL.md`'s last line (the byte-identical test goes red); make the worker report a failure after submit (the "done" test goes red). Revert each.
+- [ ] `scripts/check-engine-branch.mjs <ref>`: run `git diff --name-only 21bc2d2a9cde9cdbb31a40b970cd96229d35cf71...<ref>`. Exit 1 listing each path under the four forbidden prefixes, and each changed `.ts` file whose content at `<ref>` has an import specifier containing `llm/claude-code/` or `claude-code-worker`. Otherwise exit 0 with `engine branch: engine-only`.
+- [ ] Verify part 6: run the script on `claude/token-usage-engine`, expect exit 0. Planted: a scratch branch off it with one commit touching `packages/core/src/llm/claude-code/spawn.ts`; expect exit 1 naming that path. Delete the scratch branch.
+- [ ] `pnpm check` green. Commit `test: token-usage goal gate parts 4 and 6`.
+
+### Task 4: E1, expired facts out of prompts (Build step 1, engine branch)
+
+**Depends on:** Task 2
+**Rests on:** "The semantic selector behaves the same with fewer candidates"
+**Files:** modify `packages/core/src/state/state-projections.ts:94`, `packages/core/src/state/state-reducer.ts:155-157`, `packages/core/src/agents/state-validator.ts:121`, `packages/core/src/agents/composer.ts:302-306` and `:744-755`, `packages/core/src/agents/writer.ts:355`; test `packages/core/src/__tests__/state-projections.test.ts`.
+
+**Interfaces:**
+- Produces (in `state/state-projections.ts`):
+  - `export function isActiveFact(fact: CurrentStateFact, chapter: number): boolean` (`validUntilChapter === null || validUntilChapter >= chapter`)
+  - `export function promptFacts(facts: ReadonlyArray<CurrentStateFact>, chapter: number): Array<{ fact: CurrentStateFact; index: number }>`, where `index` is the position in `facts` and the result keeps stored order.
+
+- [ ] Write failing tests in `state-projections.test.ts`:
+  - `promptFacts keeps active facts and drops expired ones on a live key`;
+  - `promptFacts keeps only the latest expired fact of a closed key` (two expired facts of one key, `validUntilChapter` 3 and 5 → only the 5);
+  - `promptFacts keeps one fact per closed key on a tie` (both 5 → the later in stored order);
+  - `promptFacts returns stored indexes in stored order`.
+- [ ] Run `pnpm --filter @actalk/inkos-core exec vitest run src/__tests__/state-projections.test.ts`; expect FAIL (`promptFacts` is not exported).
+- [ ] Implement both functions. Replace the three inline active tests with `isActiveFact` (the reducer passes `delta.chapter`, the projection `state.chapter`, the validator `proposed.currentState.chapter`).
+- [ ] Composer: `selectCurrentStateEntries` builds candidates from `promptFacts(snapshot.currentState.facts, params.plan.intent.chapter)`, with source `runtime/current_state#${index + 1}-…` from the stored index. Add the test `candidate ids keep stored numbering` (a fact after a dropped expired one keeps its `#n`) to the existing composer or source-selection test file. `estimateSelectedContextTokens` leaves out `reason` for sources starting `runtime/current_state#`.
+- [ ] Writer `settle`: the `## Settlement baseline` JSON's `currentState` is `{ ...baselineSnapshot.currentState, facts: promptFacts(baselineSnapshot.currentState.facts, params.chapterNumber).map(p => p.fact) }`. Wave 2 (E6) adds ids here.
+- [ ] Run the state-projections test, the composer/source-selection tests and `state-authority-recovery.test.ts`; expect PASS.
+- [ ] Demonstration: with the fixture, print the projector `## Settlement baseline` length on 21bc2d2 (from Task 2's capture) and now. Paste both into "Wave 1 result".
+- [ ] Run the part 1–2 gate file with the fixture. Expected to XPASS and graduate (per `harness:build` "Graduation"): the three part-2 "carry none of the 75" tests for the projector, selector and writer. The validator test stays XFAIL until E2. Part 1 roles graduate only if they reach their limit. Planted violations: `promptFacts` returns all facts (the graduated "none of the 75" tests go red); drop the closed-key rule (both "keeps" tests go red).
+- [ ] Engine check green; part 6 script exit 0 on the engine branch. Commit `perf(core): keep expired facts out of prompts`.
+
+## Later waves
+
+| Wave | Scope | Depends on | Written when this is known |
+| --- | --- | --- | --- |
+| 2 | Engine branch: E2 (validator split, `unchangedActive`), E3 (renderer drops reason and protection line for current-state entries), the E4 cuts Task 2 found, E6 (expire by `factId` with `baselineFacts`, `STATE_FACT_ID_UNKNOWN`, receipt `{changeId, operation, label}`, the prompt sentence), E5 (`agents/settler-correction.ts`, `settleCorrectionState`, `preissued`, revise path with the 30% rule, reconciliation retry, fallback codes, plumbing in `chapter-state-recovery.ts`), gate part 3 written first in E5's task, the engine tests whose expectations change. cc branch: merge the engine branch, C1 (`childEnv` TTL), C2 (kill after submit, summed usage and `rawUsage`), C3 (one block per message, `--system-prompt-file`, `assertPromptFits`), C4 (S1, S2 in both copies), the cc tests whose expectations change, `agg.py` tier weights in project files | wave 1 | `promptFacts`/`isActiveFact` as built; Task 2's E4 findings and `TODAY_CHARS`; part 1 and 2 status after E1; Task 3's fake `response` event |
+
+## Blocks
+
+(empty)
