@@ -22,7 +22,7 @@
 
 ## Rulings
 
-(none yet)
+- 2026-12-09 19:20 UTC, operator: plan read and approved ("read - and good"). The coordinator passes the branch permissions (`claude/token-usage-engine`, `claude/token-usage-cc`) to the build session.
 
 ## Goal gate
 
