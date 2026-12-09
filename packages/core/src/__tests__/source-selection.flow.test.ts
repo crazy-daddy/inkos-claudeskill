@@ -98,3 +98,25 @@ it('selects a source by its bounded candidate number while preserving its exact 
     expect(calls).toBe(2);
   }finally{server.closeAllConnections();await new Promise<void>(resolve=>server.close(()=>resolve()));await rm(root,{recursive:true,force:true});}
 },15000);
+
+it('candidate ids keep stored numbering',async()=>{
+  const root=await mkdtemp(join(tmpdir(),'inkos-current-state-ids-'));
+  const bookDir=join(root,'works/story/source');
+  try{
+    await createInitialRuntimeState({bookDir,language:'en'});
+    const fact=(subject:string,object:string,validFromChapter:number,validUntilChapter:number|null)=>({subject,predicate:'location',object,validFromChapter,validUntilChapter,sourceChapter:validFromChapter});
+    await writeFile(join(bookDir,'story/state/current_state.json'),JSON.stringify({chapter:3,facts:[
+      fact('witness','station',1,1),fact('witness','harbor',2,null),fact('neighbour','market',1,null)]}));
+    const manifestPath=join(bookDir,'story/state/manifest.json');
+    await writeFile(manifestPath,JSON.stringify({...JSON.parse(await readFile(manifestPath,'utf8')),lastAppliedChapter:3}));
+    const candidates:Array<{source:string}>=[];
+    const goal='Continue the story.';
+    const plan={intent:{chapter:4,goal},memo:{chapter:4,goal,body:goal,threadRefs:[]},intentMarkdown:goal,runtimePath:'runtime/chapter-4.intent.md',plannerInputs:[]};
+    const book={id:'story',title:'Story',genre:'general',platform:'other' as const,status:'active' as const,targetChapters:5,chapterWordCount:1000,language:'en' as const,createdAt:new Date().toISOString(),updatedAt:new Date().toISOString()};
+    const client=createLLMClient({service:'custom',provider:'openai',configSource:'studio',model:'fixture',apiKey:'fixture',baseUrl:'http://127.0.0.1:9/v1',apiFormat:'chat',stream:false,thinkingBudget:0,temperature:0});
+    await new ComposerAgent({client,model:'fixture',projectRoot:root}).composeChapter({book,bookDir,chapterNumber:4,plan,
+      outlineSectionSelector:async request=>{if(request.kind==='current-state')candidates.push(...request.candidates);return request.candidates.map(candidate=>candidate.source);},
+      memorySemanticSelector:async request=>request.candidates.map(candidate=>candidate.id)});
+    expect(candidates.map(candidate=>candidate.source)).toEqual(['runtime/current_state#2-witness-location','runtime/current_state#3-neighbour-location']);
+  }finally{await rm(root,{recursive:true,force:true});}
+});

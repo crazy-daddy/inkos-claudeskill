@@ -91,13 +91,13 @@ describe.skipIf(!TOKEN_FIXTURE)("token-usage goal gate on the fixture", () => {
   markedGateTest("part1: validator prompt within 40% of today", () => {
     gateAssertions(() => { expect(chars.validator).toBeLessThanOrEqual(Math.floor(0.4 * TODAY_CHARS.validator)); });
   });
-  markedGateTest("part1: writer prompt within 80% of today", () => {
+  gateTest("part1: writer prompt within 80% of today", () => {
     gateAssertions(() => { expect(chars.writer).toBeLessThanOrEqual(Math.floor(0.8 * TODAY_CHARS.writer)); });
   });
-  markedGateTest("part1: auditor prompt within 80% of today", () => {
+  gateTest("part1: auditor prompt within 80% of today", () => {
     gateAssertions(() => { expect(chars.auditor).toBeLessThanOrEqual(Math.floor(0.8 * TODAY_CHARS.auditor)); });
   });
-  markedGateTest("part1: reviser prompts within 80% of today", () => {
+  gateTest("part1: reviser prompts within 80% of today", () => {
     gateAssertions(() => { expect(chars.reviser).toBeLessThanOrEqual(Math.floor(0.8 * TODAY_CHARS.reviser)); });
   });
 
@@ -117,7 +117,7 @@ describe.skipIf(!TOKEN_FIXTURE)("token-usage goal gate on the fixture", () => {
 
   // Part 2. Spec: "Projector baseline JSON and the composer's current-state candidate list (the
   // selector's input, captured by a test selector): none of the 75 appears; the 2 closed-key facts do appear."
-  markedGateTest("part2: projector baseline carries none of the 75", () => {
+  gateTest("part2: projector baseline carries none of the 75", () => {
     const baselineKeys = settlementBaseline(prompts.projector).currentState.facts.map(factKey);
     gateAssertions(() => { expect(baselineKeys.filter((key) => SUPERSEDED.has(key))).toEqual([]); });
   });
@@ -125,7 +125,7 @@ describe.skipIf(!TOKEN_FIXTURE)("token-usage goal gate on the fixture", () => {
     const baselineKeys = settlementBaseline(prompts.projector).currentState.facts.map(factKey);
     gateAssertions(() => { expect([...CLOSED].filter((key) => !baselineKeys.includes(key))).toEqual([]); });
   });
-  markedGateTest("part2: selector candidates carry none of the 75", () => {
+  gateTest("part2: selector candidates carry none of the 75", () => {
     const keys = prompts.currentStateCandidates.flatMap((candidate) => excerptFactKeys(candidate.excerpt));
     if (keys.length !== prompts.currentStateCandidates.length) throw new Error("A candidate excerpt has no fact key");
     gateAssertions(() => { expect(keys.filter((key) => SUPERSEDED.has(key))).toEqual([]); });
@@ -135,7 +135,7 @@ describe.skipIf(!TOKEN_FIXTURE)("token-usage goal gate on the fixture", () => {
     gateAssertions(() => { expect([...CLOSED].filter((key) => !keys.includes(key))).toEqual([]); });
   });
   // Spec: "Writer prompt: none of the 75 appears."
-  markedGateTest("part2: writer prompt carries none of the 75", () => {
+  gateTest("part2: writer prompt carries none of the 75", () => {
     const keys = excerptFactKeys(userText(prompts.writer));
     if (keys.length === 0) throw new Error("Writer prompt carries no current-state fact");
     gateAssertions(() => { expect(keys.filter((key) => SUPERSEDED.has(key))).toEqual([]); });

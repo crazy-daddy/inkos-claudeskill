@@ -5,6 +5,7 @@ import { StateCorrectionToolSchema, StateValidationToolSchema, StateProjectionRe
 import type { Observation } from "../models/observation.js";
 import { numberReviewSource, resolveObservationSources } from '../models/observation.js';
 import type { RuntimeStateSnapshot } from '../state/state-reducer.js';
+import { isActiveFact } from '../state/state-projections.js';
 
 export interface ValidationResult {
   readonly failureCode?: string;
@@ -118,7 +119,7 @@ ${chapterContent}`;
     const targets=[
       ...proposed.currentState.facts.map((after,index)=>({
         id:`fact-${index}`,kind:'state',
-        active:after.validUntilChapter===null||after.validUntilChapter>=proposed.currentState.chapter,
+        active:isActiveFact(after,proposed.currentState.chapter),
         before:previous.currentState.facts.find(fact=>fact.subject===after.subject&&fact.predicate===after.predicate&&fact.validFromChapter===after.validFromChapter),
         after,
       })),

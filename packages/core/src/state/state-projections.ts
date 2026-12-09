@@ -1,8 +1,38 @@
 import type {
   ChapterSummariesState,
+  CurrentStateFact,
   CurrentStateState,
   HooksState,
 } from "../models/runtime-state.js";
+
+/** A fact is current at `chapter` while it has no end or ends at or after that chapter. */
+export function isActiveFact(fact: CurrentStateFact, chapter: number): boolean {
+  return fact.validUntilChapter === null || fact.validUntilChapter >= chapter;
+}
+
+/**
+ * The facts a prompt needs at `chapter`: every active fact, plus, for each
+ * subject+predicate with no active fact, its latest expired fact (the later
+ * one in stored order on a tie). `index` is the position in `facts`, and the
+ * result keeps stored order. Storage is unchanged: expired facts stay stored.
+ */
+export function promptFacts(
+  facts: ReadonlyArray<CurrentStateFact>,
+  chapter: number,
+): Array<{ fact: CurrentStateFact; index: number }> {
+  const key = (fact: CurrentStateFact) => `${fact.subject}\u0000${fact.predicate}`;
+  const liveKeys = new Set(facts.filter((fact) => isActiveFact(fact, chapter)).map(key));
+  const latestClosed = new Map<string, number>();
+  facts.forEach((fact, index) => {
+    if (liveKeys.has(key(fact))) return;
+    const kept = latestClosed.get(key(fact));
+    if (kept === undefined || (fact.validUntilChapter ?? 0) >= (facts[kept]!.validUntilChapter ?? 0)) latestClosed.set(key(fact), index);
+  });
+  const keptClosed = new Set(latestClosed.values());
+  return facts.flatMap((fact, index) => (
+    isActiveFact(fact, chapter) || keptClosed.has(index) ? [{ fact, index }] : []
+  ));
+}
 
 export function renderHooksProjection(
   state: HooksState,
@@ -91,7 +121,7 @@ export function renderCurrentStateProjection(
         "| --- | --- | --- | --- | --- |",
       ];
   const facts = state.facts
-    .filter((fact) => fact.validUntilChapter === null || fact.validUntilChapter >= state.chapter)
+    .filter((fact) => isActiveFact(fact, state.chapter))
     .sort((left, right) => (
       left.subject.localeCompare(right.subject)
       || left.predicate.localeCompare(right.predicate)
