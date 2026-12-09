@@ -76,7 +76,8 @@ Every gate test uses the vitest helpers in `packages/core/src/__tests__/helpers/
   - `part3: keeping every receipt reproduces the stored chapter state`: `expect(stateOf(output.runtimeStateSnapshot)).toEqual(stateOf(fx.snapshot11))`, `stateOf = s => ({ currentState: s.currentState, hooks: s.hooks, chapterSummaries: s.chapterSummaries })`
   - `part3: recording one changed fact changes only that fact`: `expect(factDifferences(fx.snapshot11, output.runtimeStateSnapshot)).toEqual([{ key: factKey(K), object: K.object + " (revised)" }])`, `K` being the first chapter-11 fact of `fx.snapshot11` in stored order
   - Printed, not asserted: settle count and total projector characters of the accepting one-paragraph case, next to `TODAY_CHARS.projector` (today: 1 full settle).
-- Fails today with: written by Task 12 (each marked test's failing line, on the helper that still runs one full settle).
+- Fails today with (Task 12, engine f92b703 + lean gate commit 10ebbc5, fixture): no Selected Context: `expected true to be false`; within 35%: `expected 166002 to be less than or equal to 92833`; rejected lean: `expected [ 'full', 'lean' ] to deeply equal [ 'lean', 'full' ]`; WORKER_SCHEMA_INVALID: `expected [ 'full' ] to deeply equal [ 'lean', 'full' ]`; usage limit propagates: `expected undefined to be 'CLAUDE_CODE_USAGE_LIMIT'`; no further settle: `expected 1 to be +0`; keeping every receipt: the stored and resulting states differ (deep-equal fails); one changed fact: 35 fact differences, expected 1.
+- Wave 2 correction (towards "when the fake validator rejects the lean result, one full projection runs"): the two fallback zones compare the settle sequence, `expect(settles).toEqual(["lean", "full"])`, instead of `expect(fullSettles).toBe(1)`. Today's code runs exactly one full settle, so the plan's zone passed without the lean pass and could not be red. The sequence includes "one full settle" and adds that the lean pass ran first.
 - Planted violation: `settleRevisedChapter` always calls `settleChapterState`. The two prompt tests go red.
 - Differs from the spec wording: the size basis waits on Question 2. "Full projection prompt" has two readings; 2A reads it as today's, like the other size limits.
 
@@ -88,7 +89,7 @@ Every gate test uses the vitest helpers in `packages/core/src/__tests__/helpers/
 - Fails today with (Task 3, on 5b2523c + gate commit 434b43c): `part4: child env gets the 5-minute cache tier`: `CLAUDE_CODE_PROMPT_CACHE_TTL` is undefined, expected "5m". `part4: no request after the accepted submit`: 2 `response` events, expected 1. `part4: usage is the per-message-id sum`: onUsage reports 1000/200 (the fake's `result` line), expected 200/40 (2 messages × 100/20; after C2, 1 message → 100/20). `part4: both skill copies carry the two C4 rules`: `[[false,false],[false,false]]`. The unmarked override, "done" and byte-identical tests pass.
 - Planted violation: `childEnv` always sets `5m` (the override tests go red); no kill after submit (the second-request test goes red).
 - Differs from the spec wording: the two C4 rules are checked as the exact sentences fixed in Task 3.
-- Wave 2 correction (freeze edit 3, towards "per-message-id sum"): the shared `submitStep` script's first response becomes `{ text: "Submitting.", toolCalls: [<valid submit>] }`, so it emits two assistant lines with one message id. Per-line summing then gives 200/40 and fails; per-id gives 100/20. Task 15 makes this edit and nothing else in the file.
+- Wave 2 correction (freeze edit 3, towards "per-message-id sum"): the shared `submitStep` script's first response becomes `{ text: "Submitting.", toolCalls: [<valid submit>] }`, so it emits two assistant lines with one message id. Per-line summing then gives 200/40 and fails; per-id gives 100/20. Task 15 makes this edit and nothing else in the file. Observed after the edit on today's code: onUsage reports 1000/200 (the `result` line), expected 100/20.
 
 ### Part 5: Operator's real run
 
@@ -151,17 +152,17 @@ Gate file names used below: **gate file** = `packages/core/src/__tests__/token-u
 - Consumes: `isActiveFact(fact: CurrentStateFact, chapter: number): boolean` (`state/state-projections.ts`).
 - Produces: the validator's user JSON `{ chapter, targets, unchangedActive, sources }`, where `targets` holds only changed or new targets (ids unchanged: `fact-<index>`, `hook-<index>` over the full proposed lists) and `unchangedActive: Array<{ id: string; subject: string; predicate: string; object: string }>`.
 
-- [ ] Write failing tests in `state-validator.test.ts`, each with an HTTP stub that records the request and submits `submit_state_validation` (pattern: `state-authority-recovery.test.ts:16-38`). Previous: facts A (active, unchanged), B (expired before the chapter, unchanged), C (active, closed by this chapter: `validUntilChapter` null → chapter−1), hook H1 unchanged, H2 changed. Proposed adds D (new).
+- [x] Write failing tests in `state-validator.test.ts`, each with an HTTP stub that records the request and submits `submit_state_validation` (pattern: `state-authority-recovery.test.ts:16-38`). Previous: facts A (active, unchanged), B (expired before the chapter, unchanged), C (active, closed by this chapter: `validUntilChapter` null → chapter−1), hook H1 unchanged, H2 changed. Proposed adds D (new).
   - `validator targets hold only changed or new records`: `expect(input.targets.map(t => t.id)).toEqual([<id of C>, <id of D>, <id of H2>])` (ids as in the full proposed lists).
   - `validator lists unchanged active facts by id`: `expect(input.unchangedActive).toEqual([{ id: <id of A>, subject: A.subject, predicate: A.predicate, object: A.object }])`.
   - `validator accepts a correction to an unchanged active fact`: the stub records `record_state_correction` with `targetId` = A's id, then submits it; expect one observation with code `state-reconciliation:<id of A>`.
   - `validator accepts a correction to an unchanged expired fact id`: same with B's id (`record` still checks the full list).
   - `validator system prompt explains unchangedActive`: the system message contains the exact sentence below.
-- [ ] Run `pnpm --filter @actalk/inkos-core exec vitest run src/__tests__/state-validator.test.ts`; expect the new tests to FAIL.
-- [ ] Implement in `validateProjection`: build the full `targets` list exactly as today; `changed = targets.filter(t => t.before === undefined || !isDeepStrictEqual(t.before, t.after))` (`node:util`); `unchangedActive` from fact targets that are unchanged and `active`. Send `JSON.stringify({ chapter, targets: changed, unchangedActive, sources })`. Append to the system prompt, right after "Each target has an exact proposed record (after) and its corresponding baseline (before), if any.", the spec's sentence: `unchangedActive lists current facts the projection did not change; a correction may target one of them by id when the chapter changes it.` `record` keeps looking up the full `targets`.
-- [ ] Update `state-authority-recovery.test.ts:47` to read unchanged active facts from `unchangedActive` (spec, "Tests whose expectations change"). Run it and `state-validator.test.ts`; expect PASS.
-- [ ] Fixture run of the gate file. Expected to graduate: `part2: validator carries none of the 77` and `part1: validator prompt within 40% of today` (estimate 0.38). If the size test stays XFAIL, write its observed ratio under "Blocks" and go on; do not cut more validator text.
-- [ ] Commit `perf(core): validator sees changed records and an id list of unchanged facts`.
+- [x] Run `pnpm --filter @actalk/inkos-core exec vitest run src/__tests__/state-validator.test.ts`; expect the new tests to FAIL.
+- [x] Implement in `validateProjection`: build the full `targets` list exactly as today; `changed = targets.filter(t => t.before === undefined || !isDeepStrictEqual(t.before, t.after))` (`node:util`); `unchangedActive` from fact targets that are unchanged and `active`. Send `JSON.stringify({ chapter, targets: changed, unchangedActive, sources })`. Append to the system prompt, right after "Each target has an exact proposed record (after) and its corresponding baseline (before), if any.", the spec's sentence: `unchangedActive lists current facts the projection did not change; a correction may target one of them by id when the chapter changes it.` `record` keeps looking up the full `targets`.
+- [x] Update `state-authority-recovery.test.ts:47` to read unchanged active facts from `unchangedActive` (spec, "Tests whose expectations change"). Run it and `state-validator.test.ts`; expect PASS.
+- [x] Fixture run of the gate file. Expected to graduate: `part2: validator carries none of the 77` and `part1: validator prompt within 40% of today` (estimate 0.38). If the size test stays XFAIL, write its observed ratio under "Blocks" and go on; do not cut more validator text.
+- [x] Commit `perf(core): validator sees changed records and an id list of unchanged facts`.
 
 ### Task 6: E3, shorter headings for current-state context (engine branch)
 
@@ -172,11 +173,11 @@ Gate file names used below: **gate file** = `packages/core/src/__tests__/token-u
 **Interfaces:**
 - Produces: for an entry whose `source` starts with `runtime/current_state#`, `renderNarrativeSelectedContext` renders exactly two lines: `### ${heading} ${index + 1}: ${entry.source}` and, when there is an excerpt, `- ${detailLabel}: ${entry.excerpt}`. Every other entry renders as today.
 
-- [ ] Write failing tests: `current-state entries render the source once in the heading` (`expect(text).toBe("### Context 1: runtime/current_state#3-x\n- detail: subject: A")` for one entry, `en`); `other entries keep the source line and reason` (an `story/author_intent.md` entry renders today's three lines).
-- [ ] Run them; expect FAIL. Implement. Run; expect PASS.
-- [ ] Run `source-selection.flow.test.ts` and fix any expectation that pins the old current-state rendering (intended change; list each in the commit body).
-- [ ] Fixture run of the gate file: every graduated test stays green; the auditor ratio must not rise (wave 1: 0.792).
-- [ ] Commit `perf(core): drop wrapper text from current-state context entries`.
+- [x] Write failing tests: `current-state entries render the source once in the heading` (`expect(text).toBe("### Context 1: runtime/current_state#3-x\n- detail: subject: A")` for one entry, `en`); `other entries keep the source line and reason` (an `story/author_intent.md` entry renders today's three lines).
+- [x] Run them; expect FAIL. Implement. Run; expect PASS.
+- [x] Run `source-selection.flow.test.ts` and fix any expectation that pins the old current-state rendering (intended change; list each in the commit body).
+- [x] Fixture run of the gate file: every graduated test stays green; the auditor ratio must not rise (wave 1: 0.792).
+- [x] Commit `perf(core): drop wrapper text from current-state context entries`.
 
 ### Task 7: E4, the two duplicates (engine branch)
 
@@ -190,12 +191,12 @@ Gate file names used below: **gate file** = `packages/core/src/__tests__/token-u
   - A section heading with `/(\d+)\s*[–—-]\s*(\d+)/` covers chapters from the first to the second number. A volume is current when one of its sections covers `chapter`.
   - No volume heading, or no current volume: return all sections unchanged. Otherwise return the sections before the first volume heading plus the current volume's sections, in order.
 
-- [ ] Write failing tests in `volume-sections.test.ts`: `keeps only the current volume` (two volumes with `### Chapters 1–10` / `### Chapters 11–22` and `### Chapters 41–55`; chapter 11 → the first volume's three sections); `keeps everything without volume headings`; `keeps everything when no range covers the chapter`; `keeps sections before the first volume`; `reads Chinese volume headings` (`## 第二卷` … `### 第41-55章`).
-- [ ] Run; expect FAIL. Implement. Run; expect PASS.
-- [ ] E4 b: in `selectOutlineSectionEntries`, when `params.kind === "volume-map"`, pass `splitMarkdownSections(params.content)` through `currentVolumeSections(…, params.plan.intent.chapter)` before building candidates. Composer grows by at most 3 lines (it is over 800 already; no other growth there).
-- [ ] E4 a: in `buildSettlerGovernedControlBlock`, render `contextPackage.selectedContext.filter(entry => entry.source !== "runtime/chapter_memo")`, as the reviser already does (`reviser.ts:156`). The memo stays in `## Chapter Control Inputs` through `chapterIntent`.
-- [ ] Fixture run of the gate file. Expected to graduate: `part1: E4 a occurs once`, `part1: E4 b occurs once`. Planted violations: drop the filter (E4 a red); return `sections` unchanged from `currentVolumeSections` (E4 b red).
-- [ ] Engine check (fixture unset) green. Commit `perf(core): send one copy of the chapter memo and only the current volume`.
+- [x] Write failing tests in `volume-sections.test.ts`: `keeps only the current volume` (two volumes with `### Chapters 1–10` / `### Chapters 11–22` and `### Chapters 41–55`; chapter 11 → the first volume's three sections); `keeps everything without volume headings`; `keeps everything when no range covers the chapter`; `keeps sections before the first volume`; `reads Chinese volume headings` (`## 第二卷` … `### 第41-55章`).
+- [x] Run; expect FAIL. Implement. Run; expect PASS.
+- [x] E4 b: in `selectOutlineSectionEntries`, when `params.kind === "volume-map"`, pass `splitMarkdownSections(params.content)` through `currentVolumeSections(…, params.plan.intent.chapter)` before building candidates. Composer grows by at most 3 lines (it is over 800 already; no other growth there).
+- [x] E4 a: in `buildSettlerGovernedControlBlock`, render `contextPackage.selectedContext.filter(entry => entry.source !== "runtime/chapter_memo")`, as the reviser already does (`reviser.ts:156`). The memo stays in `## Chapter Control Inputs` through `chapterIntent`.
+- [x] Fixture run of the gate file. Expected to graduate: `part1: E4 a occurs once`, `part1: E4 b occurs once`. Planted violations: drop the filter (E4 a red); return `sections` unchanged from `currentVolumeSections` (E4 b red).
+- [x] Engine check (fixture unset) green. Commit `perf(core): send one copy of the chapter memo and only the current volume`.
 
 ### Task 8: Projector limit, by Question 1 (engine branch)
 
@@ -203,11 +204,11 @@ Gate file names used below: **gate file** = `packages/core/src/__tests__/token-u
 **Rests on:** none
 **Files:** 1A: modify `packages/core/src/agents/writer.ts` (`buildSettlerGovernedControlBlock`); test `packages/core/src/__tests__/settler-control-block.test.ts` (create). 1B: modify the gate file (the projector limit constant only).
 
-- [ ] Read the operator's ruling on Question 1 under "Rulings". Without one, stop and write a "Blocks" entry.
-- [ ] 1A. Write the failing test `projector control block leaves out current-state entries` (a context package with one `runtime/current_state#1-a` entry and one `story/author_intent.md` entry; the rendered block names the second and not the first). It reaches the private method through `settleChapterState` with a request-recording stub, as in `state-authority-recovery.test.ts`. Run; expect FAIL. Extend the Task 7 filter with `&& !entry.source.startsWith("runtime/current_state#")`. Run; expect PASS.
-- [ ] 1B. Change only the projector test's factor from `0.6` to `0.65`, with a comment quoting the ruling's date. This is the operator's change to the frozen gate, so the commit names the ruling.
-- [ ] Fixture run of the gate file. 1A: expect `part1: projector prompt within 60% of today` to graduate (estimate 0.52). 1B: expect it to graduate at 0.65 (estimate 0.625). If it stays XFAIL, record the ratio under "Blocks" and go on; the planted violation for the graduated test is `promptFacts` returning every fact.
-- [ ] Commit `perf(core): projector reads current facts from its baseline only` (1A) or `test(core): projector limit 0.65 by operator ruling` (1B).
+- [x] Read the operator's ruling on Question 1 under "Rulings". Without one, stop and write a "Blocks" entry.
+- [x] 1A. Write the failing test `projector control block leaves out current-state entries` (a context package with one `runtime/current_state#1-a` entry and one `story/author_intent.md` entry; the rendered block names the second and not the first). It reaches the private method through `settleChapterState` with a request-recording stub, as in `state-authority-recovery.test.ts`. Run; expect FAIL. Extend the Task 7 filter with `&& !entry.source.startsWith("runtime/current_state#")`. Run; expect PASS.
+- [x] 1B. Change only the projector test's factor from `0.6` to `0.65`, with a comment quoting the ruling's date. This is the operator's change to the frozen gate, so the commit names the ruling.
+- [x] Fixture run of the gate file. 1A: expect `part1: projector prompt within 60% of today` to graduate (estimate 0.52). 1B: expect it to graduate at 0.65 (estimate 0.625). If it stays XFAIL, record the ratio under "Blocks" and go on; the planted violation for the graduated test is `promptFacts` returning every fact.
+- [x] Commit `perf(core): projector reads current facts from its baseline only` (1A) or `test(core): projector limit 0.65 by operator ruling` (1B).
 
 ### Task 9: E6, expire by id and short receipts (engine branch)
 
@@ -225,17 +226,17 @@ Gate file names used below: **gate file** = `packages/core/src/__tests__/token-u
   - `export function settlementDelta(chapter: number, changes: SettlementChanges, result: Static<typeof SettlementSelectionSchema>): RuntimeStateDelta` in `settler-tool.ts`, the `RuntimeStateDeltaSchema.parse` now inline at `writer.ts:380-393`.
   - `export function buildSettlementBaseline(baseline: RuntimeStateSnapshot, chapterNumber: number, allowNewHooks: boolean): { text: string; baselineFacts: Array<{ fact: CurrentStateFact; index: number }> }` in `settler-prompts.ts`. `text` is today's `\n\n## Settlement baseline\n…` block with each fact serialised as `{ id: \`f${index + 1}\`, ...fact }`; `baselineFacts` is the `promptFacts` result it used.
 
-- [ ] Write failing tests:
+- [x] Write failing tests:
   - `recorded-inputs.test.ts`: `receipt carries the label, not the input` (`expect(details).toEqual({ changeId: 1, operation: "t", label: "L" })`); `receipt without a label names the operation only`.
   - `settler-tool.test.ts`: `expire_chapter_fact maps a baseline id to its selector` (baseline facts at stored indexes 0 and 4; `{ factId: "f5" }` then `selectedChanges([1])` gives `factOps.expire` `[{ subject, predicate, object }]` of index 4); `an unknown fact id is refused` (the tool's execute rejects with `code: "STATE_FACT_ID_UNKNOWN"`); `receipts label each settlement operation` (`record_chapter_fact` → `"<subject> / <predicate>"`, `expire_chapter_fact` → the fact id, `update_existing_hook` and `record_hook_transition` → the hookId, `propose_new_hook` → its type).
   - `settler-tool.test.ts`: `the settlement baseline gives each fact its stored id` (`buildSettlementBaseline` on facts where an expired one is dropped; the kept fact at stored index 2 has `id: "f3"`).
-- [ ] Run; expect FAIL. Implement:
+- [x] Run; expect FAIL. Implement:
   - `expire_chapter_fact`: parameters `Type.Object({ factId: Type.String({ minLength: 1 }) })`; description `End a baseline fact, by its id, that this chapter ends with no replacement. Recording a new value for the same subject and predicate closes the old one; expire only facts that end with no replacement.`; an unknown id throws `Object.assign(new Error(\`No fact with this ID exists in the settlement baseline: ${id}\`), { code: "STATE_FACT_ID_UNKNOWN", factId: id })`; a known id pushes `{ subject, predicate, object }` of that fact into `factOps.expire`.
   - `buildSettlerSystemPrompt`: append to the English prompt ` Recording a new value for the same subject and predicate closes the old one; expire only facts that end with no replacement.` and to the Chinese one `为同一主体和谓词记录新值会关闭旧值；只有事实结束且没有新值时才使用 expire_chapter_fact。`, both before `${fullCast}`.
   - `writer.ts` `settle`: use `buildSettlementBaseline` for the appended block and pass its `baselineFacts` to `createSettlementTools`; build the delta with `settlementDelta`.
-- [ ] Run the new tests, `state-authority-recovery.test.ts`, `longform-harness.flow.test.ts`, the `play-*` tests and `superseded-hooks.flow.test.ts`; expect PASS. A test that pinned an echoed receipt input is an intended change; list it in the commit body.
-- [ ] Fixture run of the gate file: every graduated test stays green (part 2's baseline parser ignores the added `id`).
-- [ ] Commit `perf(core): expire facts by baseline id and return short receipts`.
+- [x] Run the new tests, `state-authority-recovery.test.ts`, `longform-harness.flow.test.ts`, the `play-*` tests and `superseded-hooks.flow.test.ts`; expect PASS. A test that pinned an echoed receipt input is an intended change; list it in the commit body.
+- [x] Fixture run of the gate file: every graduated test stays green (part 2's baseline parser ignores the added `id`).
+- [x] Commit `perf(core): expire facts by baseline id and return short receipts`.
 
 ### Task 10: E5 core, the correction pass (engine branch)
 
@@ -257,16 +258,16 @@ Gate file names used below: **gate file** = `packages/core/src/__tests__/token-u
   - `WriterAgent.settleCorrectionState(input: SettleCorrectionInput): Promise<WriteChapterOutput>`: loads the baseline exactly as `settleChapterState` does, calls `settleCorrection`, and builds the output with the same `buildRuntimeStateArtifactsFromSnapshot` call (`allowReapply`, `allowNewHooks` passed through). `validationFeedback` on the input is ignored.
 - `createSettlementTools` with `preissued`: before any tool runs, each preissued op is recorded in `RecordedInputs` in this order: fact upserts (`record_chapter_fact`), fact expires (`expire_chapter_fact`, change = the selector), hook upserts (`update_existing_hook`), mentions/resolves/defers (`record_hook_transition`, change = `{ hookId, operation }`), candidates (`propose_new_hook`). `preissuedReceipts` lists them as `{ changeId, operation, change }`, ids 1..n.
 
-- [ ] Write failing tests in `settler-correction.test.ts` (HTTP stub replying with OpenAI `tool_calls`, as `state-authority-recovery.test.ts:16-38`):
+- [x] Write failing tests in `settler-correction.test.ts` (HTTP stub replying with OpenAI `tool_calls`, as `state-authority-recovery.test.ts:16-38`):
   - `pre-issued receipts number the earlier operations 1..n`: `preissuedReceipts.map(r => [r.changeId, r.operation])` equals the order above for a delta with one of each.
   - `a new tool call after pre-issued receipts gets receipt n+1`.
   - `keeping every receipt reproduces the earlier delta`: stub submits `changeIds` 1..n; `settleCorrectionState(...).runtimeStateDelta` has the same `factOps` and `hookOps` as `previous` (fact upserts, expires, transitions).
   - `preissuedChanges turns created hooks into candidates` and `preissuedChanges drops created hooks when new hooks are not allowed` (Review focus 2).
   - `the correction prompt has no Selected Context or control block`: the user message contains `## Previous projection of this chapter` and neither `Selected Context` nor `## Chapter Control Inputs`.
   - `a revision trigger renders the changed passages` and `a validation trigger renders the observations` (exact headings above).
-- [ ] Run; expect FAIL. Implement. Keep `writer.ts` under 800 lines and each function under 50 (extract `loadSettleBaseline(input)` and `settledOutput(input, snapshot, settlement, usage, language)` from `settleChapterState` and reuse both).
-- [ ] Run the new tests and `state-authority-recovery.test.ts`; expect PASS. Engine check green.
-- [ ] Commit `feat(core): lean correction pass with pre-issued receipts`.
+- [x] Run; expect FAIL. Implement. Keep `writer.ts` under 800 lines and each function under 50 (extract `loadSettleBaseline(input)` and `settledOutput(input, snapshot, settlement, usage, language)` from `settleChapterState` and reuse both).
+- [x] Run the new tests and `state-authority-recovery.test.ts`; expect PASS. Engine check green.
+- [x] Commit `feat(core): lean correction pass with pre-issued receipts`.
 
 ### Task 11: E5 reconciliation retry (engine branch)
 
@@ -283,16 +284,16 @@ Gate file names used below: **gate file** = `packages/core/src/__tests__/token-u
   - `reconcileChapterStateAfterReview` sequence: correction pass (`trigger: { kind: "validation", feedback }`, `previous: params.failedDelta`, same baseline arguments as today's retry) → validate. Reconciled when consistent. Otherwise, or when the correction call throws a fallback error, one full `settleChapterState` with `validationFeedback: feedback` → validate → today's reconciled/unresolved result. Any other error propagates unchanged, with a comment naming the codes the catch handles (CONTRIBUTING.md:59). A validator error on the correction result returns `unresolved` as today's retry does, with no fallback settle.
 - `validateChapterTruthPersistence` widens its `writer` type the same way and passes `failedDelta: persistenceOutput.runtimeStateDelta`; the replay caller passes `failedDelta: output.runtimeStateDelta`.
 
-- [ ] Write failing tests in `chapter-state-recovery.test.ts` with `vi.fn` writers and validators:
+- [x] Write failing tests in `chapter-state-recovery.test.ts` with `vi.fn` writers and validators:
   - `reconciliation runs the correction pass first` (correction validates → `kind: "reconciled"`, `settleChapterState` not called, `settleCorrectionState` called once with `previous` = `failedDelta` and `trigger.kind === "validation"`).
   - `a rejected correction runs one full settle` (2 validations; `settleChapterState` once with `validationFeedback`).
   - `a schema-invalid correction runs one full settle` (`settleCorrectionState` rejects with `code: "WORKER_SCHEMA_INVALID"`).
   - `a usage-limit error propagates with no further settle` (`code: "CLAUDE_CODE_USAGE_LIMIT"`: rejects with that code; `settleChapterState` not called).
   - `a failed fallback is unresolved` (both validations reject → `kind: "unresolved"`; at most 2 settles inside the helper).
-- [ ] Run; expect FAIL. Implement; keep the helper functions under 50 lines.
-- [ ] Update the mocks in `state-authority-recovery.test.ts:43-53, 65-69` and `longform-harness.flow.test.ts:324` to add `settleCorrectionState` and to expect the retry to call it (spec, "Tests whose expectations change"). Run them; expect PASS.
-- [ ] Second demonstration (spec, Build step 1): in `chapter-state-recovery.test.ts`, `the smallest reconciliation retry` runs a real `WriterAgent` and `StateValidatorAgent` on an HTTP stub with a 2-fact baseline: the first validation rejects one fact, the correction keeps the other receipt and records the fix, the second validation accepts. Print the correction prompt's length next to the full prompt's.
-- [ ] Engine check green. Commit `feat(core): reconciliation retry uses the correction pass`.
+- [x] Run; expect FAIL. Implement; keep the helper functions under 50 lines.
+- [x] Update the mocks in `state-authority-recovery.test.ts:43-53, 65-69` and `longform-harness.flow.test.ts:324` to add `settleCorrectionState` and to expect the retry to call it (spec, "Tests whose expectations change"). Run them; expect PASS.
+- [x] Second demonstration (spec, Build step 1): in `chapter-state-recovery.test.ts`, `the smallest reconciliation retry` runs a real `WriterAgent` and `StateValidatorAgent` on an HTTP stub with a 2-fact baseline: the first validation rejects one fact, the correction keeps the other receipt and records the fix, the second validation accepts. Print the correction prompt's length next to the full prompt's.
+- [x] Engine check green. Commit `feat(core): reconciliation retry uses the correction pass`.
 
 ### Task 12: E5 revise path and gate part 3 (engine branch)
 
@@ -311,19 +312,19 @@ Gate file names used below: **gate file** = `packages/core/src/__tests__/token-u
     - `export async function settleRevisedChapter(params: RevisionSettleParams): Promise<{ output: WriteChapterOutput; validation: ValidationResult; recovery?: SettlementRetryResult["kind"] }>`. Sequence: when `leanRevisionRanges` gives ranges and `loadRuntimeStateSnapshotAtChapter({ bookDir, chapterNumber, language })` succeeds (any error from it means a full settle; comment says so, spec Q14), run `settleCorrectionState` with `previous = previousDeltaFromSnapshots(baselineSnapshot, stored, chapterNumber)` and `trigger: { kind: "revision", changedPassages: renderChangedPassages(ranges, language) }`, then validate; consistent → return. A fallback error or a rejecting validation → today's path: `settleChapterState` (with `baselineChapter: chapterNumber - 1`), validate, and when it is not consistent `reconcileChapterStateAfterReview` with `failedDelta` = that output's delta, returning `recovery` = its kind. Other errors propagate. All writer calls pass `baselineChapter: chapterNumber - 1`, as the runner does today.
   - Runner: the revise path calls `settleRevisedChapter` in place of lines 1070-1119, keeps its `.catch` decoration around that call (now also covering validation errors there; see Deviations), and keeps `preserveCanonicalRuntimeState` when `recovery === "unresolved"`. The runner grows by no more than 5 lines.
 
-- [ ] Gate first. Move lines 1070-1119 of `runner.ts` into `settleRevisedChapter` unchanged in behaviour (one full settle, validate, reconcile) and call it from the runner. Export the `token-fixture.ts` helpers listed above. Engine check green.
-- [ ] Write the lean gate file (fixture-gated, one shared `beforeAll` per case group). Quote the spec's part 3 sentence (Goal gate, Part 3) above each test. Setup:
+- [x] Gate first. Move lines 1070-1119 of `runner.ts` into `settleRevisedChapter` unchanged in behaviour (one full settle, validate, reconcile) and call it from the runner. Export the `token-fixture.ts` helpers listed above. Engine check green.
+- [x] Write the lean gate file (fixture-gated, one shared `beforeAll` per case group). Quote the spec's part 3 sentence (Goal gate, Part 3) above each test. Setup:
   - Open the fixture; `startStub()`; compose chapter 11 with `composeChapter11`. Revised text: `fx.chapter11.content` with its third non-empty paragraph's first sentence followed by ` She paused.`; `changedRanges` = that paragraph before and after.
   - Stub reply for projector requests: when the user text contains `## Previous projection of this chapter`, read the highest `"changeId":` value `n` and submit `submit_runtime_state_delta` with `changeIds` 1..n and the summary fields of `fx.snapshot11`'s chapter-11 row (`postSettlement: ""`). For full projection requests, submit `changeIds: []` with the same summary fields. Count `fullSettles` = projector requests without that heading.
   - Validator: an object `{ validate: vi.fn() }`, scripted per case (accept; reject then accept).
   - Error cases: a writer wrapper `{ settleChapterState: real.settleChapterState.bind(real), settleCorrectionState: () => Promise.reject(Object.assign(new Error("x"), { code })) }` with `code` `WORKER_SCHEMA_INVALID` or `CLAUDE_CODE_USAGE_LIMIT`.
   - "One changed fact" case: `K` = the first fact of `fx.snapshot11` with `validFromChapter === 11`, in stored order. First lean response records `record_chapter_fact` `{ subject: K.subject, predicate: K.predicate, object: K.object + " (revised)" }`; the second submits every pre-issued id except the receipt whose `change` equals K's subject, predicate and object (parsed from the `## Previous projection of this chapter` lines), plus `n + 1`. `factDifferences(a, b)` lists, by `factKey`, every fact whose `object` or `validUntilChapter` differs or that exists on one side only, as `{ key, object }` from `b`.
   - The eight tests and assertions are those under "Goal gate", Part 3, with `LEAN_LIMIT`/`LEAN_BASIS` by the ruling on Question 2 (without one, stop and write a "Blocks" entry).
-- [ ] Fixture run of the lean gate file: every test XFAIL (red inside its zone). Record each failing line under Part 3 "Fails today with". A setup failure is repaired until it is red inside its zone.
-- [ ] Write failing unit tests in `chapter-state-recovery.test.ts`: `previousDeltaFromSnapshots turns new facts into upserts`; `previousDeltaFromSnapshots expires a fact closed with no replacement`; `previousDeltaFromSnapshots keeps superseded notes single` (Review focus 3: re-applying the result to the baseline gives the stored hook); `leanRevisionRanges refuses rewrite and rework`; `leanRevisionRanges refuses changes over 30%`; `leanRevisionRanges falls back to the changed region`; `missing stored snapshot runs a full settle` (Review focus 1); `a rejected lean result is followed by today's full settle and single retry` (at most 4 settles: lean, full, correction, full).
-- [ ] Implement `changedRanges`, `previousDeltaFromSnapshots`, `leanRevisionRanges` and the lean branch of `settleRevisedChapter`. Run the unit tests; expect PASS.
-- [ ] Fixture run of the lean gate file: all eight XPASS and graduate. Planted violation: `settleRevisedChapter` always calls `settleChapterState`; the two prompt tests go red. Paste the printed settle count and projector characters into "Wave 2 result".
-- [ ] Engine check green; fixture runs of both gate files green; `node scripts/check-engine-branch.mjs claude/token-usage-engine` (from a cc-branch worktree) exits 0. Commit `feat(core): small revises settle through the correction pass`.
+- [x] Fixture run of the lean gate file: every test XFAIL (red inside its zone). Record each failing line under Part 3 "Fails today with". A setup failure is repaired until it is red inside its zone.
+- [x] Write failing unit tests in `chapter-state-recovery.test.ts`: `previousDeltaFromSnapshots turns new facts into upserts`; `previousDeltaFromSnapshots expires a fact closed with no replacement`; `previousDeltaFromSnapshots keeps superseded notes single` (Review focus 3: re-applying the result to the baseline gives the stored hook); `leanRevisionRanges refuses rewrite and rework`; `leanRevisionRanges refuses changes over 30%`; `leanRevisionRanges falls back to the changed region`; `missing stored snapshot runs a full settle` (Review focus 1); `a rejected lean result is followed by today's full settle and single retry` (at most 4 settles: lean, full, correction, full).
+- [x] Implement `changedRanges`, `previousDeltaFromSnapshots`, `leanRevisionRanges` and the lean branch of `settleRevisedChapter`. Run the unit tests; expect PASS.
+- [x] Fixture run of the lean gate file: all eight XPASS and graduate. Planted violation: `settleRevisedChapter` always calls `settleChapterState`; the two prompt tests go red. Paste the printed settle count and projector characters into "Wave 2 result".
+- [x] Engine check green; fixture runs of both gate files green; `node scripts/check-engine-branch.mjs claude/token-usage-engine` (from a cc-branch worktree) exits 0. Commit `feat(core): small revises settle through the correction pass`.
 
 ### Task 13: Merge the engine branch into the cc branch
 
@@ -331,9 +332,9 @@ Gate file names used below: **gate file** = `packages/core/src/__tests__/token-u
 **Rests on:** "The engine branch merges into the fork's `master` without conflicts"
 **Files:** merge commit on `claude/token-usage-cc`.
 
-- [ ] Push `claude/token-usage-engine`. On `claude/token-usage-cc`: `git merge --no-ff claude/token-usage-engine -m "merge: token-usage engine branch"`. A conflict is resolved in the merge commit, keeping the engine side upstream-shaped, and noted in "Wave 2 result".
-- [ ] `pnpm check` in a worktree: `check: passed`. Fixture runs of the gate file and the lean gate file on the cc branch: green (the cc branch's own worker path is not used by them).
-- [ ] Push `claude/token-usage-cc`.
+- [x] Push `claude/token-usage-engine`. On `claude/token-usage-cc`: `git merge --no-ff claude/token-usage-engine -m "merge: token-usage engine branch"`. A conflict is resolved in the merge commit, keeping the engine side upstream-shaped, and noted in "Wave 2 result".
+- [x] `pnpm check` in a worktree: `check: passed`. Fixture runs of the gate file and the lean gate file on the cc branch: green (the cc branch's own worker path is not used by them).
+- [x] Push `claude/token-usage-cc`.
 
 ### Task 14: C1, five-minute cache tier (cc branch)
 
@@ -341,9 +342,9 @@ Gate file names used below: **gate file** = `packages/core/src/__tests__/token-u
 **Rests on:** "Five minutes beats one hour for this workflow"
 **Files:** modify `packages/core/src/llm/claude-code/spawn.ts:122-127`.
 
-- [ ] In `childEnv`, after stripping, set `env.CLAUDE_CODE_PROMPT_CACHE_TTL = "5m"` unless the parent env sets any of `CLAUDE_CODE_PROMPT_CACHE_TTL`, `FORCE_PROMPT_CACHING_5M`, `ENABLE_PROMPT_CACHING_1H` (non-empty), with a comment citing the spec's C1 and Claude Code ≥ 2.1.242.
-- [ ] Run the cc gate file: `part4: child env gets the 5-minute cache tier` XPASS → graduate; the three override tests stay green. Planted violation (Task 3's): `childEnv` always sets `5m`; the override tests go red.
-- [ ] `node scripts/check-engine-branch.mjs claude/token-usage-engine` exits 0. Commit `perf(claude-code): five-minute prompt cache tier`.
+- [x] In `childEnv`, after stripping, set `env.CLAUDE_CODE_PROMPT_CACHE_TTL = "5m"` unless the parent env sets any of `CLAUDE_CODE_PROMPT_CACHE_TTL`, `FORCE_PROMPT_CACHING_5M`, `ENABLE_PROMPT_CACHING_1H` (non-empty), with a comment citing the spec's C1 and Claude Code ≥ 2.1.242.
+- [x] Run the cc gate file: `part4: child env gets the 5-minute cache tier` XPASS → graduate; the three override tests stay green. Planted violation (Task 3's): `childEnv` always sets `5m`; the override tests go red.
+- [x] `node scripts/check-engine-branch.mjs claude/token-usage-engine` exits 0. Commit `perf(claude-code): five-minute prompt cache tier`.
 
 ### Task 15: C2, end on submit (cc branch)
 
@@ -359,12 +360,12 @@ Gate file names used below: **gate file** = `packages/core/src/__tests__/token-u
   - `settle`: `failed = Boolean(control.guardError) || ((control.killed || code !== 0) && !control.finished)`; `recordRun` therefore records `ok: true` for a finished run.
   - `runChild` passes `afterCall: () => { if (session.hasSubmitted) child?.finish(); }`.
 
-- [ ] Part 4 correction first (see Goal gate, Part 4): change only `submitStep`'s first scripted response to `{ text: "Submitting.", toolCalls: [{ name: TOOL, args: VALID }] }`. Run the cc gate file: `part4: usage is the per-message-id sum` is still XFAIL, now with today's observed value; record it under Part 4.
-- [ ] Write failing tests: `mcp-server: afterCall runs once the tools/call reply is written`; `spawn: a finished run without a result line is not an error and sums usage per message id` (stream with two assistant lines of one id and one of another); `spawn: a finished run reports summed raw usage`; `worker: a kill after submit is recorded as done` (Review focus 4: ledger `steps 1, failedSteps 0`; a second tool call arriving after submit is answered with `WORKER_RESULT_ALREADY_FINALIZED` and does not throw).
-- [ ] Run; expect FAIL. Implement. Run; expect PASS.
-- [ ] Update the listed tests (spec, "Tests whose expectations change"): no second submit after the kill (the `WORKER_RESULT_ALREADY_FINALIZED` branch stays as a guard); runs ended after submit report the summed assistant usage instead of the fake's `result` line.
-- [ ] Run the cc gate file: `part4: no request after the accepted submit` and `part4: usage is the per-message-id sum` XPASS → graduate; `part4: the step is recorded as done` stays green. Planted violations: no `finish` after submit (the no-request test goes red); sum per assistant line instead of per id (the usage test goes red).
-- [ ] `pnpm check` green. Commit `perf(claude-code): end the run once the final submit is accepted`.
+- [x] Part 4 correction first (see Goal gate, Part 4): change only `submitStep`'s first scripted response to `{ text: "Submitting.", toolCalls: [{ name: TOOL, args: VALID }] }`. Run the cc gate file: `part4: usage is the per-message-id sum` is still XFAIL, now with today's observed value; record it under Part 4.
+- [x] Write failing tests: `mcp-server: afterCall runs once the tools/call reply is written`; `spawn: a finished run without a result line is not an error and sums usage per message id` (stream with two assistant lines of one id and one of another); `spawn: a finished run reports summed raw usage`; `worker: a kill after submit is recorded as done` (Review focus 4: ledger `steps 1, failedSteps 0`; a second tool call arriving after submit is answered with `WORKER_RESULT_ALREADY_FINALIZED` and does not throw).
+- [x] Run; expect FAIL. Implement. Run; expect PASS.
+- [x] Update the listed tests (spec, "Tests whose expectations change"): no second submit after the kill (the `WORKER_RESULT_ALREADY_FINALIZED` branch stays as a guard); runs ended after submit report the summed assistant usage instead of the fake's `result` line.
+- [x] Run the cc gate file: `part4: no request after the accepted submit` and `part4: usage is the per-message-id sum` XPASS → graduate; `part4: the step is recorded as done` stays green. Planted violations: no `finish` after submit (the no-request test goes red); sum per assistant line instead of per id (the usage test goes red).
+- [x] `pnpm check` green. Commit `perf(claude-code): end the run once the final submit is accepted`.
 
 ### Task 16: C3, cache layout (cc branch)
 
@@ -379,9 +380,9 @@ Gate file names used below: **gate file** = `packages/core/src/__tests__/token-u
   - `assertPromptFits` estimates every text block, not only the first.
   - The fake `claude` reads the system prompt from `--system-prompt-file` (and still accepts `--system-prompt`).
 
-- [ ] Write failing tests: `messages: each message is its own block`; `messages: the continue sentence ends the last block`; `spawn: the system prompt goes in a file`(args hold `--system-prompt-file` and no multi-line argument); `worker: the context check counts every text block` (a prompt whose second block alone exceeds the window is refused).
-- [ ] Run; expect FAIL. Implement. Update the listed tests (spec, "Tests whose expectations change"). Run; expect PASS.
-- [ ] `pnpm check` green; the cc gate file stays green. Commit `perf(claude-code): one cacheable block per message, system prompt from a file`.
+- [x] Write failing tests: `messages: each message is its own block`; `messages: the continue sentence ends the last block`; `spawn: the system prompt goes in a file`(args hold `--system-prompt-file` and no multi-line argument); `worker: the context check counts every text block` (a prompt whose second block alone exceeds the window is refused).
+- [x] Run; expect FAIL. Implement. Update the listed tests (spec, "Tests whose expectations change"). Run; expect PASS.
+- [x] `pnpm check` green; the cc gate file stays green. Commit `perf(claude-code): one cacheable block per message, system prompt from a file`.
 
 ### Task 17: C4, skill rules (cc branch)
 
@@ -389,9 +390,9 @@ Gate file names used below: **gate file** = `packages/core/src/__tests__/token-u
 **Rests on:** none
 **Files:** modify `.claude/skills/inkos/SKILL.md` and `packages/cli/assets/skills/inkos/SKILL.md` (byte-identical).
 
-- [ ] Under `## Running`, after the bullet about `write next`, `auto`, `revise` and `short run`, add two bullets holding exactly S1 and S2 (Task 3, in the record file): `Gather every change the user wants for a chapter into one \`inkos revise\` call, with all of them in the instruction text.` and `After a revise, report the audit notes and ask the user before running another revise for minor notes.` Copy the file byte for byte to the cli asset.
-- [ ] Run `packages/cli/src/__tests__/token-usage-skill-gate.test.ts`: `part4: both skill copies carry the two C4 rules` XPASS → graduate; the byte-identical test stays green. Planted violation: drop S2 from one copy (both tests go red).
-- [ ] `pnpm check` green; fixture runs of all three gate files green; `node scripts/check-engine-branch.mjs claude/token-usage-engine` exits 0. Commit `docs(skill): one revise per chapter`. Push `claude/token-usage-cc`.
+- [x] Under `## Running`, after the bullet about `write next`, `auto`, `revise` and `short run`, add two bullets holding exactly S1 and S2 (Task 3, in the record file): `Gather every change the user wants for a chapter into one \`inkos revise\` call, with all of them in the instruction text.` and `After a revise, report the audit notes and ask the user before running another revise for minor notes.` Copy the file byte for byte to the cli asset.
+- [x] Run `packages/cli/src/__tests__/token-usage-skill-gate.test.ts`: `part4: both skill copies carry the two C4 rules` XPASS → graduate; the byte-identical test stays green. Planted violation: drop S2 from one copy (both tests go red).
+- [x] `pnpm check` green; fixture runs of all three gate files green; `node scripts/check-engine-branch.mjs claude/token-usage-engine` exits 0. Commit `docs(skill): one revise per chapter`. Push `claude/token-usage-cc`.
 
 ### Task 18: `agg.py` chapter comparison (project files, not the repo)
 
@@ -402,12 +403,64 @@ Gate file names used below: **gate file** = `packages/core/src/__tests__/token-u
 **Interfaces:**
 - Produces: `python agg.py --window <name>=<startISO>,<endISO> [--window …] [dirs…]`. With windows, sessions are assigned to the window holding their first timestamp `t0`; for each window it prints `fmt(total)` plus a line `processed=<in + cw + out>` (unweighted), and for two windows the ratios `units <b>/<a>` and `processed <b>/<a>` (second over first). Without `--window`, the output is today's.
 
-- [ ] Build a scratch `~/.claude/projects`-shaped dir under `/tmp` with two session files of known usage (one per window), run with `--window ch11=…,… --window ch12=…,…` and `ROOT` pointed at the scratch dir (add `AGG_ROOT` env override for this), and check the printed numbers by hand: units use 1.25× for `ephemeral_5m` and 2× for `ephemeral_1h` writes.
-- [ ] Re-read the file ten seconds after writing. No commit (project file).
+- [x] Build a scratch `~/.claude/projects`-shaped dir under `/tmp` with two session files of known usage (one per window), run with `--window ch11=…,… --window ch12=…,…` and `ROOT` pointed at the scratch dir (add `AGG_ROOT` env override for this), and check the printed numbers by hand: units use 1.25× for `ephemeral_5m` and 2× for `ephemeral_1h` writes.
+- [x] Re-read the file ten seconds after writing. No commit (project file).
+
+## Wave 2 result
+
+Branches: `claude/token-usage-engine` (21bc2d2 → 4f53bb5, engine check green), `claude/token-usage-cc` (origin/master → engine merged d5c75d6 → C1 04b91df, C2 742426f, C3 ff944c5, C4 d42ccec, gate follow-up 47befc6).
+
+Fixture ratios after the wave (cc HEAD, chars of today): projector 0.626 (limit 0.65), validator 0.408 (limit 0.40, marked), writer 0.703, auditor 0.727, reviser 0.696 (limits 0.80), planner 0.537 (no limit). Lean one-paragraph revise: 1 settle (`[lean]`), 78491 projector characters, 0.296 of today's 265239 (today: 1 full settle).
+
+### Names
+
+- `agents/state-validator.ts`: user JSON `{ chapter, targets: <changed only>, unchangedActive: Array<{ id, subject, predicate, object }>, sources }`; module helpers `projectionTargets()`, `promptTargets()`.
+- `utils/volume-sections.ts`: `currentVolumeSections<T extends { readonly heading: string }>(sections: ReadonlyArray<T>, chapter: number): T[]`.
+- `agent/recorded-inputs.ts`: `RecordedInputs.tool(name, description, parameters, prepare, label?)`; receipts are `{ changeId, operation, label? }`.
+- `agents/settler-tool.ts`: `SettlementChanges = Pick<RuntimeStateDelta, "factOps" | "hookOps" | "newHookCandidates">`; `PreissuedReceipt { changeId; operation; change }`; `createSettlementTools(knownHookIds, allowNewHooks, baselineFacts: ReadonlyArray<BaselineFact>, preissued?: SettlementChanges)` → `{ tools, selectedChanges, preissuedReceipts }`; `settlementDelta(chapter, changes, result): RuntimeStateDelta`; `expire_chapter_fact` takes `{ factId }` (`f<index+1>`), unknown id → `STATE_FACT_ID_UNKNOWN`.
+- `agents/settler-prompts.ts`: `buildSettlementBaseline(baseline, chapterNumber, allowNewHooks): { text; baselineFacts: Array<{ fact; index }> }`.
+- `agents/settler-correction.ts`: `CorrectionTrigger = { kind: "revision"; changedPassages } | { kind: "validation"; feedback }`; `ChangedRange { before; after }`; `StructuredSubmit`; `renderChangedPassages(ranges, language)`; `preissuedChanges(previous, baseline, allowNewHooks): SettlementChanges`; `buildCorrectionUserPrompt({ chapterNumber, title, content, baselineBlock, receipts, trigger, … })`; `settleCorrection({ submit, maxTokens, book, bookRules, language, chapterNumber, title, content, baselineSnapshot, allowNewHooks?, previous, trigger, … })`.
+- `agents/writer.ts`: `SettleCorrectionInput extends SettleChapterStateInput { previous: RuntimeStateDelta; trigger: CorrectionTrigger }`; `WriterAgent.settleCorrectionState(input): Promise<WriteChapterOutput>`; private `loadSettleBaseline`, `settledOutput`.
+- `pipeline/chapter-state-recovery.ts`: `SettlementRetryParams.failedDelta: RuntimeStateDelta` (required); `CORRECTION_FALLBACK_CODES`; `isCorrectionFallbackError(error): boolean`; `RevisionSettleParams`, `RevisionSettleResult { output; validation; recovery? }`; `previousDeltaFromSnapshots(baseline, stored, chapter): RuntimeStateDelta`; `leanRevisionRanges({ mode, stored, revised, changedRanges? }): ReadonlyArray<ChangedRange> | undefined`; `settleRevisedChapter(params): Promise<RevisionSettleResult>`.
+- `ReviseOutput.changedRanges?: ReadonlyArray<ChangedRange>` (spot-fix sets it).
+- cc: `childEnv(maxOutputTokens)` sets `CLAUDE_CODE_PROMPT_CACHE_TTL=5m` unless one of `CACHE_TIER_ENV` is set; `ToolServerHandlers.afterCall?(): void`; `ClaudeRun.finish(): void`; `FINISH_GRACE_MS = 250`; `claudeArgs(input, mcpConfigArg, persist, systemPromptFile)`; `<scratch>/system-prompt.txt`.
+- Tests: `helpers/token-fixture.ts` exports `TODAY_CHARS`, `startStub`, `Stub`, `Reply`, `agentContext`, `composeChapter11`; fake `claude` logs `systemPrompt` at start; `FakeInvocation.responses`, `FakeInvocation.systemPrompt` (core and cli helpers, identical).
+- `/mnt/project-files/token-usage/analysis-scripts/agg.py`: `--window <name>=<startISO>,<endISO>` (repeatable), `AGG_ROOT` env.
+
+### Found
+
+- Graduated (task, planted violation used): part2 validator none of the 77 (T5, unfiltered targets); E4 a (T7, filter dropped); E4 b (T7, `currentVolumeSections` returns all); projector 0.65 (T8, `promptFacts` returns all → 0.884); part 3 all eight (T12, `settleRevisedChapter` → full settle only); part4 5-minute tier (T14, always 5m → override tests red); part4 no request after submit and per-message-id usage (T15, no `finish()` after submit); part4 C4 rules (T17, drop S2 from the asset copy). Final sweep on cc HEAD: each part's planted violation turns its tests red; part 6's scratch commit makes the script exit 1.
+- `worker: the context check counts every text block` passes on today's code (today's prompt is one block). It is red only against the new `toClaudePrompt` with the old check, which is how it was seen failing.
+- The smallest reconciliation retry: full prompt 2066 characters, correction prompt 2318 (feedback and receipts outweigh the control block in a 2-fact case; the savings appear at book size).
+
+### Mechanisms
+
+- T5: helpers `projectionTargets()`, `promptTargets()`.
+- T7: composer +2 lines (1093).
+- T8: the projector test's name still says 60%; only the factor changed, as the plan says.
+- T9: optional `label` on recorded tools; `baselineFactSelector`, `ExpireFactToolSchema`, `EXPIRE_DESCRIPTION`; error code `STATE_FACT_ID_UNKNOWN`; the expire sentence in the en and zh settler prompts.
+- T10: `settleCorrection` takes `maxTokens` (the plan's signature lacked it); `StructuredSubmit` typed explicitly (`submitStructured` is protected); `preissuedChanges` skips created hooks without type or payoff (the candidate schema needs them); log line "Phase 2: correcting…".
+- T11: `CORRECTION_FALLBACK_CODES`, `isCorrectionFallbackError`, helpers `retrySettleInput`, `correctionAttempt`, `validateRetry`, `logRetryObservations`; a warning when the correction falls back; the runner's revise caller passes `failedDelta`.
+- T12: `leanRevisionSettle`, `fullRevisionSettle`, `validateRevision`, `RevisionSettleResult`; a warning when the stored snapshot is missing; `longform-harness` spot-fix test asserts `changedRanges` (added assertion); `TODAY_CHARS` moved into `helpers/token-fixture.ts` (importing the gate file would re-register its tests); part 3 fallback zones corrected to the settle sequence (see Part 3).
+- T14: `CACHE_TIER_ENV`.
+- T15: kill at the child's next tool-result (`user`) line or after `FINISH_GRACE_MS`, not at once in `afterCall` (an immediate kill lost the reply); a finished run without a result line is not an error and sums per-message-id usage (`messageRawUsage`); stdout lines after finish are ignored (else the fake's late result line made usage nondeterministic); `FakeInvocation.responses`; cli `claude-code.flow` part 1 tests use `fakeRunTokens` (120 per answered request for a finished run). Changed assertions: worker tests "keeps the first valid result" and "accepts the first of two submissions" expect one successful call and no result line; worker usage 100/20/120, recover-output-limit usage 1100/220/1320.
+- T16: the fake reads `--system-prompt-file` at start and logs it; tests read `invocation.systemPrompt`.
+- 47befc6: provider gate part 6b (from the earlier provider plan, not in the spec's list) proves the composer step by its accepted submit call instead of a non-error result line; part 5 (in the spec's list) reads every text block.
+
+### Fallout
+
+1 file edited only to follow a moved signature (`superseded-hooks.flow.test.ts`, `createSettlementTools` 3rd argument). List: `git diff --name-only 21bc2d2...claude/token-usage-engine -- '*.test.ts'`.
+
+### Open
+
+- Validator size 0.408 > 0.40 (Blocks).
+- Studio radar/style runs still log no usage (known gap, no task).
 
 ## Later waves
 
 None: wave 2 is the last.
 
 ## Blocks
+
+- **Task 5, part 1 validator size (fired, plan's "If the size test stays XFAIL").** On the fixture the validator prompt is 77551 of 189957 characters, 0.408 against the 0.40 limit. `part1: validator prompt within 40% of today` keeps its marker and is red inside its zone (`expected 77551 to be less than or equal to 75982`). Breakdown: system 1751; targets 36081 (35 facts: 20 new + 15 closed by chapter 11; 7 hooks); `unchangedActive` 16401 (43 entries); sources 23263. The JSON is already compact. No validator text was cut beyond the spec (Task 5's rule). Decide item for the operator.
 
