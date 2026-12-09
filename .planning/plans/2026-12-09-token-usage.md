@@ -5,20 +5,23 @@
 
 ## For the operator
 
-### Plan written (2026-12-09)
+### Wave 1 built (2026-12-09)
 
-- **This plan builds:** wave 1 creates both branches, writes gate parts 1, 2, 4 and 6 against today's code, and builds E1 (expired facts out of the projector baseline, the composer candidates and so the writer prompt), measured on your book. Left after it: E2–E6 and the lean pass (gate part 3), then C1–C4 and the `agg.py` update. Those are planned in one more short session after wave 1, as the planning rules require a wave end after Build step 1.
-- **Goal gate:** 6 parts (5 is your manual run). Where they differ from the spec's wording:
-  - Parts 1–3 need the fixture, so they are skipped when `INKOS_TOKEN_FIXTURE` is unset, as the spec says. The builder must run them with it set at every wave end.
-  - Part 1's E4 checks are written only for duplicates Task 2 actually finds on your book. The others are reported as "not one".
-  - Part 4's skill check looks for two exact sentences that this plan fixes (Task 3).
-  - Part 6 is a script (`scripts/check-engine-branch.mjs`) on the cc branch, run at each wave end and by the reviewer. It is not part of `pnpm check`, because your local clone may lack the engine branch.
-- **Deviations:**
-  - Upstream 21bc2d2 has no `pnpm check` (`scripts/check.mjs` is a fork file). The engine branch's check is upstream's own build, typecheck, test and test:flows, all green on 21bc2d2 today. The cc branch keeps `pnpm check`, which runs the engine tests too after the merge.
-  - The gate helper (`__tests__/helpers/gate.ts`) exists only in the fork. The engine branch gets a byte-identical copy, so the later merge is clean.
-- **Assumptions checked:** the fixture numbers hold (snapshot 10: 135 facts, 58 active, 77 expired, 75 on a live key, 2 closed keys, both `validUntilChapter` 9; snapshot 11: 155/63/92, 20 facts from chapter 11; hooks 25 → 26). None of the spec's six fallback rows can be settled before the build or your run, so all stay open.
-- **Questions:** none.
-- **Next:** start `harness:build` with this plan's path. Tell that session it may push both `claude/token-usage-engine` and `claude/token-usage-cc`, because a build session usually gets only one branch.
+- **Held:** the wave review found test guards and two stricter gate checks I had not listed up front. They only make the checks stricter, but the rules want your OK before wave 2 is planned.
+  - Yes (recommended): keep them. Wave 2 is planned against the stricter checks: the validator check also reads id-only lists (E2's planned `unchangedActive`), and the doubled-control-text check counts every memo section, not just the goal.
+  - No: go back to the plan's original, looser wording for those two checks.
+- **Works now:** nothing you can use yet; this is engine work on a branch. Expired facts no longer go into prompts. On your book (chapter 11, baseline chapter 10) the projector's state baseline shrinks from 72k to 39k characters (135 facts down to 60: 58 current plus the 2 closed ones). Whole prompts are now at 0.71 (projector), 0.77 (writer), 0.79 (auditor), 0.77 (reviser) and 0.79 (planner) of today's size.
+- **Goal gate:** parts 2 and 6 hold their checks; 6 of the 15 marked tests have passed and are now plain tests (writer, auditor and reviser sizes; "none of the 75" in the projector baseline, the selector candidates and the writer). Still open, for wave 2: projector size (needs 0.60), validator size and validator stale facts (E2), the two duplicates E4 cuts, all `claude -p` checks (C1, C2, C4), and part 3 (lean pass, written in wave 2). Part 5 is your run.
+  - Part 1 measures prompt text only, not tool descriptions. Part 4's skill check looks for the two exact sentences fixed in the plan. Part 6 is `scripts/check-engine-branch.mjs` on the cc branch.
+- **Decide:**
+  1. Should part 1 also count tool descriptions? Recommended: no, keep counting message text only, as the plan measured it. Yes means re-measuring today's numbers with tools included, and wave 2 can't move text into tool descriptions without it showing.
+- **Approve:** nothing.
+- **Confirm:**
+  - The duplicate checks: the chapter goal and the memo are sent twice to the projector, and volumes 2–4 of `volume_map.md` reach the projector and writer. Wave 2 cuts both. `author_intent.md` is not doubled, so wave 2 leaves it alone.
+  - The auditor passes its 80% limit with little room (79.2%), so wave 2 must not add text to the auditor's prompt.
+- **Blocked:** nothing.
+- **Review:** ready after two fix cycles (1 critical, 2 major fixed, all in gate tests). It checked 12 unlisted mechanisms and found 4 of them itself.
+- **Next:** start `harness:plan` with this plan's path for wave 2, after answering Held and Decide.
 
 ## Rulings
 
@@ -216,7 +219,7 @@ C4 sentences, exact (wave 2 adds them to both skill copies):
 
 ## Wave 1 result
 
-Branches: `claude/token-usage-engine` (21bc2d2 → 8672ced Task 1, 6c02171 Task 2, 9a0190c Task 4, review fixes c462159, e9b2ebb, d848105, 667c52a), `claude/token-usage-cc` (5b2523c → 434b43c Task 3). The engine branch is not merged into the cc branch yet (wave 2). Records on `claude/project-thread-losgjm`.
+Branches: `claude/token-usage-engine` (21bc2d2 → 8672ced Task 1, 6c02171 Task 2, 9a0190c Task 4, review fixes c462159, e9b2ebb, d848105, 667c52a, a5ac2d1), `claude/token-usage-cc` (5b2523c → 434b43c Task 3). The engine branch is not merged into the cc branch yet (wave 2). Records on `claude/project-thread-losgjm`.
 
 ### Names
 
@@ -272,8 +275,11 @@ Branches: `claude/token-usage-engine` (21bc2d2 → 8672ced Task 1, 6c02171 Task 
 - `estimateSelectedContextTokens` (composer) leaves out `reason` for `runtime/current_state#` sources (Task 4 step; E3 drops the rendered reason in wave 2).
 - New import edges: `state/state-reducer.ts` and `agents/state-validator.ts` import `isActiveFact` from `state/state-projections.ts`.
 - Extra unit test `promptFacts treats a fact valid until the chapter as active`.
-- Setup guards in `token-usage-gate.flow.test.ts` beyond the plan's list (plain `Error`, outside every zone; found by the review): `settlementBaseline` throws when the projector prompt has no `## Settlement baseline` or no JSON line; selector candidates must each yield one fact key; the writer prompt must carry at least one fact excerpt; the fixture must hold at least one fact closed by chapter 11; the projector baseline must hold more facts than the 2 closed-key ones (review fix d848105); the chapter-11 memo must have sections (E4 a); `validatorFactKeys` throws on an unknown `fact-<n>` id and on any listed entry with fact fields or a `fact…` id it cannot resolve (fails closed, 667c52a).
+- Setup guards in `token-usage-gate.flow.test.ts` beyond the plan's list (plain `Error`, outside every zone; found by the review): `settlementBaseline` throws when the projector prompt has no `## Settlement baseline` or no JSON line; selector candidates must each yield one fact key; the writer prompt must carry at least one fact excerpt; the fixture must hold at least one fact closed by chapter 11; the projector baseline must hold more facts than the 2 closed-key ones (review fix d848105); the chapter-11 memo must have sections, each with a prose line (E4 a, a5ac2d1); `validatorFactKeys` throws on an unknown `fact-<n>` id and on any listed entry with fact fields or a `fact…` id it cannot resolve (fails closed, 667c52a).
 - Gate corrections after the wave review (towards the spec's wording, assertions added, none removed): `part2: validator carries none of the 77` now reads every `fact-<n>` id in any other array of the validator's user JSON (E2's `unchangedActive` included) besides `targets[].after` (c462159; a planted E2-like change that moves unchanged facts into an id list stays red in the zone); `part1: E4 a occurs once` compares `{ goal, memoSections: per-section counts }` to all 1s instead of the goal count alone (e9b2ebb, 667c52a).
+
+- Review notes not fixed (minor): `validatorFactKeys` reads top-level arrays only; a nested object, number indexes, or an entry with `predicate` but no `subject` would get past it. Wave 2's E2 task should keep `unchangedActive` as the spec shapes it (`{id, subject, predicate, object}`) or extend this check. E4 a samples one prose line per memo section, not every line.
+- Checks: engine check (build, typecheck, test, test:flows, fixture unset) green at 9a0190c; review fixes after it touch only the fixture gate file (typecheck and the gate run with the fixture green at a5ac2d1). cc `pnpm check` green at 434b43c.
 
 ### Fallout
 
