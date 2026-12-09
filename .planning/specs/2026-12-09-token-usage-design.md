@@ -1,6 +1,6 @@
 # Cut engine token usage per chapter — design
 
-Status: awaiting the operator's approval. Nothing is built until the operator approves this spec. Analysis it starts from: `.planning/analysis/2026-12-09-token-usage.md` (the operator's own measurement of chapters 2–11 of *The Architect's Ledger*).
+Status: APPROVED by the operator 2026-12-09 19:12 UTC (spec frozen at d4ad56c plus this status line). Next: harness:plan in a fresh session. Nothing is built until the operator approves this spec. Analysis it starts from: `.planning/analysis/2026-12-09-token-usage.md` (the operator's own measurement of chapters 2–11 of *The Architect's Ledger*).
 
 ## Goal (verbatim)
 
