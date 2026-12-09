@@ -33,6 +33,7 @@ import type {
 import { Type } from "@sinclair/typebox";
 import { loadRuntimeStateSnapshot, loadRuntimeStateSnapshotAtChapter } from "../state/runtime-state-store.js";
 import { promptFacts } from "../state/state-projections.js";
+import { currentVolumeSections } from "../utils/volume-sections.js";
 import { recordExecutionEvidence } from "../harness/execution-evidence.js";
 
 export interface ComposeChapterInput {
@@ -956,7 +957,8 @@ async function selectOutlineSectionEntries(params: {
   readonly language: "zh" | "en";
   readonly outlineSectionSelector?: OutlineSectionSelector;
 }): Promise<ContextPackage["selectedContext"]> {
-  const sections = splitMarkdownSections(params.content);
+  const allSections = splitMarkdownSections(params.content);
+  const sections = params.kind === "volume-map" ? currentVolumeSections(allSections, params.plan.intent.chapter) : allSections;
   const candidates = sections.length > 0
     ? sections.map((section) => ({
       source: `story/${params.fileName}#${slugifyAnchor(section.heading)}`,

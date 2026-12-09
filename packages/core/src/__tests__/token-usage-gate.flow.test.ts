@@ -131,7 +131,7 @@ describe.skipIf(!TOKEN_FIXTURE)("token-usage goal gate on the fixture", () => {
   // (a) The chapter control text occurs in both ## Chapter Control Inputs and Context 1 of the projector prompt.
   // The control text is the goal and the memo body; each memo section is stood for by its first prose line
   // (heading lines are re-rendered in the settler's control block, prose lines are not).
-  markedGateTest("part1: E4 a occurs once", () => {
+  gateTest("part1: E4 a occurs once", () => {
     const text = userText(prompts.projector);
     const sectionLines = fx.plan11.memo.body.split(/^## .*$/m).slice(1)
       .map((section, index) => {
@@ -145,7 +145,7 @@ describe.skipIf(!TOKEN_FIXTURE)("token-usage goal gate on the fixture", () => {
   });
 
   // (b) volume_map.md is included beyond the current volume (chapter 11 is in Volume 1).
-  markedGateTest("part1: E4 b occurs once", () => {
+  gateTest("part1: E4 b occurs once", () => {
     const text = userText(prompts.projector) + "\n" + userText(prompts.writer);
     const otherVolumeHeadings = [...text.matchAll(/## Volume (\d+) · /g)].filter((match) => match[1] !== "1").length;
     gateAssertions(() => { expect(otherVolumeHeadings).toBe(0); });

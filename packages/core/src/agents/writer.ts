@@ -529,7 +529,9 @@ ${trimmed}
     contextPackage: ContextPackage,
     language: "zh" | "en",
   ): string {
-    const selectedContext = renderNarrativeSelectedContext(contextPackage.selectedContext, language)
+    // The chapter memo already reaches the projector through chapterIntent.
+    const entries = contextPackage.selectedContext.filter((entry) => entry.source !== "runtime/chapter_memo");
+    const selectedContext = renderNarrativeSelectedContext(entries, language)
       .replace(/^### /gm, "- ");
 
     if (language === "en") {
