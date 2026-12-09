@@ -21,6 +21,7 @@ import {
   serializeSkillFolder,
   type StudioSkill,
 } from "./skill-ui-state";
+import { confirmLeavingClaudeCode } from "./claude-code-provider";
 
 interface Nav {
   toDashboard: () => void;
@@ -90,7 +91,7 @@ export function ProjectSettings({ nav, theme, t }: { nav: Nav; theme: Theme; t: 
   const c = useColors(theme);
   const isZh = t("nav.connected") === "\u5DF2\u8FDE\u63A5";
   const { data: overridesData, refetch: refetchOverrides } = useApi<{ overrides: Record<string, unknown> }>("/project/model-overrides");
-  const { data: defaultModelData, refetch: refetchDefaultModel } = useApi<{ service: string | null; defaultModel: string | null }>("/project/default-model");
+  const { data: defaultModelData, refetch: refetchDefaultModel } = useApi<{ service: string | null; defaultModel: string | null; claudeCode?: { model: string } | null }>("/project/default-model");
   const { data: researchSearchData, refetch: refetchResearchSearch } = useApi<{ researchSearch: Partial<ResearchSearchDraft> }>("/project/research-search");
   const { data: notifyData, refetch: refetchNotify } = useApi<{ channels: unknown[] }>("/project/notify");
   const { data: detectionData, refetch: refetchDetection } = useApi<{ detection: unknown | null }>("/project/detection");
@@ -322,13 +323,23 @@ export function ProjectSettings({ nav, theme, t }: { nav: Nav; theme: Theme; t: 
               className={`${fieldClass} font-mono`}
             />
             <button
-              onClick={() => runSave("default-model", async () => {
+              onClick={() => {
+                const leaving = confirmLeavingClaudeCode(
+                  defaultModelData?.claudeCode ?? null,
+                  defaultService.trim() || defaultModel.trim(),
+                  (message) => window.confirm(message),
+                  isZh,
+                );
+                if (leaving === false) return;
+                return runSave("default-model", async () => {
                 await putApi("/project/default-model", {
                   service: defaultService.trim() || undefined,
                   defaultModel: defaultModel.trim(),
+                  ...(leaving === true ? { switchProvider: true } : {}),
                 });
                 await refetchDefaultModel();
-              }, t("settings.saved"))}
+                }, t("settings.saved"));
+              }}
               disabled={saving === "default-model" || !defaultModel.trim()}
               className={`rounded-lg px-4 py-2 text-sm font-bold ${c.btnPrimary} disabled:opacity-40`}
             >

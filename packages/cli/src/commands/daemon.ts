@@ -1,9 +1,10 @@
 import { Command } from "commander";
-import { Scheduler } from "@actalk/inkos-core";
+import { Scheduler, refuseDaemon } from "@actalk/inkos-core";
 import { loadConfig, findProjectRoot, buildPipelineConfig, log, logError } from "../utils.js";
 import { createWriteStream, type WriteStream } from "node:fs";
 import { writeFile, readFile, unlink } from "node:fs/promises";
 import { join } from "node:path";
+import { refused } from "../claude-code-guards.js";
 
 const PID_FILE = "inkos.pid";
 
@@ -11,6 +12,7 @@ export const upCommand = new Command("up")
   .description("Start the InkOS daemon (autonomous mode)")
   .option("-q, --quiet", "Suppress console output")
   .action(async (opts) => {
+    if (refused(refuseDaemon)) return;
     let logStream: WriteStream | undefined;
     let pidPath: string | undefined;
     try {

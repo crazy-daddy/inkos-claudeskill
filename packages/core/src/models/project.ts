@@ -18,7 +18,7 @@ const LLMCoverConfigSchema = z.object({
 }).strict().optional();
 
 export const LLMConfigSchema = z.object({
-  provider: z.enum(["anthropic", "openai", "custom"]),
+  provider: z.enum(["anthropic", "openai", "custom", "claude-code"]),
   service: z.string().default("custom"),
   configSource: z.enum(["env", "studio"]).default("env"),
   baseUrl: z.string().url(),

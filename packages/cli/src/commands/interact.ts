@@ -5,6 +5,7 @@ import {
   runAgentSession,
 } from "@actalk/inkos-core";
 import { buildPipelineConfig, createClient, findProjectRoot, loadConfig } from "../utils.js";
+import { chatRefusedAt } from "../claude-code-guards.js";
 
 export interface InteractCommandHooks {
   readonly readInput?: () => Promise<string>;
@@ -56,6 +57,7 @@ export function createInteractCommand(hooks: InteractCommandHooks = {}): Command
     .option("--session <sessionId>", "Reuse an agent session id")
     .option("--json", "Emit structured JSON for external agents")
     .action(async (messageArgs: ReadonlyArray<string>, opts) => {
+      if (await chatRefusedAt(findProjectRoot())) return;
       const input = await readInteractionInput(messageArgs, opts.message, hooks.readInput);
       const projectRoot = findProjectRoot();
       const config = await loadConfig({ requireApiKey: false, projectRoot });

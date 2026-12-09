@@ -1,0 +1,185 @@
+import { mkdtemp, rm } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { basename, dirname, join } from "node:path";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { assertShellSafeArgs, bareToolName, parseCmdShim, runClaude, startClaude, type ClaudeRunResult } from "../llm/claude-code/spawn.js";
+import { installFakeClaude, readFakeLog, type FakeScriptEntry } from "./helpers/fake-claude.js";
+
+const ENV_KEYS = ["PATH", "FAKE_CLAUDE_SCRIPT", "FAKE_CLAUDE_LOG", "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN",
+  "ANTHROPIC_BASE_URL", "CLAUDE_CODE_USE_BEDROCK", "FAKE_CLAUDE_API_KEY_SOURCE", "FAKE_CLAUDE_AUTH_METHOD"] as const;
+const saved: Partial<Record<(typeof ENV_KEYS)[number], string | undefined>> = {};
+const dirs: string[] = [];
+
+beforeAll(() => {
+  for (const key of ENV_KEYS) saved[key] = process.env[key];
+});
+afterEach(async () => {
+  for (const key of ENV_KEYS) {
+    if (saved[key] === undefined) delete process.env[key];
+    else process.env[key] = saved[key];
+  }
+  await Promise.all(dirs.splice(0).map((dir) => rm(dir, { recursive: true, force: true })));
+});
+afterAll(() => undefined);
+
+async function install(script: FakeScriptEntry[]): Promise<string> {
+  const dir = await mkdtemp(join(tmpdir(), "inkos-spawn-"));
+  dirs.push(dir);
+  const fake = await installFakeClaude(dir, script);
+  Object.assign(process.env, fake.env);
+  return fake.logPath;
+}
+
+const TEXT_INPUT = { model: "opus", systemPrompt: "S", userContent: [{ type: "text" as const, text: "写下一章" }] };
+
+describe("startClaude / runClaude", () => {
+  it("spawns claude -p with the spec's argv and no MCP flags", async () => {
+    const logPath = await install([{ responses: [{ text: "hi" }] }]);
+    await runClaude(TEXT_INPUT);
+    const [invocation] = readFakeLog(logPath);
+    expect(invocation!.argv).toEqual([
+      "-p", "--output-format", "stream-json", "--verbose", "--include-partial-messages", "--input-format", "stream-json",
+      "--model", "opus", "--system-prompt", "S", "--tools", "", "--strict-mcp-config", "--setting-sources", "",
+      "--disable-slash-commands", "--no-session-persistence",
+    ]);
+    expect(invocation!.argv).not.toContain("--bare");
+    expect(invocation!.argv).not.toContain("--mcp-config");
+  });
+
+  it("adds the MCP config and allowed tools when given an MCP url", async () => {
+    const logPath = await install([{ when: { mode: "text" }, responses: [{ text: "hi" }] }]);
+    // The fake cannot reach the dummy url, so only the argv is checked.
+    const run = startClaude({ ...TEXT_INPUT, mcpUrl: "http://127.0.0.1:1/x", allowedTools: ["a", "b"] }, {});
+    await run.done.catch(() => undefined);
+    const [invocation] = readFakeLog(logPath);
+    const argv = invocation!.argv;
+    expect(argv.slice(argv.indexOf("--mcp-config"), argv.indexOf("--mcp-config") + 4)).toEqual([
+      "--mcp-config", '{"mcpServers":{"inkos":{"type":"http","url":"http://127.0.0.1:1/x"}}}',
+      "--allowedTools", "mcp__inkos__a,mcp__inkos__b",
+    ]);
+  });
+
+  it("strips API keys and provider switches, sets the output cap and runs in a fresh temp cwd", async () => {
+    const logPath = await install([{ responses: [{ text: "hi" }] }]);
+    Object.assign(process.env, { ANTHROPIC_AUTH_TOKEN: "t", ANTHROPIC_BASE_URL: "http://x", CLAUDE_CODE_USE_BEDROCK: "1" });
+    await runClaude({ ...TEXT_INPUT, maxOutputTokens: 500 });
+    const [invocation] = readFakeLog(logPath);
+    expect(invocation!.anthropicKeys).toEqual([]);
+    expect(invocation!.useKeys).toEqual([]);
+    expect(invocation!.maxOutputTokens).toBe("500");
+    expect(invocation!.cwd).toMatch(/inkos-claude-/);
+    expect(existsSync(invocation!.cwd!)).toBe(false);
+  });
+
+  it("writes the user line byte for byte", async () => {
+    const logPath = await install([{ responses: [{ text: "hi" }] }]);
+    await runClaude(TEXT_INPUT);
+    const [invocation] = readFakeLog(logPath);
+    expect(JSON.stringify(invocation!.stdinLines[0])).toBe(
+      '{"type":"user","message":{"role":"user","content":[{"type":"text","text":"写下一章"}]}}',
+    );
+  });
+
+  it("maps the result and forwards deltas and lines", async () => {
+    await install([{ responses: [{ text: "hi" }] }]);
+    const deltas: string[] = [];
+    let lines = 0;
+    const result = await runClaude(TEXT_INPUT, { onTextDelta: (delta) => deltas.push(delta), onLine: () => { lines += 1; } });
+    expect(result).toMatchObject({ text: "hi", usage: { input: 1000, cacheCreation: 0, cacheRead: 0, output: 200 }, isError: false, exitCode: 0 });
+    expect(result.rawUsage).toEqual({ input_tokens: 1000, output_tokens: 200, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 });
+    expect(deltas).toEqual(["hi"]);
+    expect(lines).toBe(4); // system:init, stream_event, assistant, result
+  });
+
+  it("keeps the run open for a second user line until end()", async () => {
+    const logPath = await install([{ responses: [{ text: "one" }, { text: "two" }] }]);
+    let results = 0;
+    const run = startClaude(TEXT_INPUT, {
+      onResult: () => {
+        results += 1;
+        if (results === 1) run.sendUser([{ type: "text", text: "again" }]);
+        else run.end();
+      },
+    });
+    const result = await run.done;
+    const [invocation] = readFakeLog(logPath);
+    expect(invocation!.stdinLines).toHaveLength(2);
+    expect(invocation!.results).toHaveLength(2);
+    expect(result).toMatchObject({ text: "onetwo", isError: false, exitCode: 0 });
+  });
+
+  it("stops before the prompt when claude auth status is not the subscription login", async () => {
+    const logPath = await install([{ responses: [{ text: "hi" }] }]);
+    process.env.FAKE_CLAUDE_API_KEY_SOURCE = "ANTHROPIC_API_KEY";
+    const error = await runClaude(TEXT_INPUT).then(() => undefined, (caught: unknown) => caught);
+    expect(error).toMatchObject({ code: "CLAUDE_CODE_NOT_SUBSCRIPTION" });
+    expect((error as Error).message.startsWith('CLAUDE_CODE_NOT_SUBSCRIPTION: claude auth status reports authMethod "apiKey"')).toBe(true);
+    expect(readFakeLog(logPath)).toEqual([]);
+  });
+
+  it("still kills the run when system:init reports a key after the login check passed", async () => {
+    const logPath = await install([{ responses: [{ text: "hi" }] }]);
+    process.env.FAKE_CLAUDE_API_KEY_SOURCE = "ANTHROPIC_API_KEY";
+    process.env.FAKE_CLAUDE_AUTH_METHOD = "claude.ai";
+    const error = await runClaude(TEXT_INPUT).then(() => undefined, (caught: unknown) => caught);
+    expect(error).toMatchObject({ code: "CLAUDE_CODE_NOT_SUBSCRIPTION" });
+    expect((error as Error).message.startsWith('CLAUDE_CODE_NOT_SUBSCRIPTION: claude reported apiKeySource "ANTHROPIC_API_KEY"')).toBe(true);
+    expect(readFakeLog(logPath)[0]!.results).toEqual([]);
+  });
+
+  it("sends the prompt without waiting for system:init (the CLI prints init only after it)", async () => {
+    const logPath = await install([{ responses: [{ text: "hi" }] }]);
+    const result = await runClaude(TEXT_INPUT);
+    expect(result).toMatchObject({ text: "hi", isError: false });
+    expect(readFakeLog(logPath)[0]!.stdinLines).toHaveLength(1);
+  });
+
+  it("resolves a crashed run as an error with the summed message usage", async () => {
+    await install([{ crash: true, responses: [{ text: "x" }] }]);
+    const result = await runClaude(TEXT_INPUT);
+    expect(result).toMatchObject({ isError: true, exitCode: 3, usage: { input: 100, output: 20, cacheCreation: 0, cacheRead: 0 } });
+  });
+
+  it("reports api_error_status, the result text and the stderr tail of a failed run", async () => {
+    await install([{ responses: [], apiError: "api_error", apiErrorStatus: 529, resultText: "Overloaded", stderr: "boom" }]);
+    await expect(runClaude(TEXT_INPUT)).resolves.toMatchObject({
+      isError: true, apiError: "api_error", apiErrorStatus: 529, resultText: "Overloaded", stderrTail: "boom",
+    });
+  });
+
+  it("kills the child on abort and removes its cwd", async () => {
+    const logPath = await install([{ responses: [{ text: "one" }] }]);
+    const controller = new AbortController();
+    const run = startClaude({ ...TEXT_INPUT, signal: controller.signal }, {
+      onTextDelta: () => controller.abort(),
+    });
+    // Never call end(): only the kill can settle `done` (the fake waits for stdin EOF).
+    const result: ClaudeRunResult = await run.done;
+    expect(result.isError).toBe(true);
+    expect(result.exitCode).toBeNull();
+    const [invocation] = readFakeLog(logPath);
+    expect(existsSync(invocation!.cwd!)).toBe(false);
+  });
+});
+
+describe("spawn helpers", () => {
+  it("parses an npm .cmd shim", () => {
+    const script = parseCmdShim('@node "%~dp0\\fake-claude.mjs" %*', "C:\\b")!;
+    expect(basename(script.replace(/\\/g, "/"))).toBe("fake-claude.mjs");
+    expect(dirname(script.replace(/\\/g, "/"))).toBe("C:/b");
+  });
+
+  it("refuses a multi-line argument for a shell-run shim", () => {
+    let error: unknown;
+    try { assertShellSafeArgs(["-p", "a\nb"]); } catch (caught) { error = caught; }
+    expect(error).toMatchObject({ code: "CLAUDE_CODE_ERROR" });
+    expect((error as Error).message).toContain("claude.exe");
+    expect(() => assertShellSafeArgs(["-p", "a\rb"])).toThrow();
+    expect(() => assertShellSafeArgs(["-p", "a b"])).not.toThrow();
+  });
+
+  it("strips the inkos MCP prefix", () => {
+    expect(bareToolName("mcp__inkos__submit_x")).toBe("submit_x");
+  });
+});

@@ -162,6 +162,8 @@ export async function saveServiceConfig(args: {
   readonly configuredModels?: ReadonlyArray<ServiceDetailModelInfo | string>;
   readonly verifiedProbe?: ServiceDetailVerifiedProbe | null;
   readonly fetchJsonImpl?: JsonFetcher;
+  /** The user confirmed leaving claude-code for this service. */
+  readonly switchProvider?: boolean;
 }): Promise<{
   readonly status: ServiceDetailConnectionStatus;
   readonly detectedModel: string;
@@ -273,6 +275,7 @@ export async function saveServiceConfig(args: {
           } : {}),
         },
       ],
+      ...(args.switchProvider === true ? { switchProvider: true } : {}),
     }),
   });
 

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { fetchJson } from "../hooks/use-api";
 import { tr } from "../lib/app-language";
+import { claudeCodeLabel } from "../pages/claude-code-provider";
 
 type ConfigSource = "env" | "studio";
 type EnvScope = "project" | "global" | null;
@@ -18,6 +19,7 @@ interface ServiceConfigPayload {
   defaultModel: string | null;
   configSource: ConfigSource;
   storedConfigSource?: ConfigSource;
+  claudeCode?: { model: string } | null;
   envConfig: {
     project: EnvConfigSummary;
     global: EnvConfigSummary;
@@ -111,7 +113,9 @@ export function ServiceConfigSourceCard({ onChange }: { onChange?: () => void })
           <div className="text-sm font-medium">{tr("LLM 配置来源", "LLM config source")}</div>
           <div className="text-xs text-muted-foreground/70 mt-1">
             {tr("Studio 运行时：", "Studio runtime:")}
-            <span className="text-foreground"> {tr("使用服务页配置和 Studio 密钥", "uses service page config and Studio keys")}</span>
+            <span className="text-foreground"> {data.claudeCode
+              ? claudeCodeLabel(data.claudeCode.model)
+              : tr("使用服务页配置和 Studio 密钥", "uses service page config and Studio keys")}</span>
           </div>
         </div>
         <div className="flex items-center gap-2">

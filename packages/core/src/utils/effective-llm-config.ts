@@ -7,6 +7,7 @@ import { guessServiceFromBaseUrl, resolveServicePreset, resolveServiceProviderFa
 import { isApiKeyOptionalForEndpoint } from "./llm-endpoint-auth.js";
 import { mergedLLMEnv, studioIgnoredEnv, type LLMEnvLayers, type LLMEnvMap } from "./llm-env.js";
 import type { LLMApiFormat } from "../llm/api-format.js";
+import { resolveClaudeCodeProjectConfig } from "../llm/claude-code/project-config.js";
 
 export type LLMConsumer = "studio" | "cli" | "daemon" | "deploy";
 export type LLMConfigMode = "studio-project" | "cli-project" | "environment";
@@ -75,6 +76,7 @@ export async function resolveEffectiveLLMConfig(
   input: ResolveEffectiveLLMConfigInput,
 ): Promise<EffectiveLLMConfigResult> {
   const config = await readProjectConfig(input.projectRoot);
+  if ((config.llm as { provider?: unknown } | undefined)?.provider === "claude-code") return resolveClaudeCodeProjectConfig(config, input);
   const llm = { ...((config.llm ?? {}) as Record<string, unknown>) };
   const services = normalizeServiceEntries(llm.services);
   const configMode = resolveConfigMode(input.consumer, llm.configSource, services);

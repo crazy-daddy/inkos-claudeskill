@@ -1,0 +1,29 @@
+packages/core/src/agent/agent-session.ts:974  const playWorldId = profile.capabilityIds.includes("interactive-world") ? (workId ?? sessionId) : null;
+packages/core/src/agent/agent-session.ts:1579  if(config.recoverIncompleteRequest && work && !suppressProductionTools && profile.capabilityIds.includes("short-fiction")){
+packages/core/src/agent/agent-tools.ts:658  ? options.proposalAction && allowed.includes(options.proposalAction) ? options.proposalAction
+packages/core/src/agent/agent-tools.ts:1785  if (activeWork && !createBuiltInWorkProfileRegistry(projectRoot).require(activeWork.profileId).capabilityIds.includes("short-fiction")) {
+packages/core/src/agent/archive-continuation.ts:29  if(!code || !["DELIVERY_ARCHIVE_INVALID","ARTIFACT_SNAPSHOT_UNAVAILABLE","ARTIFACT_REVISION_CONFLICT","ARTIFACT_NOT_FOUND","ENOENT"].includes(code))throw cause;
+packages/core/src/agent/author-quote-addresses.ts:50  if(first===-1 || (first===0 && fields.some(field=>requiredEvidence.includes(field))))throw Object.assign(new Error("The author's instruction cannot be resolved to source evidence."),{code:"AUTHOR_QUOTE_UNRESOLVED",fields});
+packages/core/src/agent/chapter-production-scope.ts:33  if(Boolean(r.ranges.length)!==Boolean(r.authorQuote.trim()) || !authorRequest.includes(r.authorQuote) || r.ranges.some(([first,last])=>last<first)){
+packages/core/src/agent/creation-source-binding.ts:41  if (v.required.some(i=>v.excluded.includes(i)) || (v.required.length && (!v.bindingQuote.trim() || !authorRequest.includes(v.bindingQuote))) ||
+packages/core/src/agent/creation-source-binding.ts:42  (v.excluded.length && (!v.exclusionQuote.trim() || !authorRequest.includes(v.exclusionQuote)))) {
+packages/core/src/agent/field-permission-review.ts:39  if (!authorRequest.includes(value.quote)) throw Object.assign(new Error("Field permission requires original author wording."), {code: "FIELD_PERMISSION_EVIDENCE_INVALID"});
+packages/core/src/agent/film-authoring-tools.ts:326  ...(params.fields.includes("title") ? {title:generated.title} : {}),
+packages/core/src/agent/interrupted-request.ts:26  if (!host || host.status !== "success" || !["recoverable-write", "destructive-write"].includes(String(host.risk))) continue;
+packages/core/src/agent/request-delivery.ts:41  if (receipt.operation !== 'export' || !receipt.sources.some(source => source.path?.startsWith('source/final/'))) return true;
+packages/core/src/agent/request-delivery.ts:156  if((value.operation==='evaluate_plan_before_prose')!==Boolean(value.reviewInstruction)||value.reviewInstruction&&!authorRequest.includes(value.reviewInstruction))throw Object.assign(new Error('Supply a verbatim outline-review instruction only when it is actually required before drafting.'),{code:'DELIVERY_PLAN_REVIEW_EVIDENCE_INVALID'});
+packages/core/src/agent/request-delivery.ts:273  if (operations.requestedEdits.some(edit=>!edit.quote || !this.state.authorRequest.includes(edit.quote))) {
+packages/core/src/agent/request-delivery.ts:287  if (subjects?.some(s=>!this.state.authorRequest.includes(s.quote)) || pending.some(quote=>!this.state.authorRequest.includes(quote))) throw Object.assign(
+packages/core/src/agent/request-delivery.ts:291  const steps = structuredClone(this.state.steps).filter(step => !step.id.startsWith("review-subject-"));
+packages/core/src/agent/request-delivery.ts:316  if(operations.coverStorySourceQuote && !this.state.authorRequest.includes(operations.coverStorySourceQuote))throw Object.assign(
+packages/core/src/agent/request-delivery.ts:337  if(coverQuote&&!this.state.authorRequest.includes(coverQuote))throw Object.assign(new Error('Requirement must cite the author request.'),{code:'DELIVERY_REQUIREMENT_SOURCE_MISMATCH'});
+packages/core/src/agent/request-delivery.ts:341  if (!this.state.authorRequest.includes(sourceQuote)) throw Object.assign(new Error('Generation requirement must cite the author request.'), {code:'DELIVERY_REQUIREMENT_SOURCE_MISMATCH'});
+packages/core/src/agent/request-delivery.ts:345  if(operations.playableExportQuote && !this.state.authorRequest.includes(operations.playableExportQuote))throw Object.assign(new Error('The required export format must cite the author request.'),{code:'DELIVERY_REQUIREMENT_SOURCE_MISMATCH'});
+packages/core/src/agent/request-delivery.ts:352  if(!this.state.authorRequest.includes(operations.preDraftReviewQuote))throw Object.assign(new Error('Requirement must cite the author request.'),{code:'DELIVERY_REQUIREMENT_SOURCE_MISMATCH'});
+packages/core/src/agent/request-delivery.ts:358  if(!this.state.authorRequest.includes(sourceQuote))throw Object.assign(new Error('Requirement must cite the author request.'),{code:'DELIVERY_REQUIREMENT_SOURCE_MISMATCH'});
+packages/core/src/agent/request-delivery.ts:544  if(paths.includes(revision.path)){otherPlans.push(prior);continue;}
+packages/core/src/agent/tool-arguments.ts:14  && choices.every(choice => choice === null || ["string", "number", "boolean"].includes(typeof choice))
+packages/core/src/agents/reviser.ts:80  legacy review conversion layer: const reviewObservations = observations.length > 0
+packages/core/src/agents/reviser.ts:88  legacy review conversion layer: const observationList = [options.instruction, reviewObservations].filter(Boolean).join("\n\n");
+packages/core/src/harness/legacy-book-migration.ts:38  host-derived length verdict: ...(chapter.lengthWarnings??[]).map((summary:string)=>({code:'legacy-length-warning',summary,evidence:[]})),
+packages/studio/src/api/server.ts:1007  && ["PLAY_CHOICE_STALE", "PLAY_CHOICE_MISMATCH", "PLAY_CHOICE_SCOPE_INVALID", "SESSION_ACTION_UNAVAILABLE"].includes(error.code)) {

@@ -1,6 +1,7 @@
 import { Command } from "commander";
 import { loadWorkManifest, PipelineRunner, runAgentSession } from "@actalk/inkos-core";
 import { buildPipelineConfig, loadConfig, createClient, findProjectRoot, resolveBookId, resolveContext, log, logError } from "../utils.js";
+import { chatRefusedAt } from "../claude-code-guards.js";
 
 export const agentCommand = new Command("agent")
   .description("Natural language agent mode (LLM orchestrates via tool-use)")
@@ -13,6 +14,7 @@ export const agentCommand = new Command("agent")
   .option("--json", "Output JSON (suppress progress messages)")
   .option("--quiet", "Suppress non-JSON console output")
   .action(async (instruction: string, opts) => {
+    if (await chatRefusedAt(findProjectRoot())) return;
     try {
       const config = await loadConfig();
       const client = createClient(config);

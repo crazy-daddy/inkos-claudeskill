@@ -2,6 +2,7 @@ export function isApiKeyOptionalForEndpoint(params: {
   readonly provider?: string | undefined;
   readonly baseUrl?: string | undefined;
 }): boolean {
+  if (params.provider === "claude-code") return true;
   if (params.provider === "anthropic") {
     return false;
   }

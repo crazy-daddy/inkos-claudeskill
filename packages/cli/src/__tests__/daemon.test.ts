@@ -21,8 +21,15 @@ vi.mock("node:fs", () => ({
   createWriteStream: createWriteStreamMock,
 }));
 
-vi.mock("@actalk/inkos-core", () => ({
+const schedulerConstructed = vi.fn();
+
+vi.mock("@actalk/inkos-core", async (importOriginal) => ({
+  ...await importOriginal<typeof import("@actalk/inkos-core")>(),
   Scheduler: class {
+    constructor() {
+      schedulerConstructed();
+    }
+
     start = schedulerStartMock;
     stop = schedulerStopMock;
   },
@@ -67,27 +74,16 @@ describe("daemon command", () => {
     vi.resetModules();
   });
 
-  it("removes the pid file when startup fails after writing it", async () => {
-    readFileMock.mockRejectedValueOnce(new Error("missing pid"));
-    writeFileMock.mockResolvedValue(undefined);
-    unlinkMock.mockResolvedValue(undefined);
-    schedulerStartMock.mockRejectedValueOnce(new Error("scheduler boot failed"));
-
-    const exitError = new Error("process.exit");
-    const exitSpy = vi.spyOn(process, "exit").mockImplementation(((code?: number) => {
-      throw Object.assign(exitError, { code });
-    }) as never);
-
+  it("up refuses for every provider", async () => {
+    const { DAEMON_DISABLED_TEXT } = await import("@actalk/inkos-core");
     const { upCommand } = await import("../commands/daemon.js");
 
-    await expect(
-      upCommand.parseAsync(["node", "up", "--quiet"]),
-    ).rejects.toMatchObject({ code: 1 });
+    await expect(upCommand.parseAsync(["node", "up", "--quiet"])).resolves.toBeDefined();
 
-    const pidPath = join("/project", "inkos.pid");
-    expect(writeFileMock).toHaveBeenCalledWith(pidPath, expect.any(String), "utf-8");
-    expect(unlinkMock).toHaveBeenCalledWith(pidPath);
-
-    exitSpy.mockRestore();
+    expect(logErrorMock).toHaveBeenCalledWith(DAEMON_DISABLED_TEXT);
+    expect(writeFileMock).not.toHaveBeenCalled();
+    expect(schedulerConstructed).not.toHaveBeenCalled();
+    expect(process.exitCode).toBe(1);
+    process.exitCode = undefined;
   });
 });

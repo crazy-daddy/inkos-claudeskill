@@ -27,6 +27,7 @@
   },
   "files": [
     "dist",
+    "assets",
     "!dist/__tests__"
   ],
   "license": "AGPL-3.0-only",
@@ -46,7 +47,7 @@
     "pretest": "pnpm run build",
     "test": "vitest run --passWithNoTests",
     "pretest:flows": "pnpm run build",
-    "test:flows": "vitest run src/__tests__/cli.flow.test.ts src/__tests__/tui-agent-session.test.ts",
+    "test:flows": "vitest run src/__tests__/cli.flow.test.ts src/__tests__/tui-agent-session.test.ts src/__tests__/claude-code.flow.test.ts",
     "pretypecheck": "pnpm run prepare:workspace-core",
     "typecheck": "tsc --noEmit"
   },

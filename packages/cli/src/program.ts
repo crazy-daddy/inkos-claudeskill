@@ -30,6 +30,7 @@ import { createInteractCommand, type InteractCommandHooks } from "./commands/int
 import { createTuiCommand } from "./commands/tui.js";
 import { launchTui } from "./tui/app.js";
 import { workCommand } from "./commands/work.js";
+import { installClaudeUsageReport } from "./claude-code-usage.js";
 
 const require = createRequire(import.meta.url);
 const { version } = require("../package.json") as { version: string };
@@ -105,6 +106,7 @@ export async function runProgram(
   hooks: ProgramHooks = {},
 ): Promise<void> {
   const program = createProgram(hooks);
+  installClaudeUsageReport(program);
   program.hook("preAction", async () => {
     let root: string;
     try { root = findProjectRoot(); }

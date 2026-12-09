@@ -84,8 +84,13 @@ import {
   confirmedCapabilityBinding,
   capabilityActionId,
   createBuiltInWorkProfileRegistry,
-  executeExplicitCapabilityTool,
   createExportBookTool,
+  refusalOf,
+  refuseChatUnderClaudeCode,
+  checkClaudeCodeCli,
+  usesClaudeCode,
+  refuseDaemon,
+  refuseRemoteStudioUnderClaudeCode,
   resolveSessionHarnessBinding,
   parseAgentSkillDocument,
   toPosixPath,
@@ -163,6 +168,8 @@ import {
   type ActionResult,
   type ConfirmedCapabilityBinding,
 } from "@actalk/inkos-core";
+import { executeWithClaudeUsage as executeExplicitCapabilityTool } from "./claude-code-usage.js";
+import { claudeCodeModelOf } from "./claude-code-model-page.js";
 import { isConfirmedProductionAction } from "../shared/confirmed-production.js";
 import { summarizeToolResult } from "../shared/tool-result.js";
 import { access, mkdir, readFile, readdir, rename, rm, stat, lstat, writeFile } from "node:fs/promises";
@@ -1858,7 +1865,9 @@ function normalizeCoverConfig(raw: unknown): { service: string; model: string; b
   };
 }
 
-function syncTopLevelLlmMirror(llm: Record<string, unknown>): void {
+function syncTopLevelLlmMirror(llm: Record<string, unknown>, options: { readonly switchProvider?: boolean } = {}): void {
+  // A claude-code project keeps provider, model and baseUrl unless the user confirmed a switch.
+  if (usesClaudeCode(llm) && !options.switchProvider) return;
   const selectedService = typeof llm.service === "string" ? llm.service : undefined;
   if (!selectedService) return;
 
@@ -3354,6 +3363,7 @@ export function createStudioServer(initialConfig: ProjectConfig, root: string, o
     const tool = createWriteChaptersTool(pipeline, id, {
       workerSkills: (worker) => worker === "auditor" || worker === "reviser" ? reviewSkills : writingSkills,
     });
+    const startChapterNumber = await state.getNextChapterNumber(id);
     executeExplicitCapabilityTool({
       projectRoot: root,
       binding: confirmedCapabilityBinding("write_next")!,
@@ -3361,6 +3371,7 @@ export function createStudioServer(initialConfig: ProjectConfig, root: string, o
       parameters: {
         instruction: "Write the next chapter for the active Work.",
         bookId: id,
+        startChapterNumber,
         chapterCount: 1,
         ...(body.wordCount ? { chapterWordCount: body.wordCount } : {}),
       },
@@ -3503,6 +3514,7 @@ export function createStudioServer(initialConfig: ProjectConfig, root: string, o
       configSource: "studio" satisfies LLMConfigSource,
       storedConfigSource: normalizeConfigSource(llm.configSource),
       envConfig,
+      claudeCode: claudeCodeModelOf(llm),
     });
   });
 
@@ -3555,7 +3567,7 @@ export function createStudioServer(initialConfig: ProjectConfig, root: string, o
   });
 
   app.put("/api/v1/services/config", async (c) => {
-    const body = await c.req.json<{ services?: unknown; defaultModel?: string; configSource?: LLMConfigSource; service?: string }>();
+    const body = await c.req.json<{ services?: unknown; defaultModel?: string; configSource?: LLMConfigSource; service?: string; switchProvider?: boolean }>();
     const config = await loadRawConfig(root);
     config.llm = config.llm ?? {};
     const llm = config.llm as Record<string, unknown>;
@@ -3592,7 +3604,7 @@ export function createStudioServer(initialConfig: ProjectConfig, root: string, o
     if (body.service !== undefined) {
       llm.service = body.service;
     }
-    syncTopLevelLlmMirror(llm);
+    syncTopLevelLlmMirror(llm, { switchProvider: body.switchProvider === true });
     await saveRawConfig(root, config);
     return c.json({ ok: true });
   });
@@ -4253,6 +4265,8 @@ export function createStudioServer(initialConfig: ProjectConfig, root: string, o
   });
 
   app.post("/api/v1/daemon/start", async (c) => {
+    const daemonRefusal = refusalOf(refuseDaemon);
+    if (daemonRefusal) return c.json({ error: { code: daemonRefusal.code, message: daemonRefusal.message } }, 409);
     if (schedulerInstance?.isRunning) {
       return c.json({ error: "Daemon already running" }, 400);
     }
@@ -4647,6 +4661,9 @@ export function createStudioServer(initialConfig: ProjectConfig, root: string, o
   });
 
   app.post("/api/v1/agent", async (c) => {
+    const chatLlm = (await loadRawConfig(root).catch(() => ({} as Record<string, unknown>))).llm;
+    const chatRefusal = refusalOf(() => refuseChatUnderClaudeCode(chatLlm));
+    if (chatRefusal) return c.json({ error: { code: chatRefusal.code, message: chatRefusal.message } }, 409);
     const {
       instruction,
       activeBookId,
@@ -5748,11 +5765,12 @@ export function createStudioServer(initialConfig: ProjectConfig, root: string, o
         : typeof llm.model === "string" && llm.model.trim()
           ? llm.model
           : null,
+      claudeCode: claudeCodeModelOf(llm),
     });
   });
 
   app.put("/api/v1/project/default-model", async (c) => {
-    const body = await c.req.json<{ defaultModel?: string; service?: string }>();
+    const body = await c.req.json<{ defaultModel?: string; service?: string; switchProvider?: boolean }>();
     const defaultModel = typeof body.defaultModel === "string" ? body.defaultModel.trim() : "";
     if (!defaultModel) return c.json({ error: "defaultModel is required" }, 400);
     const raw = await loadRawConfig(root);
@@ -5767,7 +5785,7 @@ export function createStudioServer(initialConfig: ProjectConfig, root: string, o
       typeof llm.service === "string" ? llm.service : undefined,
       defaultModel,
     );
-    syncTopLevelLlmMirror(llm);
+    syncTopLevelLlmMirror(llm, { switchProvider: body.switchProvider === true });
     await saveRawConfig(root, raw);
     return c.json({
       ok: true,
@@ -6380,7 +6398,7 @@ export function createStudioServer(initialConfig: ProjectConfig, root: string, o
       // Hard overall budget so the diagnostics page never hangs on a slow /
       // rate-limited upstream — if we can't confirm connectivity quickly, report
       // it as not-connected rather than spinning.
-      const probe = await withTimeout(
+      const probe = usesClaudeCode(currentConfig.llm) ? await checkClaudeCodeCli() : await withTimeout(
         probeServiceCapabilities({
           root,
           service,
@@ -6728,6 +6746,7 @@ export async function startStudioServer(
 ): Promise<void> {
   await recoverAtomicFileSets(root, true);
   const config = await loadProjectConfig(root, { consumer: "studio", requireApiKey: false });
+  refuseRemoteStudioUnderClaudeCode(config.llm, options?.hostname);
 
   const app = createStudioServer(config, root, { hostname: options?.hostname, allowedOrigins: options?.allowedOrigins });
 

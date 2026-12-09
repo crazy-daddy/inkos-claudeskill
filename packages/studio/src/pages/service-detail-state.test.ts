@@ -225,6 +225,23 @@ describe("saveServiceConfig", () => {
     });
   });
 
+  it("sends switchProvider in the config body only when asked", async () => {
+    const configBodies: Array<Record<string, unknown>> = [];
+    const fetchJsonImpl = vi.fn(async (path: string, init?: { body?: string }) => {
+      if (path === "/services/config" && init?.body) configBodies.push(JSON.parse(init.body));
+      if (path === "/services/openai/test") return { ok: true, models: [{ id: "gpt-5.5" }], selectedModel: "gpt-5.5" };
+      return { ok: true };
+    });
+    const args = {
+      effectiveServiceId: "openai", serviceId: "openai", isCustom: false, resolvedCustomName: "", apiKey: "sk-live",
+      baseUrl: "", apiFormat: "chat" as const, stream: true, temperature: "", detectedModel: "", fetchJsonImpl: fetchJsonImpl as never,
+    };
+    await saveServiceConfig({ ...args, switchProvider: true });
+    await saveServiceConfig(args);
+    expect(configBodies[0]).toMatchObject({ switchProvider: true });
+    expect(configBodies[1]).not.toHaveProperty("switchProvider");
+  });
+
   it("persists Anthropic Messages after a verified custom connection", async () => {
     const bodies: unknown[] = [];
     const fetchJsonImpl = vi.fn(async (path: string, init?: { body?: string }) => {
