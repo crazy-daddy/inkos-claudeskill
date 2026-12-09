@@ -17,7 +17,7 @@
   - The lean-pass fallback checks compare the settle order (lean, then full). The plan's "one full settle" check passed on today's code, so it could not catch anything.
 - **Approve:** nothing.
 - **Blocked:** nothing beyond Decide 1.
-- **Review:** final review "not ready" (two critical: the kill race, now fixed; your items above), two re-review cycles, verdict ready. 3 unlisted mechanisms found, all internal.
+- **Review:** final review "not ready" (two critical: the kill race, now fixed; your items above), two re-review cycles, verdict ready. it found 2 mechanisms I had not listed, both internal.
 - **Next:** your answer on Decide 1 and the Confirm items, then your real run (part 5): write chapter 12 on the cc branch and compare with `agg.py --window ch11=…,… --window ch12=…,…`. Branches: `claude/token-usage-engine` (upstream-ready), `claude/token-usage-cc` (pushed, no PRs opened).
 
 ## Rulings
@@ -438,6 +438,7 @@ Fixture ratios after the wave (cc HEAD, chars of today): projector 0.626 (limit 
 - T15 (as amended by the final review, d82ce3a and 25840e0): the tool server calls `afterCall` once a tools/call is answered and before the reply is written, and the worker kills the child there (a first version waited for the child's tool-result line, up to 250 ms; with a fake as quick as the real CLI the closing request got out). A finished run without a result line is not an error and sums per-message-id usage (`messageRawUsage`); stdout lines after finish are ignored (else the fake's late result line made usage nondeterministic); a finished run sums the nested `cache_creation` tiers key by key; `FakeInvocation.responses`. The fake can no longer log the reply to the accepted submit, so it logs each call when sent (`sentCalls`), and tests check the sent submit while acceptance shows on the host side (resolved result, persisted chapter or review). Changed assertions: worker tests (happy path, invalid-then-valid, supporting tools, own-response gating, readback refusal, "keeps the first valid result", "accepts the first of two submissions"), `claude-code-review.flow`, worker usage 100/20/120, recover-output-limit usage 1100/220/1320; cli `claude-code.flow` part 1 totals are literal (600 and 840). Gate part 4's submit step uses `noWait` (setup made stricter: the 250 ms version turns it red). New tests: tier-sum per message id; the `WORKER_RESULT_ALREADY_FINALIZED` guard called directly.
 - T16: the fake reads `--system-prompt-file` at start and logs it; tests read `invocation.systemPrompt`.
 - 47befc6 and d82ce3a: provider-plan gate parts 2, 3 and 6b (cli and core `claude-code.flow`; 2 and 3 are in the spec's list only for usage, 6b not at all) now check the sent submit instead of the fake's reply or result line; the accepted result is shown by the persisted chapter or review. Part 5 (in the spec's list) reads every text block.
+- Found by the review (internal): private `preissue()` in `settler-tool.ts` (records the earlier operations as receipts 1..n); module types `SettlementResult` and `Usage` in `settler-correction.ts`.
 - 25cb9d7 (final review): the correction pass says "recorded no changes" instead of "Receipts 1–0" when there are none (`receiptInstruction`); gate part 3's usage-limit case asserts the settle sequence `["lean"]` (corrected towards "no further settle runs").
 
 ### Fallout
