@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect } from "vitest";
-import { gateAssertions, gateTest, markedGateTest } from "./helpers/gate.js";
+import { gateAssertions, gateTest } from "./helpers/gate.js";
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "..");
 const PROJECT_COPY = join(REPO_ROOT, ".claude", "skills", "inkos", "SKILL.md");
@@ -21,7 +21,7 @@ describe("part 4: skill copies", () => {
     const [a, b] = [readFileSync(PROJECT_COPY), readFileSync(CLI_COPY)];
     gateAssertions(() => { expect(a.equals(b)).toBe(true); });
   });
-  markedGateTest("part4: both skill copies carry the two C4 rules", () => {
+  gateTest("part4: both skill copies carry the two C4 rules", () => {
     const [a, b] = [readFileSync(PROJECT_COPY, "utf8"), readFileSync(CLI_COPY, "utf8")];
     gateAssertions(() => { expect([a, b].map((t) => [t.includes(S1), t.includes(S2)])).toEqual([[true, true], [true, true]]); });
   });

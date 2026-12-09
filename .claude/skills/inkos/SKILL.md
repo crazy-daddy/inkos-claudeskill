@@ -46,6 +46,8 @@ Leave out `<book-id>` when the project has one book. Add `--json` when you need 
 ## Running
 
 - `write next`, `auto`, `revise` and `short run` take minutes per chapter. Run them in the background, wait for them to finish, then report from what the command printed: chapter number, title, length and review observations. Read a chapter file under `works/<book-id>/source/chapters/` only when the user asks for the text.
+- Gather every change the user wants for a chapter into one `inkos revise` call, with all of them in the instruction text.
+- After a revise, report the audit notes and ask the user before running another revise for minor notes.
 - Every command that used Claude ends with a line starting `Claude Code usage:` (on stderr when you passed `--json`). Pass it on to the user.
 - If a command fails with `CLAUDE_CODE_USAGE_LIMIT`, stop and tell the user; do not retry. If it fails with `CLAUDE_CODE_NOT_SUBSCRIPTION`, tell the user to remove the API key it names; never work around it.
 - Never claim a chapter was written unless the command's output says so.
