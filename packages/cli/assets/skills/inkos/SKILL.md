@@ -9,7 +9,7 @@ InkOS writes books through its own pipeline: planner, writer, state settlement a
 
 ## Setup
 
-- `inkos` must be on PATH: `npm install -g @actalk/inkos`, or `pnpm link --global` in `packages/cli` of a checkout. `inkos --version` checks it.
+- `inkos` must be on PATH: `npm install -g @actalk/inkos`, or `npm link` in `packages/cli` of a checkout. `inkos --version` checks it.
 - Run every command in the project folder, the one holding `inkos.json`.
 - `inkos doctor` must show `LLM Provider: claude-code` and `Claude Code CLI` as `[OK]`.
 
