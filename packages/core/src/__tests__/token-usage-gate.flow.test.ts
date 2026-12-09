@@ -134,8 +134,11 @@ describe.skipIf(!TOKEN_FIXTURE)("token-usage goal gate on the fixture", () => {
   markedGateTest("part1: E4 a occurs once", () => {
     const text = userText(prompts.projector);
     const sectionLines = fx.plan11.memo.body.split(/^## .*$/m).slice(1)
-      .map((section) => section.split("\n").find((line) => line.trim() && !line.startsWith("#")))
-      .filter((line): line is string => line !== undefined);
+      .map((section, index) => {
+        const line = section.split("\n").find((candidate) => candidate.trim() && !candidate.startsWith("#"));
+        if (line === undefined) throw new Error(`Chapter-11 memo section ${index + 1} has no prose line`);
+        return line;
+      });
     if (sectionLines.length === 0) throw new Error("Chapter-11 memo body has no sections");
     const occurrences = { goal: count(text, fx.plan11.intent.goal), memoSections: sectionLines.map((line) => count(text, line)) };
     gateAssertions(() => { expect(occurrences).toEqual({ goal: 1, memoSections: sectionLines.map(() => 1) }); });
