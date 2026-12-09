@@ -70,7 +70,7 @@ Q: round 1, Q1–Q8 (2026-12-09 18:28 UTC):
 - The PRs go to `master` in that order. Before the build, compare the touched engine files with upstream Narcooo/inkos main, if the builder can reach it, and note any drift in the report.
 
 ### E1. Expired facts out of prompts (operator: Q1)
-- New pure function `promptFacts(facts: ReadonlyArray<CurrentStateFact>, chapter: number): CurrentStateFact[]` (`CurrentStateFact`: `models/runtime-state.ts:67`) in `state/state-projections.ts`, next to the existing active filter at line 94. It keeps:
+- New pure function `promptFacts(facts: ReadonlyArray<CurrentStateFact>, chapter: number): Array<{ fact: CurrentStateFact; index: number }>` (`CurrentStateFact`: `models/runtime-state.ts:67`). `index` is the fact's position in the full stored list, and the result keeps stored order in `state/state-projections.ts`, next to the existing active filter at line 94. It keeps:
   - every active fact (`validUntilChapter === null || validUntilChapter >= chapter`);
   - for each subject+predicate key with no active fact, only the expired fact with the highest `validUntilChapter`.
 - Callers:
@@ -78,7 +78,8 @@ Q: round 1, Q1–Q8 (2026-12-09 18:28 UTC):
   - `settle`, `agents/writer.ts:355`, serialises `currentState` with `facts: promptFacts(...)` in the `## Settlement baseline` JSON.
   - Nothing else changes: the reducer (`state/state-reducer.ts`) still applies deltas to the full stored state.
 - Measured on the operator's book after chapter 11: 63 active facts and 92 expired. 90 of the expired have an active fact with the same key, so 2 expired facts remain.
-- **Candidate source ids:** they keep their current numbering (`runtime/current_state#<index+1>-…`, the index into the full fact list), so ids stay stable when facts are filtered out.
+- **Candidate source ids:** `selectCurrentStateEntries` builds `runtime/current_state#<index+1>-…` from `promptFacts`' `index` instead of the `.map` index (`composer.ts:754-755`), so ids keep today's numbering.
+- **Both composer modes:** in complete mode every candidate is kept (`composer.ts:378-380`); in semantic mode the LLM selector picks from the candidates (`composer.ts:360, 767-780`). `promptFacts` only narrows what either mode sees; whether a kept closed-key fact reaches the writer is the selector's call in semantic mode, as it is today for every fact.
 
 ### E2. Validator gets changed records only (operator: Q2)
 - In `validateProjection`, `agents/state-validator.ts:116`, targets keep their ids (`fact-<index>`, `hook-<index>`) but are split three ways:
@@ -118,7 +119,7 @@ A new function `settleCorrection` in `agents/writer.ts`, beside `settle`, with t
 
 ### E6. Smaller projector output (operator: Q9 yes; receipts my call)
 - **Expire by id (operator: Q9).**
-  - In the `## Settlement baseline` JSON (`agents/writer.ts:355`), each fact carries `id: "f<index+1>"`. The index is into the full stored fact list, so ids are stable under E1's filtering.
+  - In the `## Settlement baseline` JSON (`agents/writer.ts:355`), each fact is serialised as `{ id: "f<index+1>", ...fact }` from `promptFacts`' `index`, so ids are stable under E1's filtering. `settle` passes the same `promptFacts` result to `createSettlementTools` as `baselineFacts`.
   - `expire_chapter_fact` (`agents/settler-tool.ts:71`) takes `{factId: string}` instead of `StateFactSelectorToolSchema`. `createSettlementTools` gains a `baselineFacts` argument to map the id to the stored `{subject, predicate, object}`. It then pushes that selector into `changes.factOps.expire`, exactly as today, so `RuntimeStateDelta` and the reducer don't change.
   - An unknown id is refused with code `STATE_FACT_ID_UNKNOWN`, like `existingHook` does for hooks.
 - **No redundant expire (my call, from the code):** the reducer already closes the active fact with the same subject+predicate when a new value is recorded (`state/state-reducer.ts:179-182`). The `expire_chapter_fact` description and the settler system prompt (`agents/settler-prompts.ts`) say so: "Recording a new value for the same subject and predicate closes the old one; expire only facts that end with no replacement."
@@ -175,10 +176,14 @@ Fixture: `/mnt/project-files/token-usage/book-snapshot.tgz`, the operator's book
 
    - **Planted violation:** revert `promptFacts` to return all facts. The projector part fails.
 2. **No stale facts (exists today):**
-   - **Projector and writer prompts,** built on the chapter-10 baseline (`snapshots/10`: 135 facts, 58 active, 77 expired, of which 75 share a key with an active fact and 2 are on closed keys):
+   - **Inputs:** the chapter-10 baseline (`snapshots/10`) has 135 facts: 58 active and 77 expired. Of the expired, 75 share a key with an active fact and 2 are on closed keys.
+   - **Projector baseline JSON and the composer's current-state candidate list** (the selector's input, captured by a test selector):
      - none of the 75 appears;
      - the 2 closed-key facts do appear (Tessaly / core-side bank query, and Scavenger crew / dawn plan (per Wren), both `validUntilChapter` 9).
-   - **Validator prompt,** built on the proposed chapter-11 state (155 facts, 92 expired, 90 sharing a key with an active fact): none of the 90 appears.
+   - **Writer prompt:** none of the 75 appears.
+   - **Validator prompt,** on the proposed chapter-11 state:
+     - none of the 77 facts already expired in the chapter-10 baseline appears;
+     - facts closed by chapter 11 itself are changed targets (`validUntilChapter` null → 10) and do appear, as E2 intends.
    - **Planted violation:** drop the closed-key rule. The "do appear" check fails.
 3. **Lean pass (built here: `settleCorrection`):**
    - **Given** a revise of chapter 11 that changes one paragraph.
