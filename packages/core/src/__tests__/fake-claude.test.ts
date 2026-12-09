@@ -66,7 +66,6 @@ describe("fake claude", () => {
   it("runs a text-mode invocation and waits for stdin to close", async () => {
     const { env, logPath } = await setup([{ responses: [{ text: "hi" }] }]);
     const child = start(env, TEXT_ARGS);
-    await waitFor(() => child.lines.some((line) => line.type === "system"));
     child.send(USER_LINE);
     await waitFor(() => child.lines.some((line) => line.type === "result"));
 
@@ -95,16 +94,38 @@ describe("fake claude", () => {
   it("reports the api key source it is told to", async () => {
     const { env } = await setup([{ responses: [{ text: "hi" }] }]);
     const child = start({ ...env, FAKE_CLAUDE_API_KEY_SOURCE: "ANTHROPIC_API_KEY" }, TEXT_ARGS);
+    child.send(USER_LINE);
     await waitFor(() => child.lines.some((line) => line.type === "system"));
     expect(child.lines[0]).toMatchObject({ type: "system", apiKeySource: "ANTHROPIC_API_KEY" });
     child.close();
     await child.exited;
   });
 
+  it("prints system:init only after the first stdin line, like the real CLI", async () => {
+    const { env } = await setup([{ responses: [{ text: "hi" }] }]);
+    const child = start(env, TEXT_ARGS);
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    expect(child.lines).toEqual([]);
+    child.close();
+    expect(await child.exited).toBe(1);
+  });
+
+  it("answers auth status with the claude.ai login, or an API key login when a key source is set", async () => {
+    const { env } = await setup([]);
+    const status = async (extra: Record<string, string>) => {
+      let stdout = "";
+      const proc = spawn("claude", ["auth", "status"], { env: { ...process.env, ...env, ...extra } });
+      proc.stdout.on("data", (chunk: Buffer) => { stdout += chunk.toString(); });
+      await new Promise((resolve) => proc.on("exit", resolve));
+      return JSON.parse(stdout) as Record<string, unknown>;
+    };
+    expect(await status({})).toEqual({ loggedIn: true, authMethod: "claude.ai", apiProvider: "firstParty" });
+    expect(await status({ FAKE_CLAUDE_API_KEY_SOURCE: "ANTHROPIC_API_KEY" })).toMatchObject({ authMethod: "apiKey" });
+  });
+
   it("ends with fake_script_exhausted when no entry matches", async () => {
     const { env } = await setup([{ when: { mode: "tools" }, responses: [{ text: "x" }] }]);
     const child = start(env, TEXT_ARGS);
-    await waitFor(() => child.lines.some((line) => line.type === "system"));
     child.send(USER_LINE);
     expect(await child.exited).toBe(1);
     expect(child.lines.at(-1)).toMatchObject({ type: "result", is_error: true, api_error: "fake_script_exhausted" });
@@ -114,7 +135,6 @@ describe("fake claude", () => {
     const child = start(env, TEXT_ARGS);
     let stderr = "";
     child.stderr.on("data", (chunk: Buffer) => { stderr += chunk.toString("utf8"); });
-    await waitFor(() => child.lines.some((line) => line.type === "system"));
     child.send(USER_LINE);
     expect(await child.exited).toBe(1);
     expect(child.lines.some((line) => line.type === "assistant")).toBe(false);
@@ -125,7 +145,6 @@ describe("fake claude", () => {
   it("hangs for hangMs after the first stdin line before its first response", async () => {
     const { env } = await setup([{ hangMs: 300, responses: [{ text: "x" }] }]);
     const child = start(env, TEXT_ARGS);
-    await waitFor(() => child.lines.some((line) => line.type === "system"));
     const sent = Date.now();
     child.send(USER_LINE);
     await waitFor(() => child.lines.length > 1);
