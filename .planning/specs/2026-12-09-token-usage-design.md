@@ -19,3 +19,182 @@ Q: "What do you notice on your side … usage limits, or something else? Is ther
 Q: "Does that match what you want: less real work per chapter, quality kept, in two branches?" (2026-12-09 18:22 UTC):
 
 > The cache is also sth that's billed against my subscription - I believe it's roughly proportional to cost - so savings there are also benefitial, so especially the cheap changes (like TTL) should be taken
+
+Q: "Go with A?" (2026-12-09 18:24 UTC):
+
+> A
+
+Q: round 1, Q1–Q8 (2026-12-09 18:28 UTC):
+
+> I believe B is not even viable - shared cache between sessions is only  sth for the API.
+> Agreed to your suggestions on the questions. You should have access to my folder
+
+(Reply given: cross-session reuse does work on the subscription. The operator's own logs show a byte-identical projector rerun reading from cache. B is out because of its redesign cost.)
+
+## After the build
+
+- A chapter costs clearly less: in a write plus one revise, the projector, validator, auditor and reviser prompts no longer carry expired facts, unchanged validator records, duplicate blocks or per-fact wrapper text. A re-projection after a revise, and the reconciliation retry, run as a lean correction pass instead of a full projection.
+- On `claude -p`: cache writes go on the five-minute tier, and a worker stops once its final submit is accepted.
+- The `inkos` skill gathers revision requests into one `inkos revise` per chapter.
+- The engine changes sit on their own branch, made only of engine commits, so they could be offered upstream. The `claude -p` changes sit on a second branch on top of it.
+- Still impossible: one cache shared across roles (approach B), and fewer roles per chapter. Prompt size still grows with the number of active facts and chapter summaries.
+
+## Non-goals
+
+- No change to which roles run, their order, or the models they use.
+- No change to how facts are stored: expired facts stay in `current_state.json` with their `validUntilChapter`. Only what goes into prompts changes.
+- No shared system prompt or tool set across roles (approach B).
+- No offering anything upstream. That is the operator's decision after the build.
+- No change to the HTTP providers' transport.
+- **Failure even if every check passes:** chapters read worse, or the state drifts, for example a closed fact reappears as current or a revise that changes a fact is not reflected in state. The operator judges this on real chapters.
+
+## Constraints
+
+- Keep the fork mergeable with upstream Narcooo/inkos (standing rule). Engine changes go in the upstream-candidate branch and must not import anything from `llm/claude-code/` or `agent/claude-code-worker.ts`.
+- The repository is **public**. The operator's book (`book-snapshot.tgz`) must not be committed. It lives in the project files at `/mnt/project-files/token-usage/book-snapshot.tgz`. Tests that need it read its path from `INKOS_TOKEN_FIXTURE` and are skipped when it is unset. The size gate must also run once with it set.
+- Tests use the fake `claude` binary. The operator's OAuth login never goes into cloud sessions. Real runs are the operator's, on their machine.
+- `pnpm check` (scripts/check.mjs) is the project check. Run it in a separate git worktree.
+- Prompt building has no provider branch today (it splits at transport, `agent/worker-agent.ts:335`). The engine changes apply to every provider, so they must hold for HTTP providers too.
+
+## Approaches
+
+- **A, measured layers (picked by the operator):** trim the engine prompts and narrow re-projection (upstream branch), plus cheap `claude -p` settings and skill guidance (own branch). It touches 6–8 files and grows more valuable with chapter count.
+- **B, shared cross-role cache:** one system prompt and tool set for every role. It has the largest saving on paper but needs a rewrite of every agent prompt, an end to the mid-run tool swap, the largest upstream divergence and a quality risk. Rejected.
+- **C, settings only:** TTL, end on submit and skill guidance. It has no quality risk, but the expired-fact bloat keeps growing about 7K characters per chapter. Rejected.
+
+## Design
+
+### Branches (my call)
+- `claude/token-usage-engine`, made from `master`, holds only engine commits (items 1–4, 8–9 below).
+- `claude/token-usage-cc`, made from the engine branch, holds the `claude -p` and skill commits.
+- The PRs go to `master` in that order. Before the build, compare the touched engine files with upstream Narcooo/inkos main, if the builder can reach it, and note any drift in the report.
+
+### E1. Expired facts out of prompts (operator: Q1)
+- New pure function `promptFacts(facts: ReadonlyArray<StateFact>, chapter: number): StateFact[]` in `state/state-projections.ts`, next to the existing active filter at line 94. It keeps:
+  - every active fact (`validUntilChapter === null || validUntilChapter >= chapter`);
+  - for each subject+predicate key with no active fact, only the expired fact with the highest `validUntilChapter`.
+- Callers:
+  - `selectCurrentStateEntries`, `agents/composer.ts:744`, builds its selector candidates from `promptFacts(snapshot.currentState.facts, plan.intent.chapter)` instead of all facts.
+  - `settle`, `agents/writer.ts:355`, serialises `currentState` with `facts: promptFacts(...)` in the `## Settlement baseline` JSON.
+  - Nothing else changes: the reducer (`state/state-reducer.ts`) still applies deltas to the full stored state.
+- Measured on the operator's book after chapter 11: 63 active facts and 92 expired. 90 of the expired have an active fact with the same key, so 2 expired facts remain.
+- **Candidate source ids:** they keep their current numbering (`runtime/current_state#<index+1>-…`, the index into the full fact list), so ids stay stable when facts are filtered out.
+
+### E2. Validator gets changed records only (operator: Q2)
+- In `validateProjection`, `agents/state-validator.ts:116`, targets keep their ids (`fact-<index>`, `hook-<index>`) but are split three ways:
+  - **Changed or new targets:** `before` is missing or not deep-equal to `after`. They go in full, as today.
+  - **Unchanged active facts:** they go in a new `unchangedActive` array of `{id, subject, predicate, object}`. The system prompt gets one added sentence: "unchangedActive lists current facts the projection did not change; a correction may target one of them by id when the chapter changes it."
+  - **Unchanged expired facts and unchanged hooks:** dropped from the prompt.
+- `record` (line 132) still accepts any id in the full `targets` list, so a correction to an unchanged fact still works.
+
+### E3. Wrapper text (my call)
+- For entries whose source starts `runtime/current_state#`, `renderNarrativeSelectedContext` (`utils/narrative-control.ts:39-58`) drops:
+  - the `reason` line;
+  - the `{"source":…,"protection":…}` line, keeping the source id once in the heading.
+- `protection` is still carried on the entry object for the context compiler. The rendered text is the only change.
+- This is the builder's call if the compiler reads the rendered line. In that case keep the line and note it.
+
+### E4. Duplicates (operator: Q4)
+Each is verified on the fixture before it's cut. A duplicate that turns out not to be one is left as it is and noted.
+- The chapter control instruction appears in both `## Chapter Control Inputs` and Context 1 of the projector prompt. Keep one.
+- `story/outline/volume_map.md` is included whole. Include only the current volume's section, where the file has volume headings. Otherwise leave it.
+- `author_intent.md` may be included twice in the writer prompt. If so, keep one.
+
+### E5. Lean correction pass (operator: Q3)
+A new function `settleCorrection` in `agents/writer.ts`, beside `settle`, with the same return type. Its input is `settle`'s params plus `previous: RuntimeStateDelta` (this chapter's earlier projected delta) and `trigger: { kind: "revision"; changedPassages: string } | { kind: "validation"; feedback: string }`.
+- **Prompt:**
+  - the settler system prompt;
+  - the chapter body;
+  - the E1 baseline;
+  - `## Previous projection of this chapter`, which lists the earlier delta's operations as pre-issued receipts;
+  - then either `## Changed passages` (old and new text of each changed range) or `## Reconciliation observations`.
+- **Left out:** Selected Context and the chapter control block.
+- **Pre-issued receipts:** `createSettlementTools` (`agents/settler-tool.ts:60`) gains an optional `preissued: Changes` argument. It records each earlier operation in `RecordedInputs` before the model starts, so receipts 1..n are the earlier operations. The model keeps them by id in `submit_runtime_state_delta.changeIds`, drops wrong ones by leaving them out, and records only new ones. Output shrinks to the corrections.
+- **Where it runs:**
+  - **Revise path** (`pipeline/runner.ts:1071`): when the revised text differs from the stored text in changed ranges covering at most 30% of the chapter's characters (my call). The earlier delta is the difference between the snapshot at this chapter and at chapter−1, built with the existing snapshot loaders. Larger rewrites, and the `rewrite`/`rework` modes, use today's full `settleChapterState`.
+  - **Reconciliation retry** (`pipeline/chapter-state-recovery.ts:61`): always uses the correction pass, with `trigger.kind = "validation"` and `previous` set to the failed projection's delta.
+- **Fallback:** the validator checks the result in full, as today. If it fails validation, or the correction call throws, one full `settleChapterState` runs. That's the same path as today, followed by today's validation and retry, so behaviour then matches today. There is at most one correction pass per settle.
+- **Diff of changed ranges:** `ReviseOutput` (`agents/reviser.ts:252`) gains an optional `changedRanges` from the `editableRanges` already computed at `reviser.ts:222`. When missing, the runner diffs old and new text by paragraph.
+
+### E6. Smaller projector output (round 2, pending)
+- Receipts (my call): the tool receipt at `agent/recorded-inputs.ts:17` returns `{changeId, operation, label}`, where label is subject/predicate or hookId, instead of echoing the full input. Every caller of `RecordedInputs.tool` gets this.
+- *Expire by id:* see round-2 question.
+
+### C1. Five-minute cache tier (operator: Q5, and the operator's cache-billing note)
+- `childEnv` (`llm/claude-code/spawn.ts:122`) sets `CLAUDE_CODE_PROMPT_CACHE_TTL=5m` unless the parent env already sets `CLAUDE_CODE_PROMPT_CACHE_TTL`, `FORCE_PROMPT_CACHING_5M` or `ENABLE_PROMPT_CACHING_1H`.
+- Needs Claude Code ≥ v2.1.242 ([docs](https://code.claude.com/docs/en/prompt-caching.md#choose-the-ttl-yourself)). The spike checks the operator's version.
+
+### C2. End on submit (operator: Q5)
+- When the final tool is accepted, the worker ends the child process after the tool result is sent, so `claude` makes no closing request. This happens at the `hasSubmitted = true` branch (`agent/claude-code-worker.ts:238`), via the run's existing kill hook (line 429).
+- The run's usage is the sum of the `assistant` usage lines seen so far, because a killed run emits no `result` line.
+- A kill after submit is not an error, and the ledger records the step as done.
+
+### C3. Cache layout (operator: Q6, spike running)
+- Built only if the spike shows a cross-run cache read. Then `toClaudePrompt` (`llm/claude-code/messages.ts:23`) passes the stable leading part of the prompt through `--system-prompt-file` (a temp file), or as a separate content block, whichever the spike shows hits.
+- The volatile parts (reconciliation observations, editableRanges) move after the stable context in `buildSettlerUserPrompt` (`agents/settler-prompts.ts:36`). That ordering is an engine change, so it goes on the engine branch.
+
+### C4. Skill guidance (operator: Q7)
+`.claude/skills/inkos/SKILL.md` and the CLI's copy of the skill asset (kept in sync, see commit f0e9822) gain two rules:
+- gather every change the user wants for a chapter into one `inkos revise` call, with the instruction text;
+- after a revise, report the audit notes and ask before another revise for minor notes.
+
+## Goal gate
+
+Fixture: `/mnt/project-files/token-usage/book-snapshot.tgz`, the operator's book after chapter 11. "Today" means `master` at 5b2523c on the same fixture.
+
+1. **Prompt sizes (exists today: the prompt builders plus the fake `claude` binary capturing the prompt):**
+   - **Given** the fixture with chapter 11 as the chapter being settled, and the baseline at chapter 10.
+   - **When** the projector, validator, writer and auditor prompts for chapter 11 are built.
+   - **Then:**
+
+     | Role | Prompt characters, at most |
+     |---|---|
+     | projector | 60% of today's |
+     | validator | 40% of today's |
+     | writer | 80% of today's |
+     | auditor | 80% of today's |
+
+   - **Planted violation:** revert `promptFacts` to return all facts. The projector part fails.
+2. **No stale facts (exists today):**
+   - **Given** the same fixture.
+   - **Then:**
+     - none of the 90 expired facts whose key has an active fact appears in any of those prompts;
+     - the 2 closed-key facts do appear.
+   - **Planted violation:** drop the closed-key rule. The second check fails.
+3. **Lean pass (built here: `settleCorrection`):**
+   - **Given** a revise of chapter 11 that changes one paragraph.
+   - **When** state is settled.
+   - **Then:**
+     - the projector prompt has no Selected Context and is at most 35% of the full projection prompt;
+     - when the fake validator rejects the lean result, one full projection runs.
+   - **Planted violation:** always call `settleChapterState`. The size check fails.
+4. **`claude -p` settings (exists today: spawn env and the fake `claude`):**
+   - The child env has `CLAUDE_CODE_PROMPT_CACHE_TTL=5m`, unless the parent env sets it.
+   - After an accepted final submit, the fake `claude` is ended before a second request, and the step is recorded as done.
+5. **Operator's real run (manual, on their machine):**
+   - Chapter 12 written plus one revise costs at most 60% of chapter 11's 2.93M cost units, measured by `agg.py`.
+   - The operator judges that the audit notes and the prose are no worse.
+
+## Build step 0
+
+None.
+
+## Build step 1
+
+- **Demonstration:** E1 on the fixture. Print the projector baseline size today and after `promptFacts`.
+- **Kinds of case for E5:**
+  - revise with small changed ranges (the commonest);
+  - revise with a large rewrite (falls through to the full projection);
+  - reconciliation retry after write.
+- **Second demonstration:** the smallest reconciliation retry.
+
+## Assumptions and fallbacks
+
+| Assumption | The builder notices it is false when | Then |
+| --- | --- | --- |
+| The context compiler does not read the rendered source/protection line | a search finds the compiler parsing rendered text | keep that line, drop only the reason line, and note it |
+| The snapshot at chapter N minus the snapshot at N−1 gives this chapter's delta | facts with `validFromChapter` N are missing from the snapshot | use the stored chapter trace/runtime artifacts instead. If there are none, the revise path uses the full projection |
+| `RecordedInputs` can hold pre-issued entries without changing receipt numbering for other tools | a non-settler tool's test fails | give the settler its own pre-issued list. Behaviour is unchanged |
+| Upstream main has not changed the touched engine files much | the builder can't reach upstream, or the diff is large | build on our `master` anyway and note it in the report |
+| Claude Code on the operator's machine is ≥ v2.1.242 | the spike's `claude --version` is older | still set the env var, and tell the operator to update |
+| Killing `claude` after submit loses no usage data the ledger needs | usage lines appear only in the `result` event | keep the closing request (drop C2) and note it |
