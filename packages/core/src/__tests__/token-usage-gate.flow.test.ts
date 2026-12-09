@@ -113,7 +113,7 @@ describe.skipIf(!TOKEN_FIXTURE)("token-usage goal gate on the fixture", () => {
   // calls) 80%; planner reported, no limit."
   // Operator ruling 2026-12-09 20:38 UTC (wave 2 Question 1, "Relax the limit to 65%"):
   // the projector limit is 65% of today's; only the spec's cuts are built.
-  markedGateTest("part1: projector prompt within 60% of today", () => {
+  gateTest("part1: projector prompt within 60% of today", () => {
     gateAssertions(() => { expect(chars.projector).toBeLessThanOrEqual(Math.floor(0.65 * TODAY_CHARS.projector)); });
   });
   markedGateTest("part1: validator prompt within 40% of today", () => {
