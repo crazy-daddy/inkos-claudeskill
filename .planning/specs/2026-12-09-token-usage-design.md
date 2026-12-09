@@ -119,7 +119,19 @@ A new function `settleCorrection` in a new file `agents/settler-correction.ts`, 
 - **Where it runs:**
   - **Revise path** (`pipeline/runner.ts:1071`): when the revised text differs from the stored text in changed ranges covering at most 30% of the chapter's characters (operator: Q10). The earlier delta is the difference between the snapshot at this chapter and at chapter−1, built with the existing snapshot loaders. On the fixture, `snapshots/11` has 20 facts with `validFromChapter` 11, and hooks go from 25 to 26. Larger rewrites, and the `rewrite`/`rework` modes, use today's full `settleChapterState`.
   - **Reconciliation retry** (`pipeline/chapter-state-recovery.ts:61`): always uses the correction pass, with `trigger.kind = "validation"` and `previous` set to the failed projection's delta.
-- **Fallback:** the validator checks the result in full, as today. If it fails validation, or the correction call throws, one full `settleChapterState` runs. That's the same path as today, followed by today's validation and retry, so behaviour then matches today. There is at most one correction pass per settle.
+- **Fallback (operator: Q11, Q12, 18:52 UTC):**
+  - The validator checks the correction result in full, as today.
+  - One full `settleChapterState` runs (with the reconciliation feedback when the trigger was validation) only when:
+    - the correction result fails validation; or
+    - the correction call fails with a structured-output error: a tool-argument or schema refusal, or turns used up (the worker's `WorkerError` codes from `claude-code-worker.ts` / `worker-agent.ts`).
+  - Every other error propagates unchanged: `CLAUDE_CODE_USAGE_LIMIT`, `CLAUDE_CODE_NOT_SUBSCRIPTION`, `AbortError`, `MODEL_STREAM_INACTIVITY` and any error not in that list. This follows CONTRIBUTING.md:59 (errors surface), and the catch carries a comment naming the codes it handles.
+  - **Bound per reconciliation:** the first full projection, then one correction pass, then one full fallback, so at most three settles (today: two). If the fallback still fails validation, the result is `unresolved`, exactly as today (`chapter-state-recovery.ts:107-122`).
+  - **Revise path:** one correction pass, then on failure one full settle followed by today's validation and single retry. The retry is itself the correction-pass sequence above, with no second correction pass, so at most four settles.
+- **Hooks in pre-issued receipts (operator: Q13):**
+  - Earlier operations on hooks that exist in the baseline are pre-issued as they are.
+  - Hooks the earlier projection created (absent from the baseline, e.g. the fixture's hook 26) are pre-issued as `propose_new_hook` candidates `{type, expectedPayoff, notes}` taken from the hook record, never as upserts of an unknown id. This keeps `existingHook` (`settler-tool.ts:62-67`) and the hook arbiter (`utils/hook-arbiter.ts:34-46`) unchanged.
+  - When `allowNewHooks` is false, they are not pre-issued.
+- **Missing snapshot (operator: Q14):** if `snapshots/<chapter>` is missing or incomplete (the loader at `state/runtime-state-store.ts:81-107` throws), the revise path uses today's full `settleChapterState`.
 - **Diff of changed ranges:** `ReviseOutput` (`agents/reviser.ts:252`) gains an optional `changedRanges` from the `editableRanges` already computed at `reviser.ts:222`. When missing, the runner uses the existing `changedSourceRegion(before, after, Infinity)` (`utils/source-text.ts:31`), which gives one contiguous region.
 - **Plumbing:**
   - `SettlementRetryParams` (`pipeline/chapter-state-recovery.ts:16`) gains `failedDelta: RuntimeStateDelta`.
@@ -162,6 +174,7 @@ A new function `settleCorrection` in a new file `agents/settler-correction.ts`, 
 - The continue sentence stays appended to the last block.
 - The system prompt goes through `--system-prompt-file`, written into the run's existing scratch dir beside the MCP config (`spawn.ts:441-452`, removed at close), instead of `--system-prompt` (`spawn.ts:111`). This keeps long system prompts off the Windows command line. Byte-identical system prompts were cached in the spike.
 - `assertPromptFits` (`agent/claude-code-worker.ts:392-401`) counts every text block, not only the first.
+- `assertShellSafeArgs` (`spawn.ts:133-141`) stays as it is (operator: Q15). With the system prompt in a file, nothing multi-line is left on the command line, so it refuses fewer runs.
 - **Not done:** sharing a cache between the full projection and the lean correction pass. Claude Code places one breakpoint at the end of the last block, so a shared leading block is only reused if it ends a request. Moving the chapter body and baseline into the system prompt for that would change the engine's prompt shape for every provider, and the lean pass is already small.
 
 ### C4. Skill guidance (operator: Q7)
