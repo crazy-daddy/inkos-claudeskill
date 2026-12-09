@@ -424,6 +424,17 @@ describe("usage line", () => {
     expect(record).toMatchObject({ command: "write next", steps: 1, failedSteps: 1 });
     expect(stdout.trimEnd().split("\n").at(-1)).toMatch(/^Claude Code usage: 1 steps/);
   }, 120_000);
+
+  it("with --json the usage line goes to stderr and stdout stays JSON", () => {
+    const before = readUsageLog(project.root).length;
+    const { stdout, stderr } = project.run(["status", "gate", "--json"]);
+    expect(stdout).not.toContain("Claude Code usage:");
+    const write = project.run(["write", "next", "gate", "--json"], { FAKE_CLAUDE_API_KEY_SOURCE: "ANTHROPIC_API_KEY" });
+    expect(write.stdout).not.toContain("Claude Code usage:");
+    expect(write.stderr.trimEnd().split("\n").at(-1)).toMatch(/^Claude Code usage: 1 steps/);
+    expect(readUsageLog(project.root).slice(before)).toHaveLength(1);
+    expect(stderr).not.toContain("Claude Code usage:");
+  }, 120_000);
 });
 
 describe.skipIf(process.platform === "win32")("usage line on Ctrl+C", () => {

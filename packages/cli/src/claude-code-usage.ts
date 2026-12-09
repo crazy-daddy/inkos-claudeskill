@@ -1,6 +1,6 @@
 // Prints and logs the Claude Code usage of one CLI command (claude-code
 // provider): at exit, or on Ctrl+C, the runs the command made are summed into
-// one line on stdout and one record in .inkos/claude-code-usage.jsonl.
+// one line on stdout (stderr with --json) and one record in .inkos/claude-code-usage.jsonl.
 import { existsSync, writeSync } from "node:fs";
 import { join } from "node:path";
 import type { Command } from "commander";
@@ -38,7 +38,8 @@ export function installClaudeUsageReport(program: Command): void {
         appendClaudeUsageRecord(root, claudeUsageRecord(summary, command, process.argv.slice(2)));
       } catch { /* the usage line below still reports it */ }
     }
-    writeSync(1, `${claudeUsageLine(summary)}\n`);
+    // With --json, stdout must stay parseable: the line goes to stderr (operator ruling 2026-12-09).
+    writeSync(process.argv.includes("--json") ? 2 : 1, `${claudeUsageLine(summary)}\n`);
   };
 
   process.once("exit", report);

@@ -9,10 +9,7 @@
 
 - **Works now:** `inkos write next` and `inkos auto` run again (they failed for every provider before). Every command that used Claude ends with a `Claude Code usage:` line and adds one line to `.inkos/claude-code-usage.jsonl`, with the longest silence per step; Studio's write buttons log there too. `inkos up`, `inkos agent`/`interact`/`tui`, Studio's daemon and chat, and Studio on a non-local host refuse with a pointer to the `inkos` skill. `inkos init` installs `.claude/skills/inkos/SKILL.md`. `inkos doctor` shows the provider and checks the `claude` CLI. Studio's model page shows "Claude Code (model: opus)" and asks before switching away.
 - **Goal gate:** parts 1-6b all green, no test carries a marker, and each part's planted violation turns it red. Part 1's tokenUsage test counts the draft, settlement and review steps, as you ruled. Part 7 is your manual run: [run sheet](2026-12-08-claude-code-manual-run.md).
-- **Decide:**
-  1. With `--json`, the usage line still ends stdout, so `inkos write next <book> --json | jq` fails on claude-code projects (the skill tells Claude to use `--json` when it reads results).
-     - Stderr under `--json` (recommended): JSON output stays parseable; the line still shows in a terminal. A one-line change plus a test.
-     - Keep it on stdout, as the spec says: nothing changes; Claude reads the text output instead.
+- **Decide:** nothing (your `--json` answer is built: the usage line goes to stderr there).
 - **Approve:** nothing.
 - **Confirm:**
   - The longest silence per step counts from the moment `claude` starts (its start-up) to its exit, not only between output lines, so it reads a little high. It is what your 5-minute check needs.
@@ -21,7 +18,7 @@
   - On the settings page, when you type only a model, the switch question names the model ("Switch it to sonnet?").
 - **Blocked:** nothing.
 - **Review:** ready after one fix cycle (comments on three swallowed errors; one helper moved out of `server.ts`). It checked 12 mechanisms and found 3 the build had not listed.
-- **Next:** your manual run on your PC (run sheet), after answering Decide. Studio's radar scan and style analysis are not in the usage log yet (minor; under Wave 3 result, Open).
+- **Next:** your manual run on your PC (run sheet). Studio's radar scan and style analysis are not in the usage log yet (minor; under Wave 3 result, Open).
 
 ## Rulings
 
@@ -33,6 +30,7 @@
 - 2026-12-08 21:38 UTC, operator, wave 2 entry: Decide 1 "keep it" (bare `opus`/`sonnet`/`haiku` overrides stay skipped on HTTP projects; the operator won't mix subscription and API). Confirm: env idle timeout precedence "OK"; `--api-format`/`--no-stream` ignored without a warning "not really an issue". Wave 2 is done; wave 3 may be planned.
 - 2026-12-08 21:58 UTC, operator, wave 3 Questions 1: "Yes, fix it in Task 18" (write next, auto and Studio's Write next pass the next chapter number). 
 - 2026-12-08 21:59 UTC, operator, wave 3 Questions 2 "yes" (A: part 1's tokenUsage test expects 1200 × the draft, settlement and review invocations) and 3 "yes" (longest silence per step goes in the usage log's `byStep`). All wave 3 questions answered; the build may start.
+- 2026-12-09 04:41 UTC, operator, wave 3 Decide 1: "Stderr under --json". Built after the wave (commit after 3fab286): with `--json` the usage line goes to stderr, stdout stays JSON; the skill's text says so (both copies). Test: `usage line > with --json …` in the CLI gate file.
 
 ## Goal gate
 
@@ -496,7 +494,7 @@ Leave out `<book-id>` when the project has one book. Add `--json` when you need 
   - CLI gate file: setup helpers `readUsageLog`, `UsageRecord`, `IndexEntry`, `firstTool`, `GATE_WRITE_SCRIPT`; Studio write test waits for the usage line before cleanup.
 - **Fallout:** 0 files edited only to follow a moved name (`git diff --name-only 78db18f...HEAD`; every file is named by a task's Files line, is a mechanism above, or is the plan/record).
 - **Open:**
-  - `--json` output ends with the usage line (operator decision, "For the operator" Decide 1).
+  - Done after the wave: `--json` sends the usage line to stderr (Rulings, 2026-12-09).
   - Studio's `POST /api/v1/radar/scan` and `POST /api/v1/style/analyze` make claude-code runs outside a usage scope, so they are not logged (minor; wrap them in `runInClaudeUsageScope` or accept).
   - In a long-running Studio process, runs outside a scope accumulate in the process scope and are never drained (small entries; minor).
   - Gate zones call small non-throwing helpers (`errorMessage`, `.some`/`.every`), as the plan prescribed; the review would rather build `observed` before the zone (rejected for this build).
@@ -511,7 +509,7 @@ Fallbacks fired: none
 Blocks: none
 Deviations from the plan: Task 22 kept the Studio agent refusal safe on a missing inkos.json (.catch); claudeCodeModelOf lives in a new Studio module, not server.ts; Studio Write next test waits for the action to settle; pnpm check ran at the start, after Tasks 20 and 25 and at the end instead of after every task (targeted tests ran per task).
 Review: ready, 1 re-review cycle; rejected findings: gate zones calling helpers (the plan prescribed these shapes and none can throw)
-Needs the operator: Decide 1 (--json and the usage line: stderr under --json, recommended, or keep on stdout); then the manual run on the operator's PC.
+Needs the operator: the manual run on the operator's PC (Decide 1 answered 2026-12-09: stderr under --json, built).
 ```
 
 ## Later waves
