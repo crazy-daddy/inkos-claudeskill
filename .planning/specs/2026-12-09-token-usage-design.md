@@ -64,6 +64,8 @@ Q: round 1, Q1–Q8 (2026-12-09 18:28 UTC):
 
 ## Design
 
+Trace (2026-12-09): 3 of 13 sentences had no fit (23%), and 2 of 9 cases sit in single-case kinds. The operator chose "go on" at 18:45 UTC. The three findings are worked in below.
+
 ### Branches (my call)
 - `claude/token-usage-engine`, made from `origin/master` (5b2523c; the local `master` ref in the container is stale), holds only engine commits (items 1–4, 8–9 below).
 - `claude/token-usage-cc`, made from the engine branch, holds the `claude -p` and skill commits.
