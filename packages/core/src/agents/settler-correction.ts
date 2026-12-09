@@ -91,6 +91,14 @@ export function buildCorrectionUserPrompt(params: {
  * 1..n; the model keeps the ones that still hold and records only new or
  * corrected changes. No Selected Context and no chapter control block.
  */
+/** The closing instruction; with no earlier changes there are no receipts to keep. */
+function receiptInstruction(count: number): string {
+  const keep = count === 0
+    ? "This chapter's earlier projection recorded no changes. Record only new or corrected changes."
+    : `Receipts 1–${count} are this chapter's earlier projection. Keep every receipt that still holds by listing its number in changeIds, leave out each one that is wrong, and record only new or corrected changes.`;
+  return `${keep} Then submit the summary and the numbers of all changes to keep.`;
+}
+
 export async function settleCorrection(params: {
   readonly submit: StructuredSubmit;
   readonly maxTokens: number;
@@ -116,7 +124,7 @@ export async function settleCorrection(params: {
     [
       { role: "system", content: buildSettlerSystemPrompt(params.book, params.bookRules, params.language) },
       { role: "user", content: buildCorrectionUserPrompt({ ...params, baselineBlock: baseline.text, receipts }) },
-      { role: "system", content: `Receipts 1–${receipts.length} are this chapter's earlier projection. Keep every receipt that still holds by listing its number in changeIds, leave out each one that is wrong, and record only new or corrected changes. Then submit the summary and the numbers of all changes to keep.` },
+      { role: "system", content: receiptInstruction(receipts.length) },
     ],
     {
       name: "submit_runtime_state_delta",
