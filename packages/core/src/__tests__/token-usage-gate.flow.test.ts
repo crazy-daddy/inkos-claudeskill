@@ -30,6 +30,24 @@ function settlementBaseline(request: StubRequest): { currentState: { facts: Curr
   return JSON.parse(json) as { currentState: { facts: CurrentStateFact[] } };
 }
 
+/** Every proposed fact the validator prompt names: full targets, and any id-only list such as E2's unchangedActive. */
+function validatorFactKeys(request: StubRequest, proposed: ReadonlyArray<CurrentStateFact>): string[] {
+  const user = request.body.messages.find((message) => message.role === "user");
+  const input = JSON.parse(String(user?.content)) as Record<string, unknown>;
+  const keys = validatorTargets(request).map((target) => factKey(target.after));
+  for (const [field, value] of Object.entries(input)) {
+    if (field === "targets" || !Array.isArray(value)) continue;
+    for (const entry of value as Array<{ id?: unknown }>) {
+      const match = typeof entry?.id === "string" ? /^fact-(\d+)$/.exec(entry.id) : null;
+      if (!match) continue;
+      const fact = proposed[Number(match[1])];
+      if (!fact) throw new Error(`Validator prompt names unknown fact id ${String(entry.id)}`);
+      keys.push(factKey(fact));
+    }
+  }
+  return keys;
+}
+
 function validatorTargets(request: StubRequest): Array<{ kind: string; before?: CurrentStateFact; after: CurrentStateFact }> {
   const user = request.body.messages.find((message) => message.role === "user");
   return (JSON.parse(String(user?.content)) as { targets: Array<{ kind: string; before?: CurrentStateFact; after: CurrentStateFact }> })
@@ -144,7 +162,7 @@ describe.skipIf(!TOKEN_FIXTURE)("token-usage goal gate on the fixture", () => {
   // the chapter-10 baseline appears; facts closed by chapter 11 itself are changed targets
   // (validUntilChapter null → 10) and do appear, as E2 intends."
   markedGateTest("part2: validator carries none of the 77", () => {
-    const keys = validatorTargets(prompts.validator).map((target) => factKey(target.after));
+    const keys = validatorFactKeys(prompts.validator, fx.snapshot11.currentState.facts);
     gateAssertions(() => { expect(keys.filter((key) => EXPIRED10.has(key))).toEqual([]); });
   });
   gateTest("part2: validator shows facts closed by chapter 11 as changed targets", () => {
