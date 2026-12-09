@@ -1,6 +1,6 @@
 # Cut engine token usage per chapter — design
 
-Status: brainstorm in progress (not approved). Nothing is built until the operator approves this spec. Analysis it starts from: `.planning/analysis/2026-12-09-token-usage.md` (the operator's own measurement of chapters 2–11 of *The Architect's Ledger*).
+Status: awaiting the operator's approval. Nothing is built until the operator approves this spec. Analysis it starts from: `.planning/analysis/2026-12-09-token-usage.md` (the operator's own measurement of chapters 2–11 of *The Architect's Ledger*).
 
 ## Goal (verbatim)
 
@@ -30,6 +30,12 @@ Q: round 1, Q1–Q8 (2026-12-09 18:28 UTC):
 > Agreed to your suggestions on the questions. You should have access to my folder
 
 (Reply given: cross-session reuse does work on the subscription. The operator's own logs show a byte-identical projector rerun reading from cache. B is out because of its redesign cost.)
+
+Q16–Q18 (when quality is judged; scope; what "might go upstream" means) (2026-12-09 19:08 UTC):
+
+> Q18 - you should be able to branch from my master 21bc2d2a9cde9cdbb31a40b970cd96229d35cf71 (that's current upstream state) and work from there, no?
+> Q16 - "quality" is very subjective, agreed. I'd judge it by merging the PRs and continuing the writing - if I see a markable drop in quality I'll report back. A true A/B test is moot - the results are too divergent
+> Q17 - accept
 
 ## After the build
 
@@ -84,10 +90,12 @@ The numbers are the analysis's items (`.planning/analysis/2026-12-09-token-usage
 
 Trace (2026-12-09): 3 of 13 sentences had no fit (23%), and 2 of 9 cases sit in single-case kinds. The operator chose "go on" at 18:45 UTC. The three findings are worked in below.
 
-### Branches (my call)
-- `claude/token-usage-engine`, made from `origin/master` (5b2523c; the local `master` ref in the container is stale), holds only engine commits (E1–E6).
-- `claude/token-usage-cc`, made from the engine branch, holds the `claude -p` and skill commits.
-- The PRs go to `master` in that order. Before the build, compare the touched engine files with upstream Narcooo/inkos main, if the builder can reach it, and note any drift in the report.
+### Branches (operator: Q18, 19:08 UTC)
+- `claude/token-usage-engine` is made from upstream state `21bc2d2a9cde9cdbb31a40b970cd96229d35cf71` and holds only engine commits (E1–E6), so it could be offered upstream as it is. Between 21bc2d2 and the fork's `origin/master` (5b2523c), the touched engine files differ by only 8 lines (`agent/worker-agent.ts`, `agents/composer.ts`, `pipeline/runner.ts`).
+- Engine-branch tests can't use the fork's fake `claude` (`__tests__/fixtures/fake-claude.mjs`), which upstream lacks. They capture prompts with stub clients, in the style of the existing `__tests__/state-authority-recovery.test.ts`.
+- `claude/token-usage-cc` is made from `origin/master` with the engine branch merged in. It holds the `claude -p` and skill commits.
+- The PRs go to the fork's `master` in that order: the engine branch first (it merges in like an upstream update), then the cc branch.
+- **Scope (operator: Q17):** accepted at its real size: about 13 engine files, 3 claude-code files, 2 skill copies, `agg.py` and the tests listed below.
 
 ### E1. Expired facts out of prompts (operator: Q1)
 - New exported predicate `isActiveFact(fact: CurrentStateFact, chapter: number): boolean` in `state/state-projections.ts`. It replaces the three copies of the active test (`state-projections.ts:94`, `state-reducer.ts:155-157`, `state-validator.ts:121`).
@@ -206,7 +214,7 @@ A new function `settleCorrection` in a new file `agents/settler-correction.ts`, 
 
 ## Goal gate
 
-Fixture: `/mnt/project-files/token-usage/book-snapshot.tgz`, the operator's book after chapter 11. "Today" means `origin/master` at 5b2523c on the same fixture.
+Fixture: `/mnt/project-files/token-usage/book-snapshot.tgz`, the operator's book after chapter 11. "Today" means the branch's own base (21bc2d2 for engine parts, 5b2523c for claude-code parts) on the same fixture.
 
 1. **Prompt sizes (exists today: the prompt builders plus the fake `claude` binary capturing the prompt):**
    - **Given** the fixture with chapter 11 as the chapter being settled, and the baseline at chapter 10.
@@ -251,13 +259,13 @@ Fixture: `/mnt/project-files/token-usage/book-snapshot.tgz`, the operator's book
    - The child env has `CLAUDE_CODE_PROMPT_CACHE_TTL=5m`, unless the parent env sets it. One case per override: with `CLAUDE_CODE_PROMPT_CACHE_TTL=1h`, `FORCE_PROMPT_CACHING_5M=1` or `ENABLE_PROMPT_CACHING_1H=1` in the parent, the child env doesn't get the 5m value from InkOS.
    - After an accepted final submit, the fake `claude` is ended before a second request, and the step is recorded as done. Its usage equals the per-message-id sum of the fake's assistant usage.
    - The two skill copies (`.claude/skills/inkos/SKILL.md`, `packages/cli/assets/skills/inkos/SKILL.md`) are byte-identical, and both carry the two C4 rules.
-6. **Engine branch stays engine-only (exists today: git):** `git diff --name-only origin/master...claude/token-usage-engine` lists no path under `packages/core/src/llm/claude-code/`, `packages/core/src/agent/claude-code-worker.ts`, `.claude/skills/` or `packages/cli/assets/skills/`. No engine file it touched imports from those paths. Planted violation: put the C1 commit on the engine branch.
-5. **Operator's real run (manual, on their machine):**
+6. **Engine branch stays engine-only (exists today: git):** `git diff --name-only 21bc2d2...claude/token-usage-engine` lists no path under `packages/core/src/llm/claude-code/`, `packages/core/src/agent/claude-code-worker.ts`, `.claude/skills/` or `packages/cli/assets/skills/`. No engine file it touched imports from those paths. Planted violation: put the C1 commit on the engine branch.
+5. **Operator's real run (manual, on their machine, after both PRs merge; operator: Q16):**
    - Chapter 12 written plus one revise costs at most 60% of chapter 11 (write plus one revise: 3/3/2/2 projector/validator/auditor/reviser sessions in the analysis), measured by `agg.py`. The new tier weights are applied to both chapters.
    - It also reports unweighted tokens processed per chapter (uncached input + cache write + output) for both chapters. Target: at most 70% of chapter 11's.
    - Cache tiers and reads per role are listed, and so are runs that made a request after their submit (expected: none).
    - `agg.py` currently weights every cache write at 2×. The build updates the project-files copy (`/mnt/project-files/token-usage/analysis-scripts/agg.py`) to weight writes by tier from `usage.cache_creation`: 5-minute at 1.25× and one-hour at 2×.
-   - The operator judges that the audit notes and the prose are no worse.
+   - Quality: the operator keeps writing after the merge and reports any marked drop. No A/B comparison, because runs diverge too much to compare (operator: Q16).
 
 ## Tests whose expectations change
 
@@ -285,7 +293,7 @@ None.
 
 | Assumption | The builder notices it is false when | Then |
 | --- | --- | --- |
-| Upstream main has not changed the touched engine files much | the builder can't reach upstream, or the diff is large | build on our `master` anyway and note it in the report |
+| The engine branch merges into the fork's `master` without conflicts | the merge into the cc branch conflicts | resolve in the cc branch's merge commit, keeping the engine branch upstream-shaped, and note it |
 | Assistant `message.usage` lines carry the `cache_creation` tier breakdown | the trajectory's rawUsage for a killed run has no tier object | record totals only for killed runs and note it; the ledger is unaffected |
 | The lean pass usually validates | the operator's run shows fallbacks on more than half of lean passes | report it; the spec's bounds still hold, and the operator decides on a follow-up |
 | `editableRanges` match the real text difference | `changedSourceRegion` on the same texts covers more than the ranges | use the larger of the two for the 30% rule |
