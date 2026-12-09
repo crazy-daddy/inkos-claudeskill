@@ -14,7 +14,11 @@ import type { ContextPackage } from "../models/input-governance.js";
 import type { LengthLanguage } from "../utils/length-metrics.js";
 import type { RuntimeStateDelta } from "../models/runtime-state.js";
 import type { ReviseMode } from "../agents/reviser.js";
-import type { ChangedRange } from "../agents/settler-correction.js";
+import { renderChangedPassages, type ChangedRange } from "../agents/settler-correction.js";
+import { isDeepStrictEqual } from "node:util";
+import { loadRuntimeStateSnapshotAtChapter } from "../state/runtime-state-store.js";
+import { isActiveFact } from "../state/state-projections.js";
+import { changedSourceRegion } from "../utils/source-text.js";
 
 export interface SettlementRetryParams {
   readonly writer: Pick<WriterAgent, "settleChapterState" | "settleCorrectionState">;
@@ -246,9 +250,105 @@ export interface RevisionSettleResult {
   readonly recovery?: SettlementRetryResult["kind"];
 }
 
-/** Settle a revised chapter's state: one full settle, validate, and the single reconciliation retry. */
+/**
+ * This chapter's earlier projection, rebuilt from the stored snapshot at the
+ * chapter and the baseline before it: new facts as upserts, facts the
+ * chapter closed with no replacement as expires, changed or new hooks as
+ * upserts. A hook withdrawn in this chapter carries only the withdrawal note,
+ * so re-applying it does not repeat the baseline notes.
+ */
+export function previousDeltaFromSnapshots(baseline: RuntimeStateSnapshot, stored: RuntimeStateSnapshot, chapter: number): RuntimeStateDelta {
+  const selector = (fact: { subject: string; predicate: string; object: string }) => ({ subject: fact.subject, predicate: fact.predicate, object: fact.object });
+  const upsert = stored.currentState.facts.filter((fact) => fact.validFromChapter === chapter).map(selector);
+  const replaced = new Set(upsert.map((fact) => `${fact.subject}\u0000${fact.predicate}`));
+  const expire = stored.currentState.facts.filter((fact) => fact.validUntilChapter === chapter - 1
+    && !replaced.has(`${fact.subject}\u0000${fact.predicate}`)
+    && baseline.currentState.facts.some((twin) => twin.subject === fact.subject && twin.predicate === fact.predicate
+      && twin.validFromChapter === fact.validFromChapter && isActiveFact(twin, chapter - 1))).map(selector);
+  const hooks = stored.hooks.hooks.flatMap((hook) => {
+    const before = baseline.hooks.hooks.find((candidate) => candidate.hookId === hook.hookId);
+    if (before && isDeepStrictEqual(before, hook)) return [];
+    if (before && before.status !== "superseded" && hook.status === "superseded") {
+      const added = hook.notes.startsWith(before.notes) ? hook.notes.slice(before.notes.length).trim() : hook.notes;
+      return [{ ...hook, notes: added }];
+    }
+    return [hook];
+  });
+  const summary = stored.chapterSummaries.rows.find((row) => row.chapter === chapter);
+  return {
+    chapter,
+    factOps: { upsert, expire },
+    hookOps: { upsert: hooks, mention: [], resolve: [], defer: [] },
+    newHookCandidates: [],
+    ...(summary ? { chapterSummary: summary } : {}),
+  };
+}
+
+/**
+ * The changed ranges of a small revise, or undefined when the revise must
+ * re-project in full: rewrite and rework, no change, or changes covering more
+ * than 30% of the stored chapter.
+ */
+export function leanRevisionRanges(params: {
+  readonly mode: ReviseMode;
+  readonly stored: string;
+  readonly revised: string;
+  readonly changedRanges?: ReadonlyArray<ChangedRange>;
+}): ReadonlyArray<ChangedRange> | undefined {
+  if (params.mode === "rewrite" || params.mode === "rework" || params.stored === params.revised) return undefined;
+  const region = () => {
+    const change = changedSourceRegion(params.stored, params.revised, Infinity);
+    return [{ before: change.before.content, after: change.after.content }];
+  };
+  const ranges = params.changedRanges ?? region();
+  const changed = ranges.reduce((total, range) => total + Math.max(range.before.length, range.after.length), 0);
+  return changed > 0.3 * params.stored.length ? undefined : ranges;
+}
+
+/**
+ * Settle a revised chapter's state. A small revise first runs the lean
+ * correction pass from the stored chapter projection; when that is not
+ * possible, fails with a structured-output error, or does not validate,
+ * today's path runs: one full settle, validate, and the single
+ * reconciliation retry.
+ */
 export async function settleRevisedChapter(params: RevisionSettleParams): Promise<RevisionSettleResult> {
-  return fullRevisionSettle(params);
+  return await leanRevisionSettle(params) ?? fullRevisionSettle(params);
+}
+
+async function leanRevisionSettle(params: RevisionSettleParams): Promise<RevisionSettleResult | undefined> {
+  const ranges = leanRevisionRanges({ mode: params.mode, stored: params.storedContent, revised: params.revisedContent, changedRanges: params.changedRanges });
+  if (!ranges) return undefined;
+  let stored: RuntimeStateSnapshot;
+  try {
+    stored = await loadRuntimeStateSnapshotAtChapter({ bookDir: params.bookDir, chapterNumber: params.chapterNumber, language: params.language });
+  } catch (error) {
+    // Spec Q14: a missing or incomplete stored snapshot of this chapter means today's full settle.
+    params.logger?.warn(`No stored projection for chapter ${params.chapterNumber}; settling in full: ${String(error)}`);
+    return undefined;
+  }
+  let output: WriteChapterOutput;
+  try {
+    output = await params.writer.settleCorrectionState({
+      book: params.book,
+      bookDir: params.bookDir,
+      chapterNumber: params.chapterNumber,
+      baselineChapter: params.chapterNumber - 1,
+      title: params.title,
+      content: params.revisedContent,
+      chapterIntent: params.controlInput.chapterIntent,
+      contextPackage: params.controlInput.contextPackage,
+      previous: previousDeltaFromSnapshots(params.baselineSnapshot, stored, params.chapterNumber),
+      trigger: { kind: "revision", changedPassages: renderChangedPassages(ranges, params.language) },
+    });
+  } catch (error) {
+    // Handles only CORRECTION_FALLBACK_CODES (see correctionAttempt): today's full settle runs instead.
+    if (!isCorrectionFallbackError(error)) throw error;
+    params.logger?.warn(`Lean correction failed for chapter ${params.chapterNumber}: ${String(error)}`);
+    return undefined;
+  }
+  const validation = await validateRevision(params, output);
+  return validation.consistent && !validation.reconciliationRequired ? { output, validation } : undefined;
 }
 
 async function fullRevisionSettle(params: RevisionSettleParams): Promise<RevisionSettleResult> {

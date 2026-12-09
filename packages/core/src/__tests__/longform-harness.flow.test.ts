@@ -107,6 +107,7 @@ describe("long-form harness mini-flow", () => {
       await expect(withExecutionEvidence(()=>{},()=>runner().reviseDraft(id,1,'spot-fix','Clarify the final departure.'),undefined,before,authorRequest,before)).rejects.toMatchObject({code:'WORKER_SCHEMA_INVALID',recovery:{action:'longform__revise_chapter',workId:id}});
       expect(await readFile(sourcePath)).toEqual(bytes);expect(await loadRuntimeStateSnapshot(bookDir)).toEqual(snapshot);
       expect(revise).toHaveBeenCalledTimes(1);
+      expect((await revise.mock.results[0]!.value).changedRanges).toEqual([{before:'The witness leaves the room.',after:replacement}]);
       failProjection=false;
       const result=await withExecutionEvidence(()=>{},()=>runner().reviseDraft(id,1,'polish','Retry the failed state projection.'),undefined,before,authorRequest,before);
       expect(revise).toHaveBeenCalledTimes(1);

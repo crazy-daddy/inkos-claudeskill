@@ -252,8 +252,10 @@ export class ReviserAgent extends BaseAgent {
       },
     }, {maxTokens,professionalGuidance:!('startOffset' in contract.ranges[0]!)});
     const revisedContent = contract.apply(result);
+    const replacements = result as Record<string, string>;
     return {
       revisedContent,
+      changedRanges: contract.ranges.map((range, index) => ({ before: range.content, after: replacements[replacementFields[index]!]! })),
       wordCount: revisedContent.length,
       tokenUsage:{promptTokens:planUsage.promptTokens+usage.promptTokens,completionTokens:planUsage.completionTokens+usage.completionTokens,totalTokens:planUsage.totalTokens+usage.totalTokens},
     };

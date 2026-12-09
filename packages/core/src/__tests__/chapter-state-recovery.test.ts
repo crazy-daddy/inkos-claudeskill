@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
-import { reconcileChapterStateAfterReview, type SettlementRetryParams } from "../pipeline/chapter-state-recovery.js";
+import { leanRevisionRanges, previousDeltaFromSnapshots, reconcileChapterStateAfterReview, settleRevisedChapter, type RevisionSettleParams, type SettlementRetryParams } from "../pipeline/chapter-state-recovery.js";
+import { applyRuntimeStateDelta, type RuntimeStateSnapshot } from "../state/state-reducer.js";
+import type { CurrentStateFact, HookRecord } from "../models/runtime-state.js";
 import type { ValidationResult } from "../agents/state-validator.js";
 import type { WriteChapterOutput } from "../agents/writer.js";
 import type { RuntimeStateDelta } from "../models/runtime-state.js";
@@ -138,4 +140,99 @@ describe("smallest reconciliation retry (Build step 1, second demonstration)", (
       await rm(bookDir, { recursive: true, force: true });
     }
   }, 15000);
+});
+
+describe("revise path (E5)", () => {
+  const f = (subject: string, predicate: string, object: string, validFromChapter: number, validUntilChapter: number | null): CurrentStateFact =>
+    ({ subject, predicate, object, validFromChapter, validUntilChapter, sourceChapter: validFromChapter });
+  const h = (hookId: string, status: HookRecord["status"], notes: string): HookRecord =>
+    ({ hookId, startChapter: 1, type: "mystery", status, lastAdvancedChapter: 1, expectedPayoff: "Reveal", notes });
+  const snapshot = (chapter: number, facts: CurrentStateFact[], hooks: HookRecord[], rows: RuntimeStateSnapshot["chapterSummaries"]["rows"] = []): RuntimeStateSnapshot => ({
+    manifest: { schemaVersion: 2, language: "en", lastAppliedChapter: chapter, projectionVersion: 1 },
+    currentState: { chapter, facts }, hooks: { hooks }, chapterSummaries: { rows },
+  });
+  const baseline = snapshot(1, [f("Nina", "location", "gallery", 1, null), f("key", "location", "pocket", 1, null), f("lamp", "state", "lit", 1, null)], [h("H1", "open", "Plan")]);
+  const row = { chapter: 2, title: "Move", characters: "Nina", events: "Moves.", stateChanges: "", hookActivity: "", mood: "", chapterType: "" };
+  const stored = snapshot(2, [
+    f("Nina", "location", "gallery", 1, 1), f("Nina", "location", "hall", 2, null),
+    f("key", "location", "pocket", 1, 1), f("lamp", "state", "lit", 1, null),
+  ], [h("H1", "superseded", "Plan\nWithdrawn by the author.")], [row]);
+
+  it("previousDeltaFromSnapshots turns new facts into upserts", () => {
+    expect(previousDeltaFromSnapshots(baseline, stored, 2).factOps.upsert).toEqual([{ subject: "Nina", predicate: "location", object: "hall" }]);
+  });
+
+  it("previousDeltaFromSnapshots expires a fact closed with no replacement", () => {
+    expect(previousDeltaFromSnapshots(baseline, stored, 2).factOps.expire).toEqual([{ subject: "key", predicate: "location", object: "pocket" }]);
+  });
+
+  it("previousDeltaFromSnapshots keeps superseded notes single", () => {
+    const delta = previousDeltaFromSnapshots(baseline, stored, 2);
+    const reapplied = applyRuntimeStateDelta({ snapshot: baseline, delta });
+    expect(reapplied.hooks.hooks.find((hook) => hook.hookId === "H1")).toEqual(stored.hooks.hooks[0]);
+  });
+
+  it("leanRevisionRanges refuses rewrite and rework", () => {
+    const text = "One.\nTwo.\nThree.\n";
+    expect([leanRevisionRanges({ mode: "rewrite", stored: text, revised: "One.\nTwo!\nThree.\n" }),
+      leanRevisionRanges({ mode: "rework", stored: text, revised: "One.\nTwo!\nThree.\n" })]).toEqual([undefined, undefined]);
+  });
+
+  it("leanRevisionRanges refuses changes over 30%", () => {
+    const text = "Alpha line.\nBeta line.\nGamma line.\n";
+    expect(leanRevisionRanges({ mode: "polish", stored: text, revised: "Alpha line.\nBeta and much more text here.\nGamma line.\n" })).toBeUndefined();
+  });
+
+  it("leanRevisionRanges falls back to the changed region", () => {
+    const text = Array.from({ length: 10 }, (_, i) => `Line number ${i}.\n`).join("");
+    const revisedText = text.replace("Line number 4.", "Line number four.");
+    expect(leanRevisionRanges({ mode: "polish", stored: text, revised: revisedText })).toEqual([{ before: "Line number 4.\n", after: "Line number four.\n" }]);
+  });
+
+  async function revisionParams(withStoredSnapshot: boolean, validations: ValidationResult[]) {
+    const bookDir = await mkdtemp(join(tmpdir(), "inkos-lean-revise-"));
+    if (withStoredSnapshot) {
+      const dir = join(bookDir, "story", "snapshots", "2", "state");
+      await mkdir(dir, { recursive: true });
+      await writeFile(join(dir, "manifest.json"), JSON.stringify(stored.manifest));
+      await writeFile(join(dir, "current_state.json"), JSON.stringify(stored.currentState));
+      await writeFile(join(dir, "hooks.json"), JSON.stringify(stored.hooks));
+      await writeFile(join(dir, "chapter_summaries.json"), JSON.stringify(stored.chapterSummaries));
+    }
+    const sequence: string[] = [];
+    const writer = {
+      settleChapterState: vi.fn(async () => { sequence.push("full"); return output("full"); }),
+      settleCorrectionState: vi.fn(async () => { sequence.push("lean"); return output("lean"); }),
+    };
+    const validate = vi.fn();
+    for (const validation of validations) validate.mockResolvedValueOnce(validation);
+    const text = Array.from({ length: 10 }, (_, i) => `Line number ${i}.\n`).join("");
+    const params: RevisionSettleParams = {
+      writer, validator: { validate }, book: { language: "en" } as never, bookDir, chapterNumber: 2, title: "Move",
+      storedContent: text, revisedContent: text.replace("Line number 4.", "Line number four."), mode: "spot-fix",
+      controlInput: { chapterIntent: "intent", contextPackage: { chapter: 2, selectedContext: [] } },
+      baselineSnapshot: baseline, oldState: "old", oldHooks: "hooks", language: "en",
+    };
+    return { params, sequence, writer, cleanup: () => rm(bookDir, { recursive: true, force: true }) };
+  }
+
+  it("missing stored snapshot runs a full settle", async () => {
+    const run = await revisionParams(false, [accept]);
+    try {
+      const result = await settleRevisedChapter(run.params);
+      expect([run.sequence, result.recovery]).toEqual([["full"], undefined]);
+    } finally { await run.cleanup(); }
+  });
+
+  it("a rejected lean result is followed by today's full settle and single retry", async () => {
+    const run = await revisionParams(true, [reject, reject, reject, reject]);
+    try {
+      const result = await settleRevisedChapter(run.params);
+      expect(run.sequence).toEqual(["lean", "full", "lean", "full"]);
+      expect(result.recovery).toBe("unresolved");
+      const [input] = run.writer.settleCorrectionState.mock.calls[0] as unknown as [{ trigger: { kind: string }; previous: RuntimeStateDelta }];
+      expect(input.trigger.kind).toBe("revision");
+      expect(input.previous.factOps.upsert).toEqual([{ subject: "Nina", predicate: "location", object: "hall" }]);
+    } finally { await run.cleanup(); }
+  });
 });

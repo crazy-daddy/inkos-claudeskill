@@ -3,7 +3,7 @@
 // Runs only with INKOS_TOKEN_FIXTURE set to the operator's book snapshot; the
 // snapshot is never committed (the repository is public).
 import { afterAll, beforeAll, describe, expect, vi } from "vitest";
-import { gateAssertions, markedGateTest } from "./helpers/gate.js";
+import { gateAssertions, gateTest } from "./helpers/gate.js";
 import {
   TODAY_CHARS, TOKEN_FIXTURE, agentContext, composeChapter11, factKey, openTokenFixture, promptChars, startStub, userText,
   type Stub, type StubRequest, type TokenFixture,
@@ -189,47 +189,47 @@ describe.skipIf(!TOKEN_FIXTURE)("token-usage goal gate part 3 on the fixture", (
 
   // Spec part 3: "Given a revise of chapter 11 that changes one paragraph. When state is settled.
   // Then: the projector prompt has no Selected Context and is at most 35% of the full projection prompt"
-  markedGateTest("part3: lean projector prompt has no Selected Context", () => {
+  gateTest("part3: lean projector prompt has no Selected Context", () => {
     const firstProjector = accepting.projectorRequests[0]!;
     gateAssertions(() => { expect(userText(firstProjector).includes("Selected Context")).toBe(false); });
   });
 
   // Spec part 3: "the projector prompt has no Selected Context and is at most 35% of the full projection prompt"
   // (35% of today's full projection prompt: operator ruling 2026-12-09 20:39 UTC, 2A).
-  markedGateTest("part3: lean projector prompt within 35% of the full projection", () => {
+  gateTest("part3: lean projector prompt within 35% of the full projection", () => {
     const firstProjector = accepting.projectorRequests[0]!;
     gateAssertions(() => { expect(promptChars(firstProjector)).toBeLessThanOrEqual(Math.floor(LEAN_LIMIT * LEAN_BASIS)); });
   });
 
   // Spec part 3: "when the fake validator rejects the lean result, one full projection runs."
-  markedGateTest("part3: a rejected lean result runs one full projection", () => {
+  gateTest("part3: a rejected lean result runs one full projection", () => {
     gateAssertions(() => { expect(rejectedLean.sequence).toEqual(["lean", "full"]); });
   });
 
   // Spec part 3: "when the lean call fails with WORKER_SCHEMA_INVALID, one full projection runs"
-  markedGateTest("part3: WORKER_SCHEMA_INVALID on the lean call runs one full projection", () => {
+  gateTest("part3: WORKER_SCHEMA_INVALID on the lean call runs one full projection", () => {
     gateAssertions(() => { expect(schemaInvalid.sequence).toEqual(["lean", "full"]); });
   });
 
   // Spec part 3: "with CLAUDE_CODE_USAGE_LIMIT, the error propagates and no further settle runs"
-  markedGateTest("part3: CLAUDE_CODE_USAGE_LIMIT on the lean call propagates", () => {
+  gateTest("part3: CLAUDE_CODE_USAGE_LIMIT on the lean call propagates", () => {
     gateAssertions(() => { expect(usageLimit.errorCode).toBe("CLAUDE_CODE_USAGE_LIMIT"); });
   });
 
   // Spec part 3: "with CLAUDE_CODE_USAGE_LIMIT, the error propagates and no further settle runs"
-  markedGateTest("part3: CLAUDE_CODE_USAGE_LIMIT on the lean call runs no further settle", () => {
+  gateTest("part3: CLAUDE_CODE_USAGE_LIMIT on the lean call runs no further settle", () => {
     gateAssertions(() => { expect(fullSettles(usageLimit)).toBe(0); });
   });
 
   // Spec part 3: "state correctness: when the fake model keeps every pre-issued receipt and adds none,
   // the resulting state equals the stored chapter state, so every earlier expire still closes its fact."
-  markedGateTest("part3: keeping every receipt reproduces the stored chapter state", () => {
+  gateTest("part3: keeping every receipt reproduces the stored chapter state", () => {
     const observed = stateOf(accepting.output!.runtimeStateSnapshot);
     gateAssertions(() => { expect(observed).toEqual(stateOf(fx.snapshot11)); });
   });
 
   // Spec part 3: "When it records one changed fact, only that fact differs."
-  markedGateTest("part3: recording one changed fact changes only that fact", () => {
+  gateTest("part3: recording one changed fact changes only that fact", () => {
     const observed = factDifferences(fx.snapshot11, oneChanged.output!.runtimeStateSnapshot);
     gateAssertions(() => { expect(observed).toEqual([{ key: factKey(K), object: `${K.object} (revised)` }]); });
   });
