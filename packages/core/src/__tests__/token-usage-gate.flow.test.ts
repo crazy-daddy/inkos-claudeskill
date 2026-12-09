@@ -180,7 +180,7 @@ describe.skipIf(!TOKEN_FIXTURE)("token-usage goal gate on the fixture", () => {
   // Spec: "Validator prompt, on the proposed chapter-11 state: none of the 77 facts already expired in
   // the chapter-10 baseline appears; facts closed by chapter 11 itself are changed targets
   // (validUntilChapter null → 10) and do appear, as E2 intends."
-  markedGateTest("part2: validator carries none of the 77", () => {
+  gateTest("part2: validator carries none of the 77", () => {
     const keys = validatorFactKeys(prompts.validator, fx.snapshot11.currentState.facts);
     gateAssertions(() => { expect(keys.filter((key) => EXPIRED10.has(key))).toEqual([]); });
   });

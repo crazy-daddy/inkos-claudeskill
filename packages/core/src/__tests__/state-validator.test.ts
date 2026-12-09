@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { validateRuntimeState } from "../state/state-validator.js";
+import { createServer } from "node:http";
+import { once } from "node:events";
+import { StateValidatorAgent } from "../agents/state-validator.js";
+import { createLLMClient } from "../llm/provider.js";
+import type { CurrentStateFact, HookRecord } from "../models/runtime-state.js";
 
 describe("validateRuntimeState", () => {
   it("rejects hook rows with non-integer numeric fields", () => {
@@ -115,5 +120,74 @@ describe("validateRuntimeState", () => {
     });
 
     expect(issues).toEqual([]);
+  });
+});
+
+describe("StateValidatorAgent projection input (E2)", () => {
+  const fact = (subject: string, predicate: string, object: string, validFromChapter: number, validUntilChapter: number | null): CurrentStateFact =>
+    ({ subject, predicate, object, validFromChapter, validUntilChapter, sourceChapter: validFromChapter });
+  const hook = (hookId: string, notes: string): HookRecord =>
+    ({ hookId, startChapter: 1, type: "mystery", status: "open", lastAdvancedChapter: 1, expectedPayoff: "Reveal", notes });
+  const A = fact("Nina", "location", "gallery", 1, null);
+  const B = fact("Old", "mood", "sad", 1, 2);
+  const C = fact("key", "location", "pocket", 1, null);
+  const D = fact("key", "owner", "Nina", 5, null);
+  const previous = { currentState: { chapter: 4, facts: [A, B, C] }, hooks: { hooks: [hook("H1", "one"), hook("H2", "two")] } };
+  const proposed = { currentState: { chapter: 5, facts: [A, B, { ...C, validUntilChapter: 4 }, D] }, hooks: { hooks: [hook("H1", "one"), hook("H2", "two, advanced")] } };
+
+  async function runValidation(correctionTarget?: string) {
+    const requests: Array<{ messages: Array<{ role: string; content: string }> }> = [];
+    const server = createServer(async (req, res) => {
+      const chunks: Buffer[] = [];
+      for await (const chunk of req) chunks.push(chunk as Buffer);
+      const body = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+      requests.push(body);
+      const call = (name: string, args: unknown) => ({ id: `call-${requests.length}`, type: "function", function: { name, arguments: JSON.stringify(args) } });
+      const receipts = body.messages.filter((m: { role: string }) => m.role === "tool")
+        .map((m: { content: string }) => JSON.parse(m.content)).filter((m: { correctionId?: unknown }) => typeof m.correctionId === "number");
+      const calls = correctionTarget && requests.length === 1
+        ? [call("record_state_correction", { targetId: correctionTarget, reason: "The chapter changes it.", sourceRefs: [{ sourceId: "chapter", startLine: 1, endLine: 1 }] })]
+        : [call("submit_state_validation", { correctionIds: receipts.map((r: { correctionId: number }) => r.correctionId), observations: "" })];
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ choices: [{ finish_reason: "tool_calls", message: { tool_calls: calls } }] }));
+    });
+    server.listen(0, "127.0.0.1");
+    await once(server, "listening");
+    try {
+      const client = createLLMClient({ service: "custom", provider: "openai", configSource: "studio", model: "fixture", apiKey: "fixture", baseUrl: `http://127.0.0.1:${(server.address() as { port: number }).port}/v1`, apiFormat: "chat", stream: false, thinkingBudget: 0 });
+      const validator = new StateValidatorAgent({ client, model: "fixture", projectRoot: "/tmp" });
+      const result = await validator.validate("Nina keeps the gallery. The key changes hands.", 5, "", "", "", "", "en", { projection: { previous, proposed } });
+      const input = JSON.parse(requests[0]!.messages.find(m => m.role === "user")!.content);
+      const system = requests[0]!.messages.find(m => m.role === "system")!.content;
+      return { result, input, system };
+    } finally {
+      server.closeAllConnections();
+      await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+    }
+  }
+
+  it("validator targets hold only changed or new records", async () => {
+    const { input } = await runValidation();
+    expect(input.targets.map((t: { id: string }) => t.id)).toEqual(["fact-2", "fact-3", "hook-1"]);
+  });
+
+  it("validator lists unchanged active facts by id", async () => {
+    const { input } = await runValidation();
+    expect(input.unchangedActive).toEqual([{ id: "fact-0", subject: A.subject, predicate: A.predicate, object: A.object }]);
+  });
+
+  it("validator accepts a correction to an unchanged active fact", async () => {
+    const { result } = await runValidation("fact-0");
+    expect(result.observations.map(o => o.code)).toEqual(["state-reconciliation:fact-0"]);
+  });
+
+  it("validator accepts a correction to an unchanged expired fact id", async () => {
+    const { result } = await runValidation("fact-1");
+    expect(result.observations.map(o => o.code)).toEqual(["state-reconciliation:fact-1"]);
+  });
+
+  it("validator system prompt explains unchangedActive", async () => {
+    const { system } = await runValidation();
+    expect(system).toContain("unchangedActive lists current facts the projection did not change; a correction may target one of them by id when the chapter changes it.");
   });
 });
