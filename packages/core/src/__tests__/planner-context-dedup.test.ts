@@ -74,3 +74,17 @@ it('does not repeat a task goal in the synthesized memo excerpt',async()=>{
   const memo=selected.selectedContext.find(entry=>entry.source==='runtime/chapter_memo');
   expect(count(memo?.excerpt??'','GOAL-MARKER')).toBe(1);
 });
+
+it('gives the planner room to think on claude-code and keeps the 8192 cap elsewhere',async()=>{
+  const caps:Record<string,number|undefined>={};
+  for(const provider of ['claude-code','openai']){
+    const providerClient={...client,provider,defaults:{maxTokens:64_000}} as unknown as LLMClient;
+    const planner=new PlannerAgent({client:providerClient,model:'fixture',projectRoot:'.'});
+    vi.spyOn(planner as unknown as {submitStructured:(...args:unknown[])=>unknown},'submitStructured').mockImplementation(async(...args:unknown[])=>{
+      caps[provider]=(args[2] as {maxTokens?:number}).maxTokens;
+      return {result:{goal:'g',body:'b',threadRefs:[]}};
+    });
+    await planner.planChapterMemo({chapterNumber:2,contextPackage:{chapter:2,selectedContext:[]},language:'en',lengthSpec:{target:1000,countingMode:'en_words'} as never});
+  }
+  expect(caps).toEqual({'claude-code':32_768,openai:8192});
+});

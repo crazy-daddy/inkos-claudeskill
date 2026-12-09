@@ -154,7 +154,7 @@ export class PlannerAgent extends BaseAgent {
         description: "Submit the complete semantic chapter plan for host persistence.",
         parameters: ChapterMemoToolSchema,
       },
-      {  maxTokens: Math.min(8192, this.ctx.client.defaults.maxTokens) },
+      { maxTokens: Math.min(plannerOutputCap(this.ctx.client.provider), this.ctx.client.defaults.maxTokens) },
     );
     return ChapterMemoSchema.parse({
       chapter: input.chapterNumber,
@@ -214,4 +214,14 @@ function withoutRepeatedSeedParts(
       return remaining.length > 0 ? [{ ...entry, excerpt: remaining.join("\n\n") }] : [];
     }),
   };
+}
+
+/**
+ * Claude Code counts adaptive thinking against the output cap, and at 8192
+ * the planner can spend it all before submitting, which makes Claude Code
+ * resume with a second call and a second cache write. A subscription run
+ * pays for tokens used, not for the cap, so give it more room there.
+ */
+function plannerOutputCap(provider: string | undefined): number {
+  return provider === "claude-code" ? 32_768 : 8192;
 }
