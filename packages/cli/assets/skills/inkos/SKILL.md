@@ -21,7 +21,7 @@ InkOS writes books through its own pipeline: planner, writer, state settlement a
 | the next N chapters | `inkos write next <book-id> --count <N>` |
 | all chapters up to chapter N | `inkos auto <book-id> <N>` |
 | the next chapter, with guidance | `inkos write next <book-id> --context "<guidance>"` |
-| a new book | `inkos book create --title "<title>" --genre <genre> --lang en` |
+| a new book | see "Starting a book from a brief and inspirations" below |
 | a revision of a chapter | `inkos revise <book-id> <chapter> --mode <spot-fix, polish, rewrite, rework or anti-detect>` |
 | the review notes | `inkos review <book-id>` |
 | progress | `inkos status <book-id> --chapters` |
@@ -30,6 +30,18 @@ InkOS writes books through its own pipeline: planner, writer, state settlement a
 | token usage per chapter | `inkos analytics <book-id>` |
 
 Leave out `<book-id>` when the project has one book. Add `--json` when you need to read the result yourself.
+
+## Starting a book from a brief and inspirations
+
+`book create --brief` takes one file, and its text is saved as `story/author_intent.md`, which every chapter reads. InkOS has no CLI command that attaches reference books. So you do the reading and hand InkOS a compact, copy-free brief. Go step by step and show the user each result before the next step.
+
+1. Ask for the brief and the inspiration files (or notes about them). Read them.
+2. Write `inspiration-digest.md` in the project folder. For each source, name what to borrow in abstract terms: tone, pacing, structure, point of view, themes, how a trope works. Add a "do not reuse" list: names, places, distinctive plot events, invented terms, signature lines. Never quote their prose.
+3. Write `brief-final.md`: the user's brief first, then the digest folded in as direction ("pacing like X: short chapters, cliffhanger endings"), not as source names. Keep it under about 2,000 words. Get the user's OK.
+4. Create the book: `inkos book create --title "<title>" --genre <free-text label> --platform other --lang en --target-chapters <N> --chapter-words <N> --brief brief-final.md`. Genre and platform are free text; the defaults are Chinese web-novel ones, so always pass both.
+5. Optional voice: `inkos style import <sample.txt> <book-id>` turns one prose sample into `story/style_guide.md`. Each run replaces the guide, so put all samples in one file first. The user's own prose is the best sample.
+6. Walk the user through the foundation under `works/<book-id>/source/story/`: `author_intent.md`, `outline/story_frame.md`, `outline/volume_map.md`, `book_rules.md`, `roles/`. Edit what they want changed. When you change `book_rules.md`, make the same change in `book_rules.json`, because the code reads the JSON.
+7. Write one chapter: `inkos write next <book-id>`. Review it with the user, then steer with `story/current_focus.md` (next 1-3 chapters) or `--context`, and only then go on with `--count` or `auto`.
 
 ## Running
 

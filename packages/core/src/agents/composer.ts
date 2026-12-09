@@ -602,8 +602,10 @@ async function collectSelectedContext(
   readonly retrievalTrace: MemoryRetrievalTrace;
 }> {
     const retrievalHints = deriveRetrievalHints(plan);
+    // selectTaskContext synthesizes a memo whose body is the goal itself;
+    // repeating it after `goal=` would send the same text twice.
     const memoBodyExcerpt = plan.memo.body.trim();
-    const chapterMemoEntry = memoBodyExcerpt.length > 0
+    const chapterMemoEntry = memoBodyExcerpt.length > 0 && memoBodyExcerpt !== plan.memo.goal.trim()
       ? [{
           source: "runtime/chapter_memo",
           reason: "Carry the planner's chapter memo into governed writing.",
