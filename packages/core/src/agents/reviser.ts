@@ -19,6 +19,7 @@ import { ChapterRewriteToolSchema } from "./reviser-tool.js";
 import {chapterDocumentBody} from '../utils/chapter-document.js';
 import {sourceLineBodies,splitSourceLines} from '../utils/source-text.js';
 import { renderNarrativeSelectedContext } from "../utils/narrative-control.js";
+import type { ChangedRange } from "./settler-correction.js";
 
 export type ReviseMode = "polish" | "rewrite" | "rework" | "anti-detect" | "spot-fix";
 
@@ -29,6 +30,8 @@ export interface ReviseOutput {
   readonly retainedOperation?:RetainedLineOperation;
   readonly wordCount: number;
   readonly editPermission?: ReturnType<typeof authorEditPermission>;
+  /** Spot-fix only: each edited range's source text and its replacement. */
+  readonly changedRanges?: ReadonlyArray<ChangedRange>;
   readonly tokenUsage?: {
     readonly promptTokens: number;
     readonly completionTokens: number;
@@ -249,8 +252,10 @@ export class ReviserAgent extends BaseAgent {
       },
     }, {maxTokens,professionalGuidance:!('startOffset' in contract.ranges[0]!)});
     const revisedContent = contract.apply(result);
+    const replacements = result as Record<string, string>;
     return {
       revisedContent,
+      changedRanges: contract.ranges.map((range, index) => ({ before: range.content, after: replacements[replacementFields[index]!]! })),
       wordCount: revisedContent.length,
       tokenUsage:{promptTokens:planUsage.promptTokens+usage.promptTokens,completionTokens:planUsage.completionTokens+usage.completionTokens,totalTokens:planUsage.totalTokens+usage.totalTokens},
     };

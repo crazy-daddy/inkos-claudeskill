@@ -53,7 +53,7 @@ import {
 } from "../state/state-projections.js";
 import { readFile, readdir, writeFile, mkdir, rm, stat } from "node:fs/promises";
 import { join } from "node:path";
-import { reconcileChapterStateAfterReview, unresolvedStateObservation } from "./chapter-state-recovery.js";
+import { reconcileChapterStateAfterReview, settleRevisedChapter, unresolvedStateObservation } from "./chapter-state-recovery.js";
 import { persistChapterArtifacts } from "./chapter-persistence.js";
 import { createWorkManifest, loadWorkManifest, saveWorkManifest } from "../harness/work-store.js";
 import { WorkManifestSchema, type WorkManifest } from "../harness/contracts.js";
@@ -1068,56 +1068,17 @@ export class PipelineRunner {
       const revisedCount = countChapterLength(revisedContent, lengthSpec.countingMode);
       const writer = new WriterAgent(this.agentCtxFor("writer", bookId));
       const stateValidator = new StateValidatorAgent(this.agentCtxFor("stateValidator", bookId));
-      let settledRevision = await writer.settleChapterState({
-        book,
-        bookDir,
-        chapterNumber: targetChapter,
-        baselineChapter,
-        title: chapterMeta.title,
-        content: revisedContent,
-        chapterIntent: reviseControlInput.chapterIntent,
-        contextPackage: reviseControlInput.contextPackage,
+      const settled = await settleRevisedChapter({writer,validator:stateValidator,book,bookDir,chapterNumber:targetChapter,title:chapterMeta.title,
+        storedContent:content,revisedContent,mode,changedRanges:reviseOutput.changedRanges,controlInput:reviseControlInput,baselineSnapshot,
+        oldState:baselineState,oldHooks:baselineHooks,authorityContext,language,logger:this.config.logger,
       }).catch(error=>{
         Object.assign(error,{candidatePreserved:true,recovery:{action:'longform__revise_chapter',workId:bookId,
           parameters:{bookId,chapterNumber:targetChapter,mode,...(externalContext?{instruction:externalContext}:{}),...(editScope?.targetText?{targetText:editScope.targetText}:{})},
           reason:'The scope- and length-checked revision is saved but not published. Retry continues its story-state projection and review without regenerating prose while the original source, author request and story authority are unchanged.'}});
         throw error;
       });
-      let stateValidation = await stateValidator.validate(
-        revisedContent,
-        targetChapter,
-        baselineState,
-        settledRevision.updatedState,
-        baselineHooks,
-        settledRevision.updatedHooks,
-        language,
-        withStateProjectionContext(authorityContext,baselineSnapshot,settledRevision.runtimeStateSnapshot),
-      );
-      if (!stateValidation.consistent || stateValidation.reconciliationRequired) {
-        const recovery = await reconcileChapterStateAfterReview({
-          writer,
-          validator: stateValidator,
-          book,
-          bookDir,
-          chapterNumber: targetChapter,
-          baselineChapter,
-          title: chapterMeta.title,
-          content: revisedContent,
-          reducedControlInput: {
-            chapterIntent: reviseControlInput.chapterIntent,
-            contextPackage: reviseControlInput.contextPackage,
-          },
-          oldState: baselineState,
-          oldHooks: baselineHooks,
-          originalValidation: stateValidation,
-          authorityContext,
-          previousProjection:baselineSnapshot,
-          language,
-          logger: this.config.logger,
-        });
-        settledRevision = recovery.kind === "reconciled" ? recovery.output : await preserveCanonicalRuntimeState({bookDir,language},recovery.output);
-        stateValidation = recovery.validation;
-      }
+      const settledRevision = settled.recovery === "unresolved" ? await preserveCanonicalRuntimeState({bookDir,language},settled.output) : settled.output;
+      const stateValidation = settled.validation;
       const postRevision = await this.collectReviewObservations({
         auditor,
         book,
@@ -1622,7 +1583,7 @@ export class PipelineRunner {
             book.language,withStateProjectionContext(authority,baseline,output.runtimeStateSnapshot));
           if (!validation.consistent || validation.reconciliationRequired) {
             const recovery = await reconcileChapterStateAfterReview({writer,validator,book,bookDir,chapterNumber:chapter.number,
-              title:chapter.title,content,reducedControlInput:control,allowNewHooks:options.allowNewHooks,oldState,oldHooks,
+              failedDelta:output.runtimeStateDelta,title:chapter.title,content,reducedControlInput:control,allowNewHooks:options.allowNewHooks,oldState,oldHooks,
               originalValidation:validation,authorityContext:authority,previousProjection:baseline,language:book.language,logger:this.config.logger});
             if (recovery.kind !== "reconciled") throw Object.assign(new Error("The chapter projection could not be reconciled."),{
               code:recovery.validation.failureCode ?? "STATE_PROJECTION_UNRESOLVED",observations:recovery.observations});

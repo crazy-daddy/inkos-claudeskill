@@ -1,9 +1,42 @@
 import { describe, expect, it } from "vitest";
 import {
+  promptFacts,
   renderChapterSummariesProjection,
   renderCurrentStateProjection,
   renderHooksProjection,
 } from "../state/state-projections.js";
+import type { CurrentStateFact } from "../models/runtime-state.js";
+
+const fact = (subject: string, predicate: string, validFromChapter: number, validUntilChapter: number | null): CurrentStateFact => ({
+  subject, predicate, object: `${subject} ${predicate} ${validFromChapter}`, validFromChapter, validUntilChapter, sourceChapter: validFromChapter,
+});
+
+describe("promptFacts", () => {
+  it("promptFacts keeps active facts and drops expired ones on a live key", () => {
+    const facts = [fact("Mara", "location", 1, 4), fact("Mara", "location", 5, null), fact("Key", "owner", 2, null)];
+    expect(promptFacts(facts, 6).map((entry) => entry.fact)).toEqual([facts[1], facts[2]]);
+  });
+
+  it("promptFacts keeps only the latest expired fact of a closed key", () => {
+    const facts = [fact("Crew", "plan", 1, 3), fact("Crew", "plan", 4, 5), fact("Mara", "mood", 1, null)];
+    expect(promptFacts(facts, 8).map((entry) => entry.fact)).toEqual([facts[1], facts[2]]);
+  });
+
+  it("promptFacts keeps one fact per closed key on a tie", () => {
+    const facts = [fact("Crew", "plan", 1, 5), fact("Crew", "plan", 2, 5)];
+    expect(promptFacts(facts, 8)).toEqual([{ fact: facts[1], index: 1 }]);
+  });
+
+  it("promptFacts returns stored indexes in stored order", () => {
+    const facts = [fact("A", "p", 1, 2), fact("B", "p", 1, null), fact("A", "p", 3, null), fact("C", "p", 1, 1)];
+    expect(promptFacts(facts, 5)).toEqual([{ fact: facts[1], index: 1 }, { fact: facts[2], index: 2 }, { fact: facts[3], index: 3 }]);
+  });
+
+  it("promptFacts treats a fact valid until the chapter as active", () => {
+    const facts = [fact("A", "p", 1, 5), fact("A", "p", 6, null)];
+    expect(promptFacts(facts, 5).map((entry) => entry.index)).toEqual([0, 1]);
+  });
+});
 
 describe("state projections", () => {
   it("renders pending hooks projection with deterministic English ordering", () => {

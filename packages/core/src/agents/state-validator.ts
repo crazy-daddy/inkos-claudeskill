@@ -5,6 +5,41 @@ import { StateCorrectionToolSchema, StateValidationToolSchema, StateProjectionRe
 import type { Observation } from "../models/observation.js";
 import { numberReviewSource, resolveObservationSources } from '../models/observation.js';
 import type { RuntimeStateSnapshot } from '../state/state-reducer.js';
+import { isActiveFact } from '../state/state-projections.js';
+import { isDeepStrictEqual } from 'node:util';
+
+type ProjectionStates = Pick<RuntimeStateSnapshot,'currentState'|'hooks'>;
+
+/** Every proposed record, with its baseline twin; ids index the full proposed lists. */
+function projectionTargets(previous:ProjectionStates,proposed:ProjectionStates) {
+  return [
+    ...proposed.currentState.facts.map((after,index)=>({
+      id:`fact-${index}`,kind:'state',
+      active:isActiveFact(after,proposed.currentState.chapter),
+      before:previous.currentState.facts.find(fact=>fact.subject===after.subject&&fact.predicate===after.predicate&&fact.validFromChapter===after.validFromChapter),
+      after,
+    })),
+    ...proposed.hooks.hooks.map((after,index)=>({id:`hook-${index}`,kind:'hook',
+      before:previous.hooks.hooks.find(hook=>hook.hookId===after.hookId),after,
+    })),
+  ];
+}
+
+/**
+ * What the validator reads: changed or new targets in full, unchanged active
+ * facts as an id list. Unchanged expired facts and unchanged hooks are left
+ * out; corrections may still name any target id.
+ */
+function promptTargets(targets:ReturnType<typeof projectionTargets>) {
+  const unchanged=(target:(typeof targets)[number])=>target.before!==undefined&&isDeepStrictEqual(target.before,target.after);
+  return {
+    targets:targets.filter(target=>!unchanged(target)),
+    unchangedActive:targets.filter(target=>target.kind==='state'&&'active' in target&&target.active&&unchanged(target)).map(target=>{
+      const fact=target.after as { subject:string; predicate:string; object:string };
+      return {id:target.id,subject:fact.subject,predicate:fact.predicate,object:fact.object};
+    }),
+  };
+}
 
 export interface ValidationResult {
   readonly failureCode?: string;
@@ -115,17 +150,7 @@ ${chapterContent}`;
 
   private async validateProjection(chapterContent:string,language:'zh'|'en',authority:StateValidationAuthorityContext):Promise<ValidationResult> {
     const {previous,proposed}=authority.projection!;
-    const targets=[
-      ...proposed.currentState.facts.map((after,index)=>({
-        id:`fact-${index}`,kind:'state',
-        active:after.validUntilChapter===null||after.validUntilChapter>=proposed.currentState.chapter,
-        before:previous.currentState.facts.find(fact=>fact.subject===after.subject&&fact.predicate===after.predicate&&fact.validFromChapter===after.validFromChapter),
-        after,
-      })),
-      ...proposed.hooks.hooks.map((after,index)=>({id:`hook-${index}`,kind:'hook',
-        before:previous.hooks.hooks.find(hook=>hook.hookId===after.hookId),after,
-      })),
-    ];
+    const targets=projectionTargets(previous,proposed);
     // State projection represents the prose that exists. Planning documents
     // remain inputs to content review, not requirements to alter its projection.
     const sources=new Map([['chapter',chapterContent]]);
@@ -147,8 +172,8 @@ ${chapterContent}`;
       return {correctionId,sourceRefs};
     };
     const {result}=await this.submitStructured([
-      {role:'system',content:`Validate the proposed factual projection, not story craft. Each target has an exact proposed record (after) and its corresponding baseline (before), if any. Historical state facts remain stored with validUntilChapter; their absence from the active-state display does not mean they were deleted. Baseline facts are established context and do not need to be repeated in this chapter. Check the proposed records against this chapter, including any updates it requires but the proposal omitted. A correction must name the actual affected proposed record and cite source evidence. Compatible paraphrases, internal identifier naming and desired future plot events do not require correction. Do not assume an intention has already happened or been communicated. If earlier source text is unavailable, do not claim it lacks an established fact. Source contradictions or uncertainty that cannot be repaired in the projection go in observations. Record each necessary correction with record_state_correction. Read back the resolved chapter passages and finish with the receipt numbers to keep. Omit withdrawn corrections. Return an empty selection when all proposed facts are accurate. ${language==='en'?'Respond in English.':'用中文回答。'}`},
-      {role:'user',content:JSON.stringify({chapter:proposed.currentState.chapter,targets,
+      {role:'system',content:`Validate the proposed factual projection, not story craft. Each target has an exact proposed record (after) and its corresponding baseline (before), if any. unchangedActive lists current facts the projection did not change; a correction may target one of them by id when the chapter changes it. Historical state facts remain stored with validUntilChapter; their absence from the active-state display does not mean they were deleted. Baseline facts are established context and do not need to be repeated in this chapter. Check the proposed records against this chapter, including any updates it requires but the proposal omitted. A correction must name the actual affected proposed record and cite source evidence. Compatible paraphrases, internal identifier naming and desired future plot events do not require correction. Do not assume an intention has already happened or been communicated. If earlier source text is unavailable, do not claim it lacks an established fact. Source contradictions or uncertainty that cannot be repaired in the projection go in observations. Record each necessary correction with record_state_correction. Read back the resolved chapter passages and finish with the receipt numbers to keep. Omit withdrawn corrections. Return an empty selection when all proposed facts are accurate. ${language==='en'?'Respond in English.':'用中文回答。'}`},
+      {role:'user',content:JSON.stringify({chapter:proposed.currentState.chapter,...promptTargets(targets),
         sources:[...sources].map(([sourceId,text])=>({sourceId,numberedLines:numberReviewSource(text)})),
       })},
     ],{name:'submit_state_validation',label:'Validate proposed records',description:'Identify necessary factual corrections to exact proposed records.',

@@ -32,6 +32,8 @@ import type {
 } from "../references/reference-context.js";
 import { Type } from "@sinclair/typebox";
 import { loadRuntimeStateSnapshot, loadRuntimeStateSnapshotAtChapter } from "../state/runtime-state-store.js";
+import { promptFacts } from "../state/state-projections.js";
+import { currentVolumeSections } from "../utils/volume-sections.js";
 import { recordExecutionEvidence } from "../harness/execution-evidence.js";
 
 export interface ComposeChapterInput {
@@ -300,8 +302,11 @@ async function applyContextBudgetIfNeeded(params: {
 }
 
 function estimateSelectedContextTokens(entries: ContextPackage["selectedContext"]): number {
+  // Current-state entries are rendered without their reason text (spec E1/E3).
   return entries.reduce((total, entry) => (
-    total + estimateTextTokens([entry.source, entry.reason, entry.excerpt].filter(Boolean).join("\n"))
+    total + estimateTextTokens([
+      entry.source, entry.source.startsWith("runtime/current_state#") ? undefined : entry.reason, entry.excerpt,
+    ].filter(Boolean).join("\n"))
   ), 0);
 }
 
@@ -751,7 +756,8 @@ async function selectCurrentStateEntries(params: {
   const bookDir = dirname(params.storyDir);
   const snapshot = params.checkpointChapter === undefined ? await loadRuntimeStateSnapshot(bookDir) :
     await loadRuntimeStateSnapshotAtChapter({bookDir, chapterNumber: params.checkpointChapter, language: params.language});
-  const candidates = snapshot.currentState.facts.map((fact, index) => ({
+  // Expired facts stay stored but leave the prompt; ids keep their stored numbering.
+  const candidates = promptFacts(snapshot.currentState.facts, params.plan.intent.chapter).map(({ fact, index }) => ({
     source: `runtime/current_state#${index + 1}-${slugifyAnchor(`${fact.subject}-${fact.predicate}`)}`,
     heading: `${fact.subject} / ${fact.predicate}`,
     excerpt: [
@@ -953,7 +959,8 @@ async function selectOutlineSectionEntries(params: {
   readonly language: "zh" | "en";
   readonly outlineSectionSelector?: OutlineSectionSelector;
 }): Promise<ContextPackage["selectedContext"]> {
-  const sections = splitMarkdownSections(params.content);
+  const allSections = splitMarkdownSections(params.content);
+  const sections = params.kind === "volume-map" ? currentVolumeSections(allSections, params.plan.intent.chapter) : allSections;
   const candidates = sections.length > 0
     ? sections.map((section) => ({
       source: `story/${params.fileName}#${slugifyAnchor(section.heading)}`,
