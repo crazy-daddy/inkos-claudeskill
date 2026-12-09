@@ -34,7 +34,7 @@ function parentEnv(values: Partial<Record<(typeof TTL_KEYS)[number], string>>): 
 // per override: with CLAUDE_CODE_PROMPT_CACHE_TTL=1h, FORCE_PROMPT_CACHING_5M=1 or
 // ENABLE_PROMPT_CACHING_1H=1 in the parent, the child env doesn't get the 5m value from InkOS."
 describe("part 4: child env cache tier", () => {
-  markedGateTest("part4: child env gets the 5-minute cache tier", () => {
+  gateTest("part4: child env gets the 5-minute cache tier", () => {
     parentEnv({});
     const ttl = childEnv(undefined).CLAUDE_CODE_PROMPT_CACHE_TTL;
     gateAssertions(() => { expect(ttl).toBe("5m"); });

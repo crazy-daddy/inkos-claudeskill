@@ -119,10 +119,15 @@ function claudeArgs(input: ClaudeRunInput, mcpConfigArg: string | undefined, per
   return args;
 }
 
+const CACHE_TIER_ENV = ["CLAUDE_CODE_PROMPT_CACHE_TTL", "FORCE_PROMPT_CACHING_5M", "ENABLE_PROMPT_CACHING_1H"] as const;
+
 export function childEnv(maxOutputTokens: number | undefined): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = { ...process.env };
   for (const key of STRIPPED_ENV) delete env[key];
   if (maxOutputTokens !== undefined) env.CLAUDE_CODE_MAX_OUTPUT_TOKENS = String(maxOutputTokens);
+  // Spec C1: cache writes on the five-minute tier (Claude Code >= 2.1.242 reads this
+  // variable), unless the user chose a tier through any of the three settings.
+  if (!CACHE_TIER_ENV.some((key) => process.env[key])) env.CLAUDE_CODE_PROMPT_CACHE_TTL = "5m";
   return env;
 }
 
