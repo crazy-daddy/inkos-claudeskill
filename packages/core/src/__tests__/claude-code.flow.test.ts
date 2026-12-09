@@ -78,7 +78,9 @@ describe("claude-code goal gate, part 5: long-form continuation", () => {
     }));
     const second = readFakeLog(logPath)[1];
     const line = second?.stdinLines[0] as { message?: { content?: Array<{ text?: string }> } } | undefined;
-    const secondText = line?.message?.content?.[0]?.text ?? null;
+    // C3: one block per message; the previous output and the continue sentence sit in separate blocks.
+    const texts = line?.message?.content?.map((block) => block.text ?? "") ?? [];
+    const secondText = texts.length > 0 ? texts.join("\n\n") : null;
     return { outcome, second, secondText };
   }
 
@@ -253,8 +255,9 @@ describe("claude-code goal gate, part 6b: HTTP override beside claude-code", () 
     const { logPath } = await part6b();
     gateAssertions(() => {
       expect({
+        // C2 (token-usage spec): a run ends once its submit is accepted, so the accepted submit call is the proof, not a result line.
         composerStepOnFake: readFakeLog(logPath).some((inv) => argValue(inv.argv, "--allowedTools") === "mcp__inkos__submit_chapter_length_bounds"
-          && inv.results.some((result) => !result.isError)),
+          && inv.calls.some((call) => call.name === "submit_chapter_length_bounds" && !call.isError)),
       }).toEqual({ composerStepOnFake: true });
     });
   }, 30_000);
