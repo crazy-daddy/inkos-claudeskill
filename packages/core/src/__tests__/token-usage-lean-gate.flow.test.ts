@@ -218,7 +218,8 @@ describe.skipIf(!TOKEN_FIXTURE)("token-usage goal gate part 3 on the fixture", (
 
   // Spec part 3: "with CLAUDE_CODE_USAGE_LIMIT, the error propagates and no further settle runs"
   gateTest("part3: CLAUDE_CODE_USAGE_LIMIT on the lean call runs no further settle", () => {
-    gateAssertions(() => { expect(fullSettles(usageLimit)).toBe(0); });
+    // Corrected towards "no further settle runs" (final review): the whole settle sequence is the lean call alone.
+    gateAssertions(() => { expect(usageLimit.sequence).toEqual(["lean"]); });
   });
 
   // Spec part 3: "state correctness: when the fake model keeps every pre-issued receipt and adds none,

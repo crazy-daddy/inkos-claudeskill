@@ -82,7 +82,7 @@ describe("WriterAgent.settleCorrectionState", () => {
   let bookDir: string | undefined;
   afterEach(async () => { if (bookDir) await rm(bookDir, { recursive: true, force: true }); });
 
-  async function runCorrection() {
+  async function runCorrection(earlier: RuntimeStateDelta = previous) {
     bookDir = await mkdtemp(join(tmpdir(), "inkos-correction-"));
     await mkdir(join(bookDir, "story"), { recursive: true });
     await writeFile(join(bookDir, "story/book_rules.md"), "# Rules");
@@ -107,7 +107,7 @@ describe("WriterAgent.settleCorrectionState", () => {
       const output = await writer.settleCorrectionState({
         book: { title: "Book", language: "en" } as BookConfig, bookDir, chapterNumber: 5, title: "T", content: "Nina walks to the hall.",
         baselineSnapshot: baseline, chapterIntent: "unused", contextPackage: { chapter: 5, selectedContext: [] },
-        previous, trigger: { kind: "revision", changedPassages: "### Passage 1\nBefore:\na\nAfter:\nb" },
+        previous: earlier, trigger: { kind: "revision", changedPassages: "### Passage 1\nBefore:\na\nAfter:\nb" },
       });
       return { output, requests };
     } finally {
@@ -130,5 +130,16 @@ describe("WriterAgent.settleCorrectionState", () => {
     expect(user).toContain("## Previous projection of this chapter");
     expect(user).not.toContain("Selected Context");
     expect(user).not.toContain("## Chapter Control Inputs");
+  });
+
+  it("names receipts only when there are some", async () => {
+    const closing = (requests: Array<{ messages: Array<{ role: string; content: string }> }>) =>
+      requests[0]!.messages.filter((m) => m.role === "system").map((m) => m.content).join("\n");
+    const withReceipts = closing((await runCorrection()).requests);
+    expect(withReceipts).toMatch(/Receipts 1–\d+ are this chapter's earlier projection/);
+    await rm(bookDir!, { recursive: true, force: true });
+    const without = closing((await runCorrection(emptyDelta())).requests);
+    expect(without).not.toContain("Receipts 1–0");
+    expect(without).toContain("This chapter's earlier projection recorded no changes.");
   });
 });
