@@ -35,6 +35,29 @@ Finished entries of the plan's "For the operator" section, oldest first.
 - **Review:** ready after two fix cycles (1 critical, 2 major fixed, all in gate tests). It checked 12 unlisted mechanisms and found 4 of them itself.
 - **Next:** start `harness:plan` with this plan's path for wave 2, after answering Held and Decide.
 
+### Wave 2 planned (2026-12-09)
+
+- **This wave builds:** everything left in the spec. On the engine branch: the validator sees only changed records, shorter context headings, the two duplicates cut, expire-by-id with short receipts, and the lean correction pass for small revises and reconciliation retries. On the cc branch: 5-minute cache, the worker stops right after its final submit, one cache-friendly block per message, and the two skill rules. `agg.py` gets a chapter-11-vs-12 comparison for your run.
+- **Left after it:** nothing: this is the last wave. Part 5 (your real run) follows the merges.
+- **Changed since the last entry:** your two rulings stand as built (stricter checks kept; part 1 counts message text only).
+- **Goal gate:**
+  - Part 3 (lean pass) is written here, test first, in Task 12. Its size check waits on Question 2. Everything else it asserts is the spec's wording, differs: no.
+  - Part 4's usage test gets one input added (a text block next to the submit), so it can tell per-message-id from per-line summing, as the wave 1 review asked. Differs: no.
+  - Parts 1, 2 and 6 are unchanged. The projector limit waits on Question 1.
+- **Deviations:**
+  - Measured on your book, the spec's projector cuts (E3, E4, E6 on top of E1) reach about 0.625 of today, not 0.60. See Question 1.
+  - The lean pass can't reach 35% of the *new* full projection prompt: the chapter body plus the baseline alone are about 61k characters, so the lean prompt is about 82k. Against today's full prompt (265k) it is about 0.31. See Question 2.
+  - The revise path's settle error note ("revision saved, retry continues the projection") now also covers a failed state validation there. Today a validator error in a revise has no note. The goal checks don't change.
+- **Questions:**
+  1. Projector prompt limit (60% of today) (answered 20:38 UTC: B, see Rulings):
+     - A (recommended): also leave the current-state entries out of the projector's Selected Context, since its baseline JSON already carries the same facts (your analysis's finding 2). Estimated 0.52. Only the projector changes.
+     - B: keep the spec's cuts only and set the projector limit to 65% of today. Estimated 0.625.
+  2. Part 3, "at most 35% of the full projection prompt" (answered 20:39 UTC: A, see Rulings):
+     - A (recommended): read it as today's full projection prompt (265,239 characters, the same base the other size limits use). Estimated 0.31.
+     - B: the same build's full prompt, with the limit raised to 65%. Estimated 0.50 with 1B, 0.60 with 1A.
+- **Watch:** the validator lands near its limit (estimated 0.38 against 0.40), and the auditor at 0.79 against 0.80 before this wave's cuts, which only shrink it.
+- **Next:** start `harness:build` with this plan's path (both Questions answered). That session may push `claude/token-usage-engine` and `claude/token-usage-cc`, and it needs the fixture in the project files.
+
 ## Wave 1 tasks
 
 ### Task 1: Branches and checks

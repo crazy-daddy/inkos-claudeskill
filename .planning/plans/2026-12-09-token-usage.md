@@ -5,28 +5,20 @@
 
 ## For the operator
 
-### Wave 2 planned (2026-12-09)
+### Wave 2 built (2026-12-09)
 
-- **This wave builds:** everything left in the spec. On the engine branch: the validator sees only changed records, shorter context headings, the two duplicates cut, expire-by-id with short receipts, and the lean correction pass for small revises and reconciliation retries. On the cc branch: 5-minute cache, the worker stops right after its final submit, one cache-friendly block per message, and the two skill rules. `agg.py` gets a chapter-11-vs-12 comparison for your run.
-- **Left after it:** nothing: this is the last wave. Part 5 (your real run) follows the merges.
-- **Changed since the last entry:** your two rulings stand as built (stricter checks kept; part 1 counts message text only).
-- **Goal gate:**
-  - Part 3 (lean pass) is written here, test first, in Task 12. Its size check waits on Question 2. Everything else it asserts is the spec's wording, differs: no.
-  - Part 4's usage test gets one input added (a text block next to the submit), so it can tell per-message-id from per-line summing, as the wave 1 review asked. Differs: no.
-  - Parts 1, 2 and 6 are unchanged. The projector limit waits on Question 1.
-- **Deviations:**
-  - Measured on your book, the spec's projector cuts (E3, E4, E6 on top of E1) reach about 0.625 of today, not 0.60. See Question 1.
-  - The lean pass can't reach 35% of the *new* full projection prompt: the chapter body plus the baseline alone are about 61k characters, so the lean prompt is about 82k. Against today's full prompt (265k) it is about 0.31. See Question 2.
-  - The revise path's settle error note ("revision saved, retry continues the projection") now also covers a failed state validation there. Today a validator error in a revise has no note. The goal checks don't change.
-- **Questions:**
-  1. Projector prompt limit (60% of today) (answered 20:38 UTC: B, see Rulings):
-     - A (recommended): also leave the current-state entries out of the projector's Selected Context, since its baseline JSON already carries the same facts (your analysis's finding 2). Estimated 0.52. Only the projector changes.
-     - B: keep the spec's cuts only and set the projector limit to 65% of today. Estimated 0.625.
-  2. Part 3, "at most 35% of the full projection prompt" (answered 20:39 UTC: A, see Rulings):
-     - A (recommended): read it as today's full projection prompt (265,239 characters, the same base the other size limits use). Estimated 0.31.
-     - B: the same build's full prompt, with the limit raised to 65%. Estimated 0.50 with 1B, 0.60 with 1A.
-- **Watch:** the validator lands near its limit (estimated 0.38 against 0.40), and the auditor at 0.79 against 0.80 before this wave's cuts, which only shrink it.
-- **Next:** start `harness:build` with this plan's path (both Questions answered). That session may push `claude/token-usage-engine` and `claude/token-usage-cc`, and it needs the fixture in the project files.
+- **Works now:** every cut in the spec is built. On the engine branch: the validator sees only changed records, shorter context headings, the duplicate memo and other volumes cut, expire-by-id with short receipts, and small revises and reconciliation retries settle through a lean correction pass. On your book a one-paragraph revise now settles once with a projector prompt at 0.30 of today's. On the cc branch: 5-minute cache, the child is ended before it can make a closing request after its final submit, one cache-friendly block per message with the system prompt from a file, and the two skill rules. `agg.py --window` compares chapters and flags runs with a request after their accepted submit.
+- **Goal gate:** parts 1-4 and 6 green except one test (part 5 is your run). Prompt sizes against today: projector 0.63 (limit 0.65), writer 0.70, auditor 0.73, reviser 0.70, planner 0.54; validator 0.408 against its 0.40 limit (below).
+- **Decide:**
+  1. Validator size (0.408, limit 0.40). Recommend: accept a 0.41 limit; it is 1,570 characters over on your book and its JSON is already compact. Other option: plan one more cut, e.g. shorter `unchangedActive` entries (subject and id only), which needs a spec change.
+- **Confirm:**
+  - The run now ends before the final submit's reply is written, not after it is sent as the spec words it. The review showed the real CLI fires its next request right after it reads a reply, so killing after the reply let that request out. The goal (no closing request, step counted as done) holds; the child just never sees the "accepted" text.
+  - Because of that, the test fake can no longer log the reply to an accepted submit. Tests from the earlier provider plan now prove acceptance on the host side (persisted chapter or review, resolved bounds) plus the sent call: provider gate parts 2, 3 and 6b and the review flow test. 6b is not in the spec's list of changed tests.
+  - The lean-pass fallback checks compare the settle order (lean, then full). The plan's "one full settle" check passed on today's code, so it could not catch anything.
+- **Approve:** nothing.
+- **Blocked:** nothing beyond Decide 1.
+- **Review:** final review "not ready" (two critical: the kill race, now fixed; your items above), two re-review cycles, verdict ready. 3 unlisted mechanisms found, all internal.
+- **Next:** your answer on Decide 1 and the Confirm items, then your real run (part 5): write chapter 12 on the cc branch and compare with `agg.py --window ch11=…,… --window ch12=…,…`. Branches: `claude/token-usage-engine` (upstream-ready), `claude/token-usage-cc` (pushed, no PRs opened).
 
 ## Rulings
 
@@ -443,7 +435,7 @@ Fixture ratios after the wave (cc HEAD, chars of today): projector 0.626 (limit 
 - T11: `CORRECTION_FALLBACK_CODES`, `isCorrectionFallbackError`, helpers `retrySettleInput`, `correctionAttempt`, `validateRetry`, `logRetryObservations`; a warning when the correction falls back; the runner's revise caller passes `failedDelta`.
 - T12: `leanRevisionSettle`, `fullRevisionSettle`, `validateRevision`, `RevisionSettleResult`; a warning when the stored snapshot is missing; `longform-harness` spot-fix test asserts `changedRanges` (added assertion); `TODAY_CHARS` moved into `helpers/token-fixture.ts` (importing the gate file would re-register its tests); part 3 fallback zones corrected to the settle sequence (see Part 3).
 - T14: `CACHE_TIER_ENV`.
-- T15 (as amended by the final review, d82ce3a): the child is killed at once when the accepted submit's reply is written (a first version waited for the child's tool-result line, up to 250 ms; with a fake as quick as the real CLI the closing request got out). A finished run without a result line is not an error and sums per-message-id usage (`messageRawUsage`); stdout lines after finish are ignored (else the fake's late result line made usage nondeterministic); a finished run sums the nested `cache_creation` tiers key by key; `FakeInvocation.responses`. The fake can no longer log the reply to the accepted submit, so it logs each call when sent (`sentCalls`), and tests check the sent submit while acceptance shows on the host side (resolved result, persisted chapter or review). Changed assertions: worker tests (happy path, invalid-then-valid, supporting tools, own-response gating, readback refusal, "keeps the first valid result", "accepts the first of two submissions"), `claude-code-review.flow`, worker usage 100/20/120, recover-output-limit usage 1100/220/1320; cli `claude-code.flow` part 1 totals are literal (600 and 840). Gate part 4's submit step uses `noWait` (setup made stricter: the 250 ms version turns it red). New tests: tier-sum per message id; the `WORKER_RESULT_ALREADY_FINALIZED` guard called directly.
+- T15 (as amended by the final review, d82ce3a and 25840e0): the tool server calls `afterCall` once a tools/call is answered and before the reply is written, and the worker kills the child there (a first version waited for the child's tool-result line, up to 250 ms; with a fake as quick as the real CLI the closing request got out). A finished run without a result line is not an error and sums per-message-id usage (`messageRawUsage`); stdout lines after finish are ignored (else the fake's late result line made usage nondeterministic); a finished run sums the nested `cache_creation` tiers key by key; `FakeInvocation.responses`. The fake can no longer log the reply to the accepted submit, so it logs each call when sent (`sentCalls`), and tests check the sent submit while acceptance shows on the host side (resolved result, persisted chapter or review). Changed assertions: worker tests (happy path, invalid-then-valid, supporting tools, own-response gating, readback refusal, "keeps the first valid result", "accepts the first of two submissions"), `claude-code-review.flow`, worker usage 100/20/120, recover-output-limit usage 1100/220/1320; cli `claude-code.flow` part 1 totals are literal (600 and 840). Gate part 4's submit step uses `noWait` (setup made stricter: the 250 ms version turns it red). New tests: tier-sum per message id; the `WORKER_RESULT_ALREADY_FINALIZED` guard called directly.
 - T16: the fake reads `--system-prompt-file` at start and logs it; tests read `invocation.systemPrompt`.
 - 47befc6 and d82ce3a: provider-plan gate parts 2, 3 and 6b (cli and core `claude-code.flow`; 2 and 3 are in the spec's list only for usage, 6b not at all) now check the sent submit instead of the fake's reply or result line; the accepted result is shown by the persisted chapter or review. Part 5 (in the spec's list) reads every text block.
 - 25cb9d7 (final review): the correction pass says "recorded no changes" instead of "Receipts 1–0" when there are none (`receiptInstruction`); gate part 3's usage-limit case asserts the settle sequence `["lean"]` (corrected towards "no further settle runs").
@@ -457,6 +449,19 @@ Fixture ratios after the wave (cc HEAD, chars of today): projector 0.626 (limit 
 - Validator size 0.408 > 0.40 (Blocks).
 - Part 5 (operator's run) can now be read with `agg.py --window`: it shows the 5m/1h split and sessions with a request after their accepted submit (expected: none). Per-role tiers come from the existing per-system-prompt grouping.
 - Studio radar/style runs still log no usage (known gap, no task).
+
+## Result
+
+```
+Result: done with blocks
+Goal gate: red: part1 validator 77551 > 75982 (0.408 of today, limit 0.40), still marked; every other part green; planted violation: fails as expected (parts 1-4, 6 swept on the final branches)
+Checks: claude/token-usage-cc pnpm check: passed (6faa30e; comment-only 138462b after it); claude/token-usage-engine build+typecheck+test+test:flows: passed (25cb9d7; 4660d84 moves a comment, typecheck passed); fixture gates on cc: 29 + 2 passed; check-engine-branch: engine-only
+Fallbacks fired: Task 5 "if the size test stays XFAIL": ratio recorded under Blocks, no extra cut
+Blocks: Task 5 validator size 0.408 > 0.40 (operator decides)
+Deviations from the plan: C2 kills before the reply is written (spec: after it is sent), found by the final review; part 3 fallback zones compare the settle sequence; part 4 setup uses noWait; provider-gate parts 2, 3, 6b and the review flow test check the sent submit plus host-side acceptance; agg.py also reports after-submit requests and the 5m tier (spec part 5)
+Review: ready after 2 re-review cycles; rejected findings: projector test name "60%" (renaming a frozen gate test is a block; the ruling comment sits above it), composer.ts over 800 lines (pre-existing; +2 within the plan's allowance), mcp-server ordering test cannot tell the old hook from the new one (dropped: gate part 4 with noWait catches the old ordering, 0 of 27 red now vs ~3 in 7 before)
+Needs the operator: validator limit (accept 0.41 / plan another cut); confirm C2's kill-before-reply and the provider-gate test changes
+```
 
 ## Later waves
 
