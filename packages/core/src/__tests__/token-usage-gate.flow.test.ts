@@ -121,10 +121,13 @@ describe.skipIf(!TOKEN_FIXTURE)("token-usage goal gate on the fixture", () => {
 
   // Part 1, E4. Spec: "each duplicate E4 removes occurs exactly once in its prompt."
   // (a) The chapter control text occurs in both ## Chapter Control Inputs and Context 1 of the projector prompt.
+  // The control text is the goal and the memo body; each memo section heading stands for its section.
   markedGateTest("part1: E4 a occurs once", () => {
-    const goal = fx.plan11.intent.goal;
-    const occurrences = count(userText(prompts.projector), goal);
-    gateAssertions(() => { expect(occurrences).toBe(1); });
+    const text = userText(prompts.projector);
+    const sections = fx.plan11.memo.body.split("\n").filter((line) => line.startsWith("## "));
+    if (sections.length === 0) throw new Error("Chapter-11 memo body has no section headings");
+    const occurrences = { goal: count(text, fx.plan11.intent.goal), memoSections: Math.max(...sections.map((line) => count(text, line))) };
+    gateAssertions(() => { expect(occurrences).toEqual({ goal: 1, memoSections: 1 }); });
   });
   // (b) volume_map.md is included beyond the current volume (chapter 11 is in Volume 1).
   markedGateTest("part1: E4 b occurs once", () => {
