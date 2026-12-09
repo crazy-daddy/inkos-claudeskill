@@ -4,14 +4,14 @@ import {renderChapterDocument} from '../utils/chapter-document.js';
 import type { BookConfig } from "../models/book.js";
 import type { BookRules } from "../models/book-rules.js";
 import { buildWriterSystemPrompt } from "./writer-prompts.js";
-import { buildSettlerSystemPrompt, buildSettlerUserPrompt } from "./settler-prompts.js";
-import { createSettlementTools, SettlementSelectionSchema } from "./settler-tool.js";
+import { buildSettlementBaseline, buildSettlerSystemPrompt, buildSettlerUserPrompt } from "./settler-prompts.js";
+import { createSettlementTools, SettlementSelectionSchema, settlementDelta } from "./settler-tool.js";
 import { ChapterDraftToolSchema } from "./writer-tool.js";
 import { readBookRules } from "./rules-reader.js";
 import type { ChapterIntent, ChapterMemo, ContextPackage } from "../models/input-governance.js";
 import type { LengthSpec } from "../models/length-governance.js";
 import type { ChapterMeta } from "../models/chapter.js";
-import { RuntimeStateDeltaSchema, type RuntimeStateDelta } from "../models/runtime-state.js";
+import type { RuntimeStateDelta } from "../models/runtime-state.js";
 import { buildLengthSpec, countChapterLength, assertChapterLength, chapterLengthDelivery } from "../utils/length-metrics.js";
 import {
   buildRuntimeStateArtifacts,
@@ -26,7 +26,6 @@ import { readFile, writeFile, mkdir, readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { commitAtomicFileSet, type AtomicFileWrite } from "../utils/atomic-file-set.js";
 import {
-  promptFacts,
   renderChapterSummariesProjection,
   renderCurrentStateProjection,
   renderHooksProjection,
@@ -346,6 +345,7 @@ export class WriterAgent extends BaseAgent {
       params.contextPackage,
       resolvedLang,
     );
+    const baseline = buildSettlementBaseline(params.baselineSnapshot, params.chapterNumber, params.allowNewHooks ?? true);
     const userPrompt = buildSettlerUserPrompt({
       chapterNumber: params.chapterNumber,
       title: params.title,
@@ -353,9 +353,9 @@ export class WriterAgent extends BaseAgent {
       governedControlBlock,
       validationFeedback: params.validationFeedback,
       language: resolvedLang,
-    }) + `\n\n## Settlement baseline\nApply the delta to this exact baseline. Existing hook operations may name only its hook IDs. Later projections in retrieved context are references, not the baseline to be mutated.\n${JSON.stringify({ chapter: params.baselineSnapshot.manifest.lastAppliedChapter, currentState: { ...params.baselineSnapshot.currentState, facts: promptFacts(params.baselineSnapshot.currentState.facts, params.chapterNumber).map((entry) => entry.fact) }, hooks: params.baselineSnapshot.hooks, allowNewHooks: params.allowNewHooks ?? true })}`;
+    }) + baseline.text;
     const knownHookIds = new Set(params.baselineSnapshot.hooks.hooks.map((hook) => hook.hookId));
-    const settlement = createSettlementTools(knownHookIds, params.allowNewHooks ?? true);
+    const settlement = createSettlementTools(knownHookIds, params.allowNewHooks ?? true, baseline.baselineFacts);
     let changes!: ReturnType<typeof settlement.selectedChanges>;
     const { result, usage } = await this.submitStructured(
       [
@@ -379,20 +379,7 @@ export class WriterAgent extends BaseAgent {
       },
       {maxTokens: Math.min(16384, this.ctx.client.defaults.maxTokens),professionalGuidance:false},
     );
-    const runtimeStateDelta = RuntimeStateDeltaSchema.parse({
-      chapter: params.chapterNumber,
-      ...changes,
-      chapterSummary: {
-        chapter: params.chapterNumber,
-        title: result.title,
-        characters: result.characters,
-        events: result.events,
-        stateChanges: result.stateChanges,
-        hookActivity: result.hookActivity,
-        mood: result.mood,
-        chapterType: result.chapterType,
-      },
-    });
+    const runtimeStateDelta = settlementDelta(params.chapterNumber, changes, result);
 
     return {
       settlement: {

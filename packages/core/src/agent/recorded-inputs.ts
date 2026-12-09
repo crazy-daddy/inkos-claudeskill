@@ -9,12 +9,14 @@ export class RecordedInputs<T> {
     return this.entries.push(value);
   }
 
-  tool<S extends TSchema>(name: string, description: string, parameters: S, prepare: (input: Static<S>) => T): AgentTool {
+  /** The receipt names the change by a short label, not by echoing the input. */
+  tool<S extends TSchema>(name: string, description: string, parameters: S, prepare: (input: Static<S>) => T,
+    label?: (input: Static<S>) => string): AgentTool {
     return {
       name, label:name, description, parameters,
       execute: async (_id, input) => {
         const changeId = this.record(prepare(input as Static<S>));
-        const receipt = { changeId, operation:name, input };
+        const receipt = label ? { changeId, operation:name, label:label(input as Static<S>) } : { changeId, operation:name };
         return { content:[{type:"text",text:JSON.stringify(receipt)}], details:receipt };
       },
     };

@@ -1,5 +1,8 @@
 import type { BookConfig } from "../models/book.js";
 import type { BookRules } from "../models/book-rules.js";
+import type { CurrentStateFact } from "../models/runtime-state.js";
+import type { RuntimeStateSnapshot } from "../state/state-reducer.js";
+import { promptFacts } from "../state/state-projections.js";
 
 export function buildSettlerSystemPrompt(
   book: BookConfig,
@@ -12,8 +15,8 @@ export function buildSettlerSystemPrompt(
       : "在提交的状态变更中追踪本章出场或明确被提及的角色。"
     : "";
   return language === "en"
-    ? `Project only explicit chapter facts into incremental runtime truth. The chapter body is the evidence for what happened; writing requests, outlines and review suggestions are not events. Preserve unrelated state and stable ids. Distinguish intentions, started actions and completed events. Do not improve the story or invent missing scenes to satisfy writing standards. ${fullCast}\nWork: ${book.title}.`
-    : `只把正文明确事实投影为增量运行时 truth。发生了什么以正文为证；写作要求、大纲目标和审稿建议本身不是已发生事件。保留无关状态和稳定 id，区分意图、开始执行和已经完成。不要为达到写作标准而完善故事或补造缺失场面。${fullCast}\n作品：${book.title}。`;
+    ? `Project only explicit chapter facts into incremental runtime truth. The chapter body is the evidence for what happened; writing requests, outlines and review suggestions are not events. Preserve unrelated state and stable ids. Distinguish intentions, started actions and completed events. Do not improve the story or invent missing scenes to satisfy writing standards. Recording a new value for the same subject and predicate closes the old one; expire only facts that end with no replacement. ${fullCast}\nWork: ${book.title}.`
+    : `只把正文明确事实投影为增量运行时 truth。发生了什么以正文为证；写作要求、大纲目标和审稿建议本身不是已发生事件。保留无关状态和稳定 id，区分意图、开始执行和已经完成。不要为达到写作标准而完善故事或补造缺失场面。为同一主体和谓词记录新值会关闭旧值；只有事实结束且没有新值时才使用 expire_chapter_fact。${fullCast}\n作品：${book.title}。`;
 }
 
 export function buildSettlerUserPrompt(params: {
@@ -38,4 +41,26 @@ ${params.validationFeedback ? block(heading("Reconciliation observations", "状�
 ${params.content}
 ${controlBlock}
 ${block(heading("Selected authority and long-range evidence", "已选权威与长程证据"), params.selectedEvidenceBlock ?? "")}`;
+}
+
+/**
+ * The `## Settlement baseline` block the projector mutates. Facts are the
+ * prompt facts, each with its stored id `f<index+1>` for expire_chapter_fact.
+ */
+export function buildSettlementBaseline(
+  baseline: RuntimeStateSnapshot,
+  chapterNumber: number,
+  allowNewHooks: boolean,
+): { text: string; baselineFacts: Array<{ fact: CurrentStateFact; index: number }> } {
+  const baselineFacts = promptFacts(baseline.currentState.facts, chapterNumber);
+  const json = JSON.stringify({
+    chapter: baseline.manifest.lastAppliedChapter,
+    currentState: { ...baseline.currentState, facts: baselineFacts.map(({ fact, index }) => ({ id: `f${index + 1}`, ...fact })) },
+    hooks: baseline.hooks,
+    allowNewHooks,
+  });
+  return {
+    text: `\n\n## Settlement baseline\nApply the delta to this exact baseline. Existing hook operations may name only its hook IDs. Later projections in retrieved context are references, not the baseline to be mutated.\n${json}`,
+    baselineFacts,
+  };
 }
