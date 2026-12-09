@@ -72,8 +72,9 @@ Trace (2026-12-09): 3 of 13 sentences had no fit (23%), and 2 of 9 cases sit in 
 - The PRs go to `master` in that order. Before the build, compare the touched engine files with upstream Narcooo/inkos main, if the builder can reach it, and note any drift in the report.
 
 ### E1. Expired facts out of prompts (operator: Q1)
+- New exported predicate `isActiveFact(fact: CurrentStateFact, chapter: number): boolean` in `state/state-projections.ts`. It replaces the three copies of the active test (`state-projections.ts:94`, `state-reducer.ts:155-157`, `state-validator.ts:121`).
 - New pure function `promptFacts(facts: ReadonlyArray<CurrentStateFact>, chapter: number): Array<{ fact: CurrentStateFact; index: number }>` (`CurrentStateFact`: `models/runtime-state.ts:67`). `index` is the fact's position in the full stored list, and the result keeps stored order in `state/state-projections.ts`, next to the existing active filter at line 94. It keeps:
-  - every active fact (`validUntilChapter === null || validUntilChapter >= chapter`);
+  - every fact where `isActiveFact` is true;
   - for each subject+predicate key with no active fact, only the expired fact with the highest `validUntilChapter`.
 - Callers:
   - `selectCurrentStateEntries`, `agents/composer.ts:744`, builds its selector candidates from `promptFacts(snapshot.currentState.facts, plan.intent.chapter)` instead of all facts.
@@ -81,6 +82,7 @@ Trace (2026-12-09): 3 of 13 sentences had no fit (23%), and 2 of 9 cases sit in 
   - Nothing else changes: the reducer (`state/state-reducer.ts`) still applies deltas to the full stored state.
 - Measured on the operator's book after chapter 11: 63 active facts and 92 expired. 90 of the expired have an active fact with the same key, so 2 expired facts remain.
 - **Candidate source ids:** `selectCurrentStateEntries` builds `runtime/current_state#<index+1>-…` from `promptFacts`' `index` instead of the `.map` index (`composer.ts:754-755`), so ids keep today's numbering.
+- **Budget:** the complete-mode budget check (`composer.ts:302-306, 370-386`) sees fewer candidates and may switch a chapter from semantic to complete mode. That is today's rule applied to a smaller list, and is allowed. Its estimate drops the `reason` text for current-state entries, as E3 no longer renders it.
 - **Both composer modes:** in complete mode every candidate is kept (`composer.ts:378-380`); in semantic mode the LLM selector picks from the candidates (`composer.ts:360, 767-780`). `promptFacts` only narrows what either mode sees; whether a kept closed-key fact reaches the writer is the selector's call in semantic mode, as it is today for every fact.
 
 ### E2. Validator gets changed records only (operator: Q2)
@@ -94,6 +96,7 @@ Trace (2026-12-09): 3 of 13 sentences had no fit (23%), and 2 of 9 cases sit in 
 - For entries whose source starts `runtime/current_state#`, `renderNarrativeSelectedContext` (`utils/narrative-control.ts:39-58`) drops:
   - the `reason` line;
   - the `{"source":…,"protection":…}` line, keeping the source id once in the heading.
+- The same renderer feeds the planner (`planner-prompts.ts:22`), the reviser (`reviser.ts:89`) and the auditor (`continuity.ts:46-50`, which numbers it as source `governed-context`). They all get the shorter text, and line numbers shift within a run only.
 - `protection` is still carried on the entry object for the context compiler. The rendered text is the only change.
 - The compiler reads `fragment.protection`, not the rendered text (`harness/context-compiler.ts:112-113`, `agents/semantic-context-compiler.ts:20`).
 
@@ -104,7 +107,7 @@ Each is verified on the fixture before it's cut. A duplicate that turns out not 
 - `author_intent.md` may be included twice in the writer prompt. If so, keep one.
 
 ### E5. Lean correction pass (operator: Q3)
-A new function `settleCorrection` in `agents/writer.ts`, beside `settle`, with the same return type. Its input is `settle`'s params plus `previous: RuntimeStateDelta` (this chapter's earlier projected delta) and `trigger: { kind: "revision"; changedPassages: string } | { kind: "validation"; feedback: string }`.
+A new function `settleCorrection` in a new file `agents/settler-correction.ts`, keeping `writer.ts` (664 lines) under the 800-line rule in CONTRIBUTING.md:58. `WriterAgent.settleCorrectionState(params)` is a thin public method that wraps it, with the same return type as `settleChapterState`. Its input is `settle`'s params plus `previous: RuntimeStateDelta` (this chapter's earlier projected delta) and `trigger: { kind: "revision"; changedPassages: string } | { kind: "validation"; feedback: string }`.
 - **Prompt:**
   - the settler system prompt;
   - the chapter body;
@@ -117,7 +120,12 @@ A new function `settleCorrection` in `agents/writer.ts`, beside `settle`, with t
   - **Revise path** (`pipeline/runner.ts:1071`): when the revised text differs from the stored text in changed ranges covering at most 30% of the chapter's characters (operator: Q10). The earlier delta is the difference between the snapshot at this chapter and at chapter−1, built with the existing snapshot loaders. On the fixture, `snapshots/11` has 20 facts with `validFromChapter` 11, and hooks go from 25 to 26. Larger rewrites, and the `rewrite`/`rework` modes, use today's full `settleChapterState`.
   - **Reconciliation retry** (`pipeline/chapter-state-recovery.ts:61`): always uses the correction pass, with `trigger.kind = "validation"` and `previous` set to the failed projection's delta.
 - **Fallback:** the validator checks the result in full, as today. If it fails validation, or the correction call throws, one full `settleChapterState` runs. That's the same path as today, followed by today's validation and retry, so behaviour then matches today. There is at most one correction pass per settle.
-- **Diff of changed ranges:** `ReviseOutput` (`agents/reviser.ts:252`) gains an optional `changedRanges` from the `editableRanges` already computed at `reviser.ts:222`. When missing, the runner diffs old and new text by paragraph.
+- **Diff of changed ranges:** `ReviseOutput` (`agents/reviser.ts:252`) gains an optional `changedRanges` from the `editableRanges` already computed at `reviser.ts:222`. When missing, the runner uses the existing `changedSourceRegion(before, after, Infinity)` (`utils/source-text.ts:31`), which gives one contiguous region.
+- **Plumbing:**
+  - `SettlementRetryParams` (`pipeline/chapter-state-recovery.ts:16`) gains `failedDelta: RuntimeStateDelta`.
+  - Its `writer` type, and the one at `chapter-truth-validation.ts:18`, widen to `Pick<WriterAgent, "settleChapterState" | "settleCorrectionState">`.
+  - All three callers of `reconcileChapterStateAfterReview` pass the failed output's `runtimeStateDelta`: write at `chapter-truth-validation.ts:76`, revise at `runner.ts:1097`, and replay/resync at `runner.ts:1624`. Replay gets the correction pass too.
+  - Runner growth goes into small helpers in `pipeline/chapter-state-recovery.ts`, not inline in `runner.ts`.
 
 ### E6. Smaller projector output (operator: Q9 yes; receipts my call)
 - **Expire by id (operator: Q9).**
@@ -128,7 +136,7 @@ A new function `settleCorrection` in `agents/writer.ts`, beside `settle`, with t
 - **Receipts (my call):** the tool receipt at `agent/recorded-inputs.ts:17` returns `{changeId, operation, label}`, where label is subject/predicate, fact id or hookId, instead of echoing the full input. Every caller of `RecordedInputs.tool` gets this. Each tool passes its label function, and the default is the operation name only.
 
 ### C1. Five-minute cache tier (operator: Q5, and the operator's cache-billing note)
-- `childEnv` (`llm/claude-code/spawn.ts:122`) sets `CLAUDE_CODE_PROMPT_CACHE_TTL=5m` unless the parent env already sets `CLAUDE_CODE_PROMPT_CACHE_TTL`, `FORCE_PROMPT_CACHING_5M` or `ENABLE_PROMPT_CACHING_1H`.
+- `childEnv` (`llm/claude-code/spawn.ts:122`; also used by `checkSubscriptionLogin` at :269, which is harmless) sets `CLAUDE_CODE_PROMPT_CACHE_TTL=5m` unless the parent env already sets `CLAUDE_CODE_PROMPT_CACHE_TTL`, `FORCE_PROMPT_CACHING_5M` or `ENABLE_PROMPT_CACHING_1H`.
 - Needs Claude Code ≥ v2.1.242 ([docs](https://code.claude.com/docs/en/prompt-caching.md#choose-the-ttl-yourself)). The operator has 2.1.340, and the spike confirmed 5-minute billing.
 
 ### C2. End on submit (operator: Q5)
@@ -152,7 +160,8 @@ A new function `settleCorrection` in `agents/writer.ts`, beside `settle`, with t
 **Change (claude-code branch only):**
 - `toClaudePrompt` (`llm/claude-code/messages.ts:23`) renders each non-system message as its own text block instead of joining them into one. The second reviser call (`reviser.ts:228`, the first prompt plus one appended user message) then reads the first call's prompt from cache.
 - The continue sentence stays appended to the last block.
-- The system prompt goes through `--system-prompt-file`, a temp file that is removed when the run ends, instead of `--system-prompt` (`spawn.ts:111`). This keeps long system prompts off the Windows command line. Byte-identical system prompts were cached in the spike.
+- The system prompt goes through `--system-prompt-file`, written into the run's existing scratch dir beside the MCP config (`spawn.ts:441-452`, removed at close), instead of `--system-prompt` (`spawn.ts:111`). This keeps long system prompts off the Windows command line. Byte-identical system prompts were cached in the spike.
+- `assertPromptFits` (`agent/claude-code-worker.ts:392-401`) counts every text block, not only the first.
 - **Not done:** sharing a cache between the full projection and the lean correction pass. Claude Code places one breakpoint at the end of the last block, so a shared leading block is only reused if it ends a request. Moving the chapter body and baseline into the system prompt for that would change the engine's prompt shape for every provider, and the lean pass is already small.
 
 ### C4. Skill guidance (operator: Q7)
@@ -199,7 +208,17 @@ Fixture: `/mnt/project-files/token-usage/book-snapshot.tgz`, the operator's book
    - After an accepted final submit, the fake `claude` is ended before a second request, and the step is recorded as done.
 5. **Operator's real run (manual, on their machine):**
    - Chapter 12 written plus one revise costs at most 60% of chapter 11's 2.93M cost units, measured by `agg.py`.
+   - `agg.py` currently weights every cache write at 2×. The build updates the project-files copy (`/mnt/project-files/token-usage/analysis-scripts/agg.py`) to weight writes by tier from `usage.cache_creation`: 5-minute at 1.25× and one-hour at 2×.
    - The operator judges that the audit notes and the prose are no worse.
+
+## Tests whose expectations change
+
+The builder updates these. The behaviour change is intended, and none may be skipped.
+- `__tests__/state-authority-recovery.test.ts:43-53, 65-69` and `__tests__/longform-harness.flow.test.ts:324`: mocks gain `settleCorrectionState`, and the retry now calls it. `state-authority-recovery.test.ts:47` reads `unchangedActive` for unchanged facts.
+- `__tests__/claude-code-messages.test.ts:16-31` and `__tests__/claude-code.flow.test.ts:80-98`: one block per message; the continue sentence sits in the last block.
+- `__tests__/claude-code-spawn.test.ts:44-48`, `claude-code-text.flow.test.ts:60` and `claude-code-worker.flow.test.ts:67, 336, 372`: read the system prompt from `--system-prompt-file`. The fake `claude` reads the file.
+- `__tests__/claude-code-worker.flow.test.ts:134-140`: no second submit after the kill. The `WORKER_RESULT_ALREADY_FINALIZED` branch (`claude-code-worker.ts:267-269`) stays as a guard.
+- `claude-code-worker.flow.test.ts:86, 437` and `packages/cli/src/__tests__/claude-code.flow.test.ts:326-333, 392-406`: usage pinned from the fake's `result` line. Runs ended after submit report the summed assistant usage.
 
 ## Build step 0
 
