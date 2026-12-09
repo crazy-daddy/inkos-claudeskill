@@ -13,6 +13,8 @@ import type { BookConfig } from "../models/book.js";
 import type { ContextPackage } from "../models/input-governance.js";
 import type { LengthLanguage } from "../utils/length-metrics.js";
 import type { RuntimeStateDelta } from "../models/runtime-state.js";
+import type { ReviseMode } from "../agents/reviser.js";
+import type { ChangedRange } from "../agents/settler-correction.js";
 
 export interface SettlementRetryParams {
   readonly writer: Pick<WriterAgent, "settleChapterState" | "settleCorrectionState">;
@@ -216,4 +218,84 @@ export function unresolvedStateObservation(
       : "状态结算重算后仍有未解决差异。",
     evidence: [],
   };
+}
+
+export interface RevisionSettleParams {
+  readonly writer: Pick<WriterAgent, "settleChapterState" | "settleCorrectionState">;
+  readonly validator: Pick<StateValidatorAgent, "validate">;
+  readonly book: BookConfig;
+  readonly bookDir: string;
+  readonly chapterNumber: number;
+  readonly title: string;
+  readonly storedContent: string;
+  readonly revisedContent: string;
+  readonly mode: ReviseMode;
+  readonly changedRanges?: ReadonlyArray<ChangedRange>;
+  readonly controlInput: { chapterIntent: string; contextPackage: ContextPackage };
+  readonly baselineSnapshot: RuntimeStateSnapshot;
+  readonly oldState: string;
+  readonly oldHooks: string;
+  readonly authorityContext?: StateValidationAuthorityContext;
+  readonly language: LengthLanguage;
+  readonly logger?: Pick<Logger, "warn">;
+}
+
+export interface RevisionSettleResult {
+  readonly output: WriteChapterOutput;
+  readonly validation: ValidationResult;
+  readonly recovery?: SettlementRetryResult["kind"];
+}
+
+/** Settle a revised chapter's state: one full settle, validate, and the single reconciliation retry. */
+export async function settleRevisedChapter(params: RevisionSettleParams): Promise<RevisionSettleResult> {
+  return fullRevisionSettle(params);
+}
+
+async function fullRevisionSettle(params: RevisionSettleParams): Promise<RevisionSettleResult> {
+  const baselineChapter = params.chapterNumber - 1;
+  const output = await params.writer.settleChapterState({
+    book: params.book,
+    bookDir: params.bookDir,
+    chapterNumber: params.chapterNumber,
+    baselineChapter,
+    title: params.title,
+    content: params.revisedContent,
+    chapterIntent: params.controlInput.chapterIntent,
+    contextPackage: params.controlInput.contextPackage,
+  });
+  const validation = await validateRevision(params, output);
+  if (validation.consistent && !validation.reconciliationRequired) return { output, validation };
+  const recovery = await reconcileChapterStateAfterReview({
+    writer: params.writer,
+    validator: params.validator,
+    book: params.book,
+    bookDir: params.bookDir,
+    chapterNumber: params.chapterNumber,
+    baselineChapter,
+    failedDelta: output.runtimeStateDelta,
+    title: params.title,
+    content: params.revisedContent,
+    reducedControlInput: params.controlInput,
+    oldState: params.oldState,
+    oldHooks: params.oldHooks,
+    originalValidation: validation,
+    authorityContext: params.authorityContext,
+    previousProjection: params.baselineSnapshot,
+    language: params.language,
+    logger: params.logger,
+  });
+  return { output: recovery.output, validation: recovery.validation, recovery: recovery.kind };
+}
+
+function validateRevision(params: RevisionSettleParams, output: WriteChapterOutput): Promise<ValidationResult> {
+  return params.validator.validate(
+    params.revisedContent,
+    params.chapterNumber,
+    params.oldState,
+    output.updatedState,
+    params.oldHooks,
+    output.updatedHooks,
+    params.language,
+    withStateProjectionContext(params.authorityContext, params.baselineSnapshot, output.runtimeStateSnapshot),
+  );
 }

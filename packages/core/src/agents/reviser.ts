@@ -19,6 +19,7 @@ import { ChapterRewriteToolSchema } from "./reviser-tool.js";
 import {chapterDocumentBody} from '../utils/chapter-document.js';
 import {sourceLineBodies,splitSourceLines} from '../utils/source-text.js';
 import { renderNarrativeSelectedContext } from "../utils/narrative-control.js";
+import type { ChangedRange } from "./settler-correction.js";
 
 export type ReviseMode = "polish" | "rewrite" | "rework" | "anti-detect" | "spot-fix";
 
@@ -29,6 +30,8 @@ export interface ReviseOutput {
   readonly retainedOperation?:RetainedLineOperation;
   readonly wordCount: number;
   readonly editPermission?: ReturnType<typeof authorEditPermission>;
+  /** Spot-fix only: each edited range's source text and its replacement. */
+  readonly changedRanges?: ReadonlyArray<ChangedRange>;
   readonly tokenUsage?: {
     readonly promptTokens: number;
     readonly completionTokens: number;

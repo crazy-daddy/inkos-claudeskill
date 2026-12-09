@@ -4,13 +4,11 @@
 import { afterAll, beforeAll, describe, expect } from "vitest";
 import { gateAssertions, gateTest, markedGateTest } from "./helpers/gate.js";
 import {
-  TOKEN_FIXTURE, captureRolePrompts, excerptFactKeys, factKey, openTokenFixture, promptChars, userText,
+  TODAY_CHARS, TOKEN_FIXTURE, captureRolePrompts, excerptFactKeys, factKey, openTokenFixture, promptChars, userText,
   type RolePrompts, type StubRequest, type TokenFixture,
 } from "./helpers/token-fixture.js";
 import type { CurrentStateFact } from "../models/runtime-state.js";
 
-/** Prompt characters per role on upstream 21bc2d2, measured on the fixture 2026-12-09 (reviser = both calls). */
-const TODAY_CHARS = { projector: 265239, validator: 189957, writer: 197200, auditor: 240193, reviser: 382159 } as const;
 /** Planner prompt characters on 21bc2d2, reported only (no limit). */
 const TODAY_PLANNER_CHARS = 212210;
 

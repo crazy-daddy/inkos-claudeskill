@@ -29,6 +29,9 @@ import { chapterDocumentBody } from "../../utils/chapter-document.js";
 
 export const TOKEN_FIXTURE: string | undefined = process.env.INKOS_TOKEN_FIXTURE;
 
+/** Prompt characters per role on upstream 21bc2d2, measured on the fixture 2026-12-09 (reviser = both calls). */
+export const TODAY_CHARS = { projector: 265239, validator: 189957, writer: 197200, auditor: 240193, reviser: 382159 } as const;
+
 export interface TokenFixture {
   readonly root: string;
   readonly bookDir: string;
@@ -119,9 +122,9 @@ export interface RolePrompts {
   readonly composerSnapshotChapter: number;
 }
 
-type Reply = (body: StubRequest["body"]) => unknown;
+export type Reply = (body: StubRequest["body"]) => unknown;
 
-interface Stub {
+export interface Stub {
   readonly baseUrl: string;
   readonly requests: Array<{ role: string; request: StubRequest }>;
   role: string;
@@ -130,7 +133,7 @@ interface Stub {
 }
 
 /** Records each request under the current role; replies with `reply`, else a non-retryable 400 that ends the run. */
-async function startStub(): Promise<Stub> {
+export async function startStub(): Promise<Stub> {
   const stub = { requests: [], role: "none" } as unknown as Stub & { baseUrl: string };
   const server = createServer(async (req: IncomingMessage, res: ServerResponse) => {
     const chunks: Buffer[] = [];
@@ -156,7 +159,7 @@ async function startStub(): Promise<Stub> {
   return stub;
 }
 
-function agentContext(fx: TokenFixture, stub: Stub): AgentContext {
+export function agentContext(fx: TokenFixture, stub: Stub): AgentContext {
   const client = createLLMClient({
     service: "custom", provider: "openai", configSource: "studio", model: "fixture", apiKey: "fixture",
     baseUrl: stub.baseUrl, apiFormat: "chat", stream: false, thinkingBudget: 0,
@@ -179,7 +182,7 @@ async function captureRole(stub: Stub, role: string, call: () => Promise<unknown
   return stub.requests.filter((entry) => entry.role === role).map((entry) => entry.request);
 }
 
-async function composeChapter11(fx: TokenFixture, ctx: AgentContext, stub: Stub) {
+export async function composeChapter11(fx: TokenFixture, ctx: AgentContext, stub: Stub) {
   const candidates: Array<{ source: string; excerpt: string }> = [];
   stub.role = "composer";
   const outlineSectionSelector = async (request: OutlineSectionSelectionRequest) => {
