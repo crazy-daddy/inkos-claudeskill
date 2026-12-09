@@ -12,7 +12,8 @@
 //     resultText?: string       printed as the result's `result` field,
 //     hangMs?: number           silence after the first stdin line, before any response,
 //     stderr?: string }         written to stderr before the fake exits
-// env FAKE_CLAUDE_LOG     JSON-lines log, one event per line, tagged `inv`.
+// env FAKE_CLAUDE_LOG     JSON-lines log, one event per line, tagged `inv`; a `response`
+//   event { n } marks each model request (after the MCP wait, before any output).
 // env FAKE_CLAUDE_API_KEY_SOURCE  apiKeySource reported in system:init (default "none").
 // env FAKE_CLAUDE_AUTH_METHOD  authMethod `claude auth status` reports (default "claude.ai",
 //   or "apiKey" when FAKE_CLAUDE_API_KEY_SOURCE is set to anything but "none").
@@ -212,6 +213,7 @@ async function runResponse(response) {
     if (listChangedSinceList) await listTools();
   }
   responseCount += 1;
+  log("response", { n: responseCount });
   const id = `msg_fake_${inv}_${responseCount}`;
   const message = (block, stop) => ({ id, type: "message", role: "assistant", model, content: [block], stop_reason: stop, usage: MESSAGE_USAGE });
   let text = "";

@@ -119,7 +119,7 @@ function claudeArgs(input: ClaudeRunInput, mcpConfigArg: string | undefined, per
   return args;
 }
 
-function childEnv(maxOutputTokens: number | undefined): NodeJS.ProcessEnv {
+export function childEnv(maxOutputTokens: number | undefined): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = { ...process.env };
   for (const key of STRIPPED_ENV) delete env[key];
   if (maxOutputTokens !== undefined) env.CLAUDE_CODE_MAX_OUTPUT_TOKENS = String(maxOutputTokens);
