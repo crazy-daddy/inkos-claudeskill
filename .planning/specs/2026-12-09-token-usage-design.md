@@ -1,6 +1,6 @@
 # Cut engine token usage per chapter — design
 
-Status: brainstorm in progress (not approved). Analysis it starts from: `.planning/analysis/2026-12-09-token-usage.md` (the operator's own measurement of chapters 2–11 of *The Architect's Ledger*).
+Status: brainstorm in progress (not approved). Nothing is built until the operator approves this spec. Analysis it starts from: `.planning/analysis/2026-12-09-token-usage.md` (the operator's own measurement of chapters 2–11 of *The Architect's Ledger*).
 
 ## Goal (verbatim)
 
@@ -64,10 +64,28 @@ Q: round 1, Q1–Q8 (2026-12-09 18:28 UTC):
 
 ## Design
 
+### Analysis findings and where each is handled
+
+The numbers are the analysis's items (`.planning/analysis/2026-12-09-token-usage.md`), checked against the code in this brainstorm.
+
+| # | Finding | Code check | Handled by |
+|---|---|---|---|
+| 1 | Expired facts sent to every role | confirmed: `composer.ts:744`, `writer.ts:355` | E1 |
+| 2 | Projector gets the state twice | confirmed: Selected Context plus baseline JSON | E1 (both shrink), E3 |
+| 3 | Validator gets unchanged records | confirmed: `state-validator.ts:118-128` | E2 |
+| 4 | Per-fact boilerplate | confirmed: `composer.ts:782`, renderer | E3 |
+| minor | Doubled control block, whole `volume_map`, doubled `author_intent` | not yet; checked on the fixture at build | E4 |
+| 5 | One-hour cache tier | confirmed: default is 1h on subscription, and the env var exists (spike) | C1 |
+| 6 | Retries never hit the cache | confirmed by spike: one text block defeats prefix reuse | C3 (second reviser call); E5 makes retries lean instead |
+| 7 | Roles can't share a cache | confirmed | dropped (approach B) |
+| 8 | Every revise triggers a full rerun | partly: no engine loop; each `inkos revise` re-projects fully (`runner.ts:1071`), and there is one reconciliation retry | E5, C4 |
+| 9 | Projector output is half of all output | confirmed: `settler-tool.ts:71`, `recorded-inputs.ts:17` | E6 |
+| 10 | Extra request after the final submit | confirmed: `claude-code-worker.ts:248` | C2 |
+
 Trace (2026-12-09): 3 of 13 sentences had no fit (23%), and 2 of 9 cases sit in single-case kinds. The operator chose "go on" at 18:45 UTC. The three findings are worked in below.
 
 ### Branches (my call)
-- `claude/token-usage-engine`, made from `origin/master` (5b2523c; the local `master` ref in the container is stale), holds only engine commits (items 1–4, 8–9 below).
+- `claude/token-usage-engine`, made from `origin/master` (5b2523c; the local `master` ref in the container is stale), holds only engine commits (E1–E6).
 - `claude/token-usage-cc`, made from the engine branch, holds the `claude -p` and skill commits.
 - The PRs go to `master` in that order. Before the build, compare the touched engine files with upstream Narcooo/inkos main, if the builder can reach it, and note any drift in the report.
 
@@ -117,13 +135,17 @@ A new function `settleCorrection` in a new file `agents/settler-correction.ts`, 
 - **Left out:** Selected Context and the chapter control block.
 - **Pre-issued receipts:** `createSettlementTools` (`agents/settler-tool.ts:60`) gains an optional `preissued: Changes` argument. Each call builds its own `RecordedInputs` (`settler-tool.ts:61`), so other tools' numbering is unaffected. It records each earlier operation in `RecordedInputs` before the model starts, so receipts 1..n are the earlier operations. The model keeps them by id in `submit_runtime_state_delta.changeIds`, drops wrong ones by leaving them out, and records only new ones. Output shrinks to the corrections.
 - **Where it runs:**
-  - **Revise path** (`pipeline/runner.ts:1071`): when the revised text differs from the stored text in changed ranges covering at most 30% of the chapter's characters (operator: Q10). The earlier delta is the difference between the snapshot at this chapter and at chapter−1, built with the existing snapshot loaders. On the fixture, `snapshots/11` has 20 facts with `validFromChapter` 11, and hooks go from 25 to 26. Larger rewrites, and the `rewrite`/`rework` modes, use today's full `settleChapterState`.
+  - **Revise path** (`pipeline/runner.ts:1071`): when the revised text differs from the stored text in changed ranges covering at most 30% of the chapter's characters (operator: Q10). The earlier delta is the difference between the snapshot at this chapter and at chapter−1, built with the existing snapshot loaders. On the fixture, `snapshots/11` has 20 facts with `validFromChapter` 11, and hooks go from 25 to 26. Rules for turning the snapshot difference into `previous`:
+    - each fact with `validFromChapter` = chapter becomes an upsert;
+    - each fact active at chapter−1 and closed at chapter−1 in this snapshot becomes an expire, unless an upsert of the same subject+predicate exists, which closes it anyway (`state-reducer.ts:179-182`);
+    - each hook that differs from the baseline becomes a hook upsert, and each new hook a candidate (Q13).
+    - Repeated revises of one chapter each diff against the stored state at that time. Larger rewrites, and the `rewrite`/`rework` modes, use today's full `settleChapterState`.
   - **Reconciliation retry** (`pipeline/chapter-state-recovery.ts:61`): always uses the correction pass, with `trigger.kind = "validation"` and `previous` set to the failed projection's delta.
 - **Fallback (operator: Q11, Q12, 18:52 UTC):**
   - The validator checks the correction result in full, as today.
   - One full `settleChapterState` runs (with the reconciliation feedback when the trigger was validation) only when:
     - the correction result fails validation; or
-    - the correction call fails with a structured-output error: a tool-argument or schema refusal, or turns used up (the worker's `WorkerError` codes from `claude-code-worker.ts` / `worker-agent.ts`).
+    - the correction call fails with a structured-output error. These are the codes both worker paths share (`agent/worker-agent.ts:370-502`, `agent/claude-code-worker.ts:221-355`): `WORKER_SCHEMA_INVALID`, `WORKER_DOMAIN_INVALID`, `WORKER_RESULT_READBACK_REQUIRED`, `WORKER_FINAL_SUBMISSION_REQUIRED`, `WORKER_RESULT_MISSING` and `MODEL_OUTPUT_LIMIT`, plus the settler's domain codes `STATE_CHANGE_RECEIPT_UNKNOWN`, `STATE_FACT_ID_UNKNOWN` and `STATE_HOOK_ID_UNKNOWN`. HTTP providers therefore fall back the same way.
   - Every other error propagates unchanged: `CLAUDE_CODE_USAGE_LIMIT`, `CLAUDE_CODE_NOT_SUBSCRIPTION`, `AbortError`, `MODEL_STREAM_INACTIVITY` and any error not in that list. This follows CONTRIBUTING.md:59 (errors surface), and the catch carries a comment naming the codes it handles.
   - **Bound per reconciliation:** the first full projection, then one correction pass, then one full fallback, so at most three settles (today: two). If the fallback still fails validation, the result is `unresolved`, exactly as today (`chapter-state-recovery.ts:107-122`).
   - **Revise path:** one correction pass, then on failure one full settle followed by today's validation and single retry. The retry is itself the correction-pass sequence above, with no second correction pass, so at most four settles.
@@ -153,7 +175,7 @@ A new function `settleCorrection` in a new file `agents/settler-correction.ts`, 
 
 ### C2. End on submit (operator: Q5)
 - When the final tool is accepted, the worker ends the child process after the tool result is sent, so `claude` makes no closing request. This happens at the `hasSubmitted = true` branch (`agent/claude-code-worker.ts:238`), via the run's existing kill hook (line 429).
-- The run's usage is the sum of the `assistant` usage lines seen so far (`ClaudeStreamState.snapshot`, `spawn.ts:229-231` already does this), because a killed run emits no `result` line. `rawUsage` today comes only from the result event (`spawn.ts:216-217, 235`) and feeds `attempt.observeUsage` (`claude-code-worker.ts:500`). A run ended after submit builds `rawUsage` from the summed assistant usage, including the `cache_creation` tier breakdown, so the trajectory keeps cache-tier data.
+- The run's usage is the sum of the `assistant` usage per message id (`ClaudeStreamState.snapshot`, `spawn.ts:229-231`; the map at `spawn.ts:206` keeps one entry per `message.id`, so repeated lines don't double-count), because a killed run emits no `result` line. `rawUsage` today comes only from the result event (`spawn.ts:216-217, 235`) and feeds `attempt.observeUsage` (`claude-code-worker.ts:500`). A run ended after submit builds `rawUsage` from the summed assistant usage, including the `cache_creation` tier breakdown, so the trajectory keeps cache-tier data.
 - A kill after submit is not an error, and the ledger records the step as done.
 
 ### C3. Cache layout (operator: Q6; spike done 2026-12-09)
@@ -197,10 +219,15 @@ Fixture: `/mnt/project-files/token-usage/book-snapshot.tgz`, the operator's book
      | validator | 40% of today's |
      | writer | 80% of today's |
      | auditor | 80% of today's |
+     | reviser (both calls) | 80% of today's |
+     | planner | reported, no limit |
 
    - **Planted violation:** revert `promptFacts` to return all facts. The projector part fails.
+   - **E4:** each duplicate E4 removes occurs exactly once in its prompt. A duplicate E4 kept as "not one" is listed in the build report with what was found.
+   - **Evidence:** with `INKOS_TOKEN_FIXTURE` set, the builder runs gates 1–3 and pastes each role's before/after character counts into the build report. Skipped runs don't count. The fixture is in this project's files, which every cloud session of the project can read.
 2. **No stale facts (exists today):**
    - **Inputs:** the chapter-10 baseline (`snapshots/10`) has 135 facts: 58 active and 77 expired. Of the expired, 75 share a key with an active fact and 2 are on closed keys.
+   - **Matching:** a fact is identified by subject + predicate + `validFromChapter`, read from the baseline JSON objects and the candidates' excerpt fields, not by free-text search.
    - **Projector baseline JSON and the composer's current-state candidate list** (the selector's input, captured by a test selector):
      - none of the 75 appears;
      - the 2 closed-key facts do appear (Tessaly / core-side bank query, and Scavenger crew / dawn plan (per Wren), both `validUntilChapter` 9).
@@ -215,12 +242,20 @@ Fixture: `/mnt/project-files/token-usage/book-snapshot.tgz`, the operator's book
    - **Then:**
      - the projector prompt has no Selected Context and is at most 35% of the full projection prompt;
      - when the fake validator rejects the lean result, one full projection runs.
+   - **Also:**
+     - a typical one-paragraph revise reports its settle count (expected: 1 when the lean pass validates) and total projector prompt characters, against today's (1 full settle);
+     - when the lean call fails with `WORKER_SCHEMA_INVALID`, one full projection runs; with `CLAUDE_CODE_USAGE_LIMIT`, the error propagates and no further settle runs;
+     - state correctness: when the fake model keeps every pre-issued receipt and adds none, the resulting state equals the stored chapter state, so every earlier expire still closes its fact. When it records one changed fact, only that fact differs.
    - **Planted violation:** always call `settleChapterState`. The size check fails.
 4. **`claude -p` settings (exists today: `childEnv` in `llm/claude-code/spawn.ts:122`, exported for the test, and the fake `claude` at `__tests__/fixtures/fake-claude.mjs`):**
-   - The child env has `CLAUDE_CODE_PROMPT_CACHE_TTL=5m`, unless the parent env sets it.
-   - After an accepted final submit, the fake `claude` is ended before a second request, and the step is recorded as done.
+   - The child env has `CLAUDE_CODE_PROMPT_CACHE_TTL=5m`, unless the parent env sets it. One case per override: with `CLAUDE_CODE_PROMPT_CACHE_TTL=1h`, `FORCE_PROMPT_CACHING_5M=1` or `ENABLE_PROMPT_CACHING_1H=1` in the parent, the child env doesn't get the 5m value from InkOS.
+   - After an accepted final submit, the fake `claude` is ended before a second request, and the step is recorded as done. Its usage equals the per-message-id sum of the fake's assistant usage.
+   - The two skill copies (`.claude/skills/inkos/SKILL.md`, `packages/cli/assets/skills/inkos/SKILL.md`) are byte-identical, and both carry the two C4 rules.
+6. **Engine branch stays engine-only (exists today: git):** `git diff --name-only origin/master...claude/token-usage-engine` lists no path under `packages/core/src/llm/claude-code/`, `packages/core/src/agent/claude-code-worker.ts`, `.claude/skills/` or `packages/cli/assets/skills/`. No engine file it touched imports from those paths. Planted violation: put the C1 commit on the engine branch.
 5. **Operator's real run (manual, on their machine):**
-   - Chapter 12 written plus one revise costs at most 60% of chapter 11's 2.93M cost units, measured by `agg.py`.
+   - Chapter 12 written plus one revise costs at most 60% of chapter 11 (write plus one revise: 3/3/2/2 projector/validator/auditor/reviser sessions in the analysis), measured by `agg.py`. The new tier weights are applied to both chapters.
+   - It also reports unweighted tokens processed per chapter (uncached input + cache write + output) for both chapters. Target: at most 70% of chapter 11's.
+   - Cache tiers and reads per role are listed, and so are runs that made a request after their submit (expected: none).
    - `agg.py` currently weights every cache write at 2×. The build updates the project-files copy (`/mnt/project-files/token-usage/analysis-scripts/agg.py`) to weight writes by tier from `usage.cache_creation`: 5-minute at 1.25× and one-hour at 2×.
    - The operator judges that the audit notes and the prose are no worse.
 
@@ -251,3 +286,8 @@ None.
 | Assumption | The builder notices it is false when | Then |
 | --- | --- | --- |
 | Upstream main has not changed the touched engine files much | the builder can't reach upstream, or the diff is large | build on our `master` anyway and note it in the report |
+| Assistant `message.usage` lines carry the `cache_creation` tier breakdown | the trajectory's rawUsage for a killed run has no tier object | record totals only for killed runs and note it; the ledger is unaffected |
+| The lean pass usually validates | the operator's run shows fallbacks on more than half of lean passes | report it; the spec's bounds still hold, and the operator decides on a follow-up |
+| `editableRanges` match the real text difference | `changedSourceRegion` on the same texts covers more than the ranges | use the larger of the two for the 30% rule |
+| The semantic selector behaves the same with fewer candidates | gate 2's writer check fails in semantic mode | stop |
+| Five minutes beats one hour for this workflow (analysis: one cross-session cache hit in 144 sessions) | the operator's run shows many cache misses on reruns 5–60 minutes apart | report it; the operator can set `CLAUDE_CODE_PROMPT_CACHE_TTL=1h`, which C1 respects |
