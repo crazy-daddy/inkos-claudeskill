@@ -239,6 +239,14 @@ describe("write commands start at the next chapter", () => {
     expect(memoInvocations()).toBe(1);
   }, 150_000);
 
+  it("short run reaches its first claude step and fails with exit code 1", () => {
+    const before = readFakeLog(project.logPath).length;
+    const { code, stdout, stderr } = project.run(["short", "run", "--direction", "a lighthouse keeper finds a letter", "--lang", "en", "--no-cover"], {}, 120_000);
+    expect(stdout + stderr).not.toContain("does not match the expected schema");
+    expect(readFakeLog(project.logPath).length).toBeGreaterThan(before);
+    expect(code).toBe(1);
+  }, 150_000);
+
   it("auto reaches the planner step", () => {
     const { stdout, stderr } = project.run(["auto", "gate", "1"], {}, 120_000);
     expect(stdout + stderr).not.toContain("does not match the expected schema");

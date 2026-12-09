@@ -116,6 +116,10 @@ shortCommand
         binding: { capabilityId: "short-fiction", actionId: "short_fiction_run", profileId: "short-fiction", risk: "recoverable-write" },
         tool: createShortFictionRunTool(pipeline, root, { language, defaultSkills: activatedSkills }),
         parameters: {
+          // Required by the run tool's schema (null: the CLI takes no per-chapter range or opening hook).
+          minChapterLength: null,
+          maxChapterLength: null,
+          openingHookChars: null,
           direction: opts.direction,
           reference: reference?.text,
           storyId: opts.storyId,
@@ -163,6 +167,7 @@ shortCommand
       }
     } catch (e) {
       logCommandError("Short run failed", e, opts.json);
+      process.exitCode = 1;
     }
   });
 
