@@ -7,13 +7,13 @@
 
 ### Wave 1 built (2026-12-09)
 
-- **Held:** the wave review found test guards and two stricter gate checks I had not listed up front. They only make the checks stricter, but the rules want your OK before wave 2 is planned.
+- **Held (answered 20:09 UTC: yes, see Rulings):** the wave review found test guards and two stricter gate checks I had not listed up front. They only make the checks stricter, but the rules want your OK before wave 2 is planned.
   - Yes (recommended): keep them. Wave 2 is planned against the stricter checks: the validator check also reads id-only lists (E2's planned `unchangedActive`), and the doubled-control-text check counts every memo section, not just the goal.
   - No: go back to the plan's original, looser wording for those two checks.
 - **Works now:** nothing you can use yet; this is engine work on a branch. Expired facts no longer go into prompts. On your book (chapter 11, baseline chapter 10) the projector's state baseline shrinks from 72k to 39k characters (135 facts down to 60: 58 current plus the 2 closed ones). Whole prompts are now at 0.71 (projector), 0.77 (writer), 0.79 (auditor), 0.77 (reviser) and 0.79 (planner) of today's size.
 - **Goal gate:** parts 2 and 6 hold their checks; 6 of the 15 marked tests have passed and are now plain tests (writer, auditor and reviser sizes; "none of the 75" in the projector baseline, the selector candidates and the writer). Still open, for wave 2: projector size (needs 0.60), validator size and validator stale facts (E2), the two duplicates E4 cuts, all `claude -p` checks (C1, C2, C4), and part 3 (lean pass, written in wave 2). Part 5 is your run.
   - Part 1 measures prompt text only, not tool descriptions. Part 4's skill check looks for the two exact sentences fixed in the plan. Part 6 is `scripts/check-engine-branch.mjs` on the cc branch.
-- **Decide:**
+- **Decide (answered 20:09 UTC: no, see Rulings):**
   1. Should part 1 also count tool descriptions? Recommended: no, keep counting message text only, as the plan measured it. Yes means re-measuring today's numbers with tools included, and wave 2 can't move text into tool descriptions without it showing.
 - **Approve:** nothing.
 - **Confirm:**
@@ -25,6 +25,8 @@
 
 ## Rulings
 
+- 2026-12-09 20:09 UTC, operator, wave 1 Held: "yes". The unlisted setup guards and the two stricter gate checks (validator reads id-only lists; E4 a counts every memo section) stand as built.
+- 2026-12-09 20:09 UTC, operator, wave 1 Decide 1: "no". Part 1 keeps counting message text only, not tool descriptions; `TODAY_CHARS` stays as measured.
 - 2026-12-09 19:20 UTC, operator: plan read and approved ("read - and good"). The coordinator passes the branch permissions (`claude/token-usage-engine`, `claude/token-usage-cc`) to the build session.
 
 ## Goal gate
