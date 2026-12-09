@@ -220,10 +220,11 @@ describe("claude-code goal gate, part 6b: HTTP override beside claude-code", () 
     const savedKey = process.env.STUB_KEY;
     process.env.STUB_KEY = "k1";
     restores.push(() => { if (savedKey === undefined) delete process.env.STUB_KEY; else process.env.STUB_KEY = savedKey; });
+    const resolved: unknown[] = [];
     vi.spyOn(ComposerAgent.prototype, "selectTaskContext").mockImplementation(async function (this: ComposerAgent) {
-      await resolveChapterLengthRequest((this as unknown as { ctx: AgentContext }).ctx, {
+      resolved.push(await resolveChapterLengthRequest((this as unknown as { ctx: AgentContext }).ctx, {
         authorRequest: "Write chapter two in 8 to 12 words.", workTitle: "Inventory", chapterNumber: 2, fallback: buildLengthSpec(20, "en"),
-      });
+      }));
       return { chapter: 1, selectedContext: [] } as never;
     });
     const { logPath } = await withFake([{ when: { tool: "submit_chapter_length_bounds" }, responses: [{ toolCalls: [{
@@ -237,7 +238,7 @@ describe("claude-code goal gate, part 6b: HTTP override beside claude-code", () 
         modelOverrides: { auditor: { model: "stub", baseUrl: `http://127.0.0.1:${stub.port}/v1`, apiKeyEnv: "STUB_KEY", stream: false } },
       });
       const outcome = await caught(runner.reviewChapter("museum", 1));
-      return { outcome, stub: stub.seen, logPath };
+      return { outcome, stub: stub.seen, logPath, resolved };
     } finally {
       stub.server.closeAllConnections();
       await new Promise<void>((resolve) => stub.server.close(() => resolve()));
@@ -252,13 +253,14 @@ describe("claude-code goal gate, part 6b: HTTP override beside claude-code", () 
   }, 30_000);
 
   gateTest("part6b: the other steps reach the fake", async () => {
-    const { logPath } = await part6b();
+    const { logPath, resolved } = await part6b();
     gateAssertions(() => {
       expect({
-        // C2 (token-usage spec): a run ends as soon as its accepted submit's reply is sent, so the fake's sent submit,
-        // with the step done on the host (the run resolved), is the proof, not a result line.
+        // C2 (token-usage spec): a run ends before its accepted submit's reply is sent, so the proof is the fake's
+        // sent submit plus the host's result: the step resolved to the fake's bounds (12), not the fallback (20).
         composerStepOnFake: readFakeLog(logPath).some((inv) => argValue(inv.argv, "--allowedTools") === "mcp__inkos__submit_chapter_length_bounds"
-          && inv.sentCalls.some((call) => call.name === "submit_chapter_length_bounds") && !inv.crashed && inv.results.every((result) => !result.isError)),
+          && inv.sentCalls.some((call) => call.name === "submit_chapter_length_bounds"))
+          && resolved.some((length) => (length as { maxChapterLength?: number }).maxChapterLength === 12),
       }).toEqual({ composerStepOnFake: true });
     });
   }, 30_000);

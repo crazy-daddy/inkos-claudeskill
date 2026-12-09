@@ -412,8 +412,8 @@ async function runChild<T extends TSchema>(
       hooks.activity();
       return session.callTool(name, args).finally(() => hooks.activity());
     }),
-    // Spec C2: once the final submit is accepted and its reply written, end the
-    // child so it makes no closing request.
+    // Spec C2: once the final submit is accepted, end the child before its reply
+    // is written, so it cannot make a closing request; the run is already done.
     afterCall: () => { if (session.hasSubmitted) child?.finish(); },
   });
   hooks.notify = () => server.notifyToolsChanged();

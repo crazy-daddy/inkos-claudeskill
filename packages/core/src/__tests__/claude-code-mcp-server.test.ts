@@ -121,16 +121,21 @@ describe("startToolServer", () => {
     await expect(rpc(server.url, { jsonrpc: "2.0", id: 3, method: "ping" })).rejects.toThrow();
   });
 
-  it("afterCall runs once the tools/call reply is written", async () => {
+  it("afterCall runs once a tools/call is answered, before the reply is written", async () => {
     let calls = 0;
-    const server = await startToolServer({ listTools: () => [ECHO], callTool: async () => ({ content: [{ type: "text", text: "ok" }] }), afterCall: () => { calls += 1; } });
+    let replied = false;
+    const server = await startToolServer({
+      listTools: () => [ECHO],
+      callTool: async () => { replied = true; return { content: [{ type: "text", text: "ok" }] }; },
+      afterCall: () => { calls += 1; expect(replied).toBe(true); },
+    });
     servers.push(server);
     const listed = await rpc(server.url, { jsonrpc: "2.0", id: 1, method: "tools/list" });
     await listed.json();
     expect(calls).toBe(0);
     const called = await rpc(server.url, { jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "echo", arguments: {} } });
-    expect(await called.json()).toMatchObject({ id: 2, result: { content: [{ type: "text", text: "ok" }] } });
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    // Called before the reply goes out: it has run by the time the response arrives.
     expect(calls).toBe(1);
+    expect(await called.json()).toMatchObject({ id: 2, result: { content: [{ type: "text", text: "ok" }] } });
   });
 });
