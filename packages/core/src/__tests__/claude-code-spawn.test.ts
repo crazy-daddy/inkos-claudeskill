@@ -7,7 +7,7 @@ import { assertShellSafeArgs, bareToolName, parseCmdShim, runClaude, startClaude
 import { installFakeClaude, readFakeLog, type FakeScriptEntry } from "./helpers/fake-claude.js";
 
 const ENV_KEYS = ["PATH", "FAKE_CLAUDE_SCRIPT", "FAKE_CLAUDE_LOG", "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN",
-  "ANTHROPIC_BASE_URL", "CLAUDE_CODE_USE_BEDROCK", "FAKE_CLAUDE_API_KEY_SOURCE"] as const;
+  "ANTHROPIC_BASE_URL", "CLAUDE_CODE_USE_BEDROCK", "FAKE_CLAUDE_API_KEY_SOURCE", "FAKE_CLAUDE_AUTH_METHOD"] as const;
 const saved: Partial<Record<(typeof ENV_KEYS)[number], string | undefined>> = {};
 const dirs: string[] = [];
 
@@ -109,14 +109,30 @@ describe("startClaude / runClaude", () => {
     expect(result).toMatchObject({ text: "onetwo", isError: false, exitCode: 0 });
   });
 
-  it("stops before the prompt when the CLI is not on the subscription login", async () => {
+  it("stops before the prompt when claude auth status is not the subscription login", async () => {
     const logPath = await install([{ responses: [{ text: "hi" }] }]);
     process.env.FAKE_CLAUDE_API_KEY_SOURCE = "ANTHROPIC_API_KEY";
     const error = await runClaude(TEXT_INPUT).then(() => undefined, (caught: unknown) => caught);
     expect(error).toMatchObject({ code: "CLAUDE_CODE_NOT_SUBSCRIPTION" });
-    expect((error as Error).message).toContain("ANTHROPIC_API_KEY");
+    expect((error as Error).message.startsWith('CLAUDE_CODE_NOT_SUBSCRIPTION: claude auth status reports authMethod "apiKey"')).toBe(true);
+    expect(readFakeLog(logPath)).toEqual([]);
+  });
+
+  it("still kills the run when system:init reports a key after the login check passed", async () => {
+    const logPath = await install([{ responses: [{ text: "hi" }] }]);
+    process.env.FAKE_CLAUDE_API_KEY_SOURCE = "ANTHROPIC_API_KEY";
+    process.env.FAKE_CLAUDE_AUTH_METHOD = "claude.ai";
+    const error = await runClaude(TEXT_INPUT).then(() => undefined, (caught: unknown) => caught);
+    expect(error).toMatchObject({ code: "CLAUDE_CODE_NOT_SUBSCRIPTION" });
     expect((error as Error).message.startsWith('CLAUDE_CODE_NOT_SUBSCRIPTION: claude reported apiKeySource "ANTHROPIC_API_KEY"')).toBe(true);
-    expect(readFakeLog(logPath)[0]!.stdinLines).toEqual([]);
+    expect(readFakeLog(logPath)[0]!.results).toEqual([]);
+  });
+
+  it("sends the prompt without waiting for system:init (the CLI prints init only after it)", async () => {
+    const logPath = await install([{ responses: [{ text: "hi" }] }]);
+    const result = await runClaude(TEXT_INPUT);
+    expect(result).toMatchObject({ text: "hi", isError: false });
+    expect(readFakeLog(logPath)[0]!.stdinLines).toHaveLength(1);
   });
 
   it("resolves a crashed run as an error with the summed message usage", async () => {

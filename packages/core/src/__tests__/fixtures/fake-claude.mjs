@@ -14,6 +14,9 @@
 //     stderr?: string }         written to stderr before the fake exits
 // env FAKE_CLAUDE_LOG     JSON-lines log, one event per line, tagged `inv`.
 // env FAKE_CLAUDE_API_KEY_SOURCE  apiKeySource reported in system:init (default "none").
+// env FAKE_CLAUDE_AUTH_METHOD  authMethod `claude auth status` reports (default "claude.ai",
+//   or "apiKey" when FAKE_CLAUDE_API_KEY_SOURCE is set to anything but "none").
+// Like the real CLI, system:init is printed only after the first stdin line.
 import fs from "node:fs";
 import readline from "node:readline";
 import { randomUUID } from "node:crypto";
@@ -21,6 +24,12 @@ import { randomUUID } from "node:crypto";
 const argv = process.argv.slice(2);
 if (argv.includes("--version")) {
   process.stdout.write("0.0.0 (fake)\n");
+  process.exit(0);
+}
+if (argv[0] === "auth" && argv[1] === "status") {
+  const keySource = process.env.FAKE_CLAUDE_API_KEY_SOURCE ?? "none";
+  const authMethod = process.env.FAKE_CLAUDE_AUTH_METHOD ?? (keySource === "none" ? "claude.ai" : "apiKey");
+  process.stdout.write(`${JSON.stringify({ loggedIn: true, authMethod, apiProvider: "firstParty" }, null, 2)}\n`);
   process.exit(0);
 }
 
@@ -168,12 +177,17 @@ const entryIndex = withState((state) => {
 const entry = entryIndex >= 0 ? script[entryIndex] : null;
 log("entry", { index: entryIndex, mode });
 
-out({
-  type: "system", subtype: "init", cwd: process.cwd(), model, permissionMode: "default",
-  tools: tools.map((tool) => `mcp__inkos__${tool.name}`),
-  mcp_servers: mcpUrl ? [{ name: "inkos", status: "connected" }] : [],
-  apiKeySource: process.env.FAKE_CLAUDE_API_KEY_SOURCE ?? "none",
-});
+let initSent = false;
+function sendInit() {
+  if (initSent) return;
+  initSent = true;
+  out({
+    type: "system", subtype: "init", cwd: process.cwd(), model, permissionMode: "default",
+    tools: tools.map((tool) => `mcp__inkos__${tool.name}`),
+    mcp_servers: mcpUrl ? [{ name: "inkos", status: "connected" }] : [],
+    apiKeySource: process.env.FAKE_CLAUDE_API_KEY_SOURCE ?? "none",
+  });
+}
 
 // ---------- responses ----------
 let responseCount = 0;
@@ -264,9 +278,15 @@ lines.on("line", (line) => {
   if (!line.trim()) return;
   queue = queue.then(async () => {
     log("stdin", { line: JSON.parse(line) });
+    sendInit();
+    if ((process.env.FAKE_CLAUDE_API_KEY_SOURCE ?? "none") !== "none") await sleep(5_000); // the host kills it here
     await answerLine();
   });
 });
 lines.on("close", () => {
-  queue = queue.then(() => shutdown(0));
+  queue = queue.then(() => {
+    if (initSent) return shutdown(0);
+    fs.writeSync(2, "Error: Input must be provided either through stdin or as a prompt argument when using --print\n");
+    return shutdown(1);
+  });
 });

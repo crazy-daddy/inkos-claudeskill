@@ -119,8 +119,7 @@ describe("chatCompletion on a claude-code client", () => {
     const logPath = await install([{ responses: [{ text: "x" }] }, { responses: [{ text: "x" }] }]);
     process.env.FAKE_CLAUDE_API_KEY_SOURCE = "ANTHROPIC_API_KEY";
     await expect(complete().run).rejects.toMatchObject({ code: "CLAUDE_CODE_NOT_SUBSCRIPTION" });
-    const log = readFakeLog(logPath);
-    expect(log).toHaveLength(1);
-    expect(log[0]!.stdinLines).toHaveLength(0);
+    // The login check (claude auth status) stops it before any claude -p run, and it is not retried.
+    expect(readFakeLog(logPath)).toEqual([]);
   });
 });

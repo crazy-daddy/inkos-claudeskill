@@ -2,7 +2,7 @@
 // Ported from .planning/spikes/claude-p-mcp/spike.mjs (resolveBin/runChild),
 // which ran against the real CLI. Spec: .planning/specs/
 // 2026-12-08-claude-code-skills-design.md, "spawn.ts".
-import { spawn, execFileSync, type ChildProcess } from "node:child_process";
+import { spawn, execFile, execFileSync, type ChildProcess } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, posix, win32 } from "node:path";
@@ -250,8 +250,45 @@ function notSubscription(source: unknown): LLMProviderRequestError {
   return new LLMProviderRequestError(
     "CLAUDE_CODE_NOT_SUBSCRIPTION",
     `CLAUDE_CODE_NOT_SUBSCRIPTION: claude reported apiKeySource "${String(source)}", not the Claude subscription login ("none"). `
-      + `InkOS stopped before sending a prompt so nothing is billed to an API account. Remove ${String(source)} `
+      + `InkOS stopped the run before its reply. Remove ${String(source)} `
       + "from the environment Claude Code reads, or log in with `claude` using your subscription.",
+    undefined,
+  );
+}
+
+/**
+ * `claude auth status` (no model call) must report the claude.ai subscription
+ * login before any prompt is sent. The CLI prints `system:init` only after it
+ * reads the first prompt, so the init check alone would come too late.
+ */
+export function checkSubscriptionLogin(): Promise<void> {
+  const bin = resolveClaudeBin();
+  return new Promise((resolve, reject) => {
+    execFile(bin.command, [...bin.prefixArgs, "auth", "status"], {
+      env: childEnv(undefined), shell: bin.shell, timeout: 30_000, windowsHide: true,
+    }, (error, stdout) => {
+      if (error && !String(stdout).trim()) {
+        reject(new LLMProviderRequestError("CLAUDE_CODE_ERROR", `Could not run claude auth status: ${error.message}`, error));
+        return;
+      }
+      let status: { loggedIn?: unknown; authMethod?: unknown; apiProvider?: unknown } = {};
+      try {
+        status = JSON.parse(String(stdout)) as typeof status;
+      } catch {
+        // not JSON: treated as an unknown login below, so nothing is sent
+      }
+      if (status.loggedIn === true && status.authMethod === "claude.ai" && status.apiProvider === "firstParty") resolve();
+      else reject(notSubscriptionLogin(status.authMethod, status.apiProvider));
+    });
+  });
+}
+
+function notSubscriptionLogin(method: unknown, provider: unknown): LLMProviderRequestError {
+  return new LLMProviderRequestError(
+    "CLAUDE_CODE_NOT_SUBSCRIPTION",
+    `CLAUDE_CODE_NOT_SUBSCRIPTION: claude auth status reports authMethod "${String(method)}" (apiProvider "${String(provider)}"), `
+      + "not the Claude subscription login (\"claude.ai\"). InkOS stopped before sending a prompt so nothing is billed "
+      + "to an API account. Log in with `claude` using your subscription.",
     undefined,
   );
 }
@@ -261,7 +298,6 @@ type RunControl = {
   readonly state: ClaudeStreamState;
   readonly events: ClaudeRunEvents;
   readonly input: ClaudeRunInput;
-  firstSent: boolean;
   guardError?: Error;
   killed: boolean;
   readonly record: (entry: ClaudeRunLedgerEntry) => void;
@@ -293,15 +329,11 @@ function handleEvent(control: RunControl, event: Record<string, unknown>): void 
   const { state, events } = control;
   if (typeof event.session_id === "string") state.sessionId = event.session_id;
   if (event.type === "system" && event.subtype === "init") {
+    // Second check, after the login check: stop the run if this child uses a key anyway.
     if (event.apiKeySource !== "none") {
       control.guardError = notSubscription(event.apiKeySource);
       control.killed = true;
       killTree(control.child);
-      return;
-    }
-    if (!control.firstSent) {
-      control.firstSent = true;
-      control.child.stdin?.write(userLine(control.input.userContent));
     }
     return;
   }
@@ -368,9 +400,42 @@ function refusedRun(error: unknown): ClaudeRun {
   return { sendUser: () => undefined, end: () => undefined, kill: () => undefined, done };
 }
 
-/** Starts one `claude -p` run. The user line goes out after system:init passes the billing guard. */
+const ZERO_RUN: ClaudeRunResult = { text: "", usage: ZERO_USAGE, isError: true, exitCode: null };
+
+/**
+ * Starts one `claude -p` run once `checkSubscriptionLogin` passes. The user
+ * line goes out at spawn; system:init's apiKeySource is checked again then.
+ */
 export function startClaude(input: ClaudeRunInput, events: ClaudeRunEvents): ClaudeRun {
   const record = bindClaudeRunRecorder();
+  const step = input.allowedTools?.[0] === undefined ? "text" : bareToolName(input.allowedTools[0]);
+  const queued: Array<(run: ClaudeRun) => void> = [];
+  let live: ClaudeRun | undefined;
+  let killed = false;
+  const later = (action: (run: ClaudeRun) => void) => { if (live) action(live); else queued.push(action); };
+  const done = checkSubscriptionLogin().then(() => {
+    if (killed || input.signal?.aborted) {
+      record({ step, model: input.model, usage: ZERO_USAGE, ok: false, longestSilenceMs: 0 });
+      return ZERO_RUN;
+    }
+    live = spawnRun(input, events, record);
+    for (const action of queued.splice(0)) action(live);
+    return live.done;
+  }, (error: unknown) => {
+    const code = error instanceof LLMProviderRequestError ? error.code : undefined;
+    record({ step, model: input.model, usage: ZERO_USAGE, ok: false, ...(code ? { apiError: code } : {}), longestSilenceMs: 0 });
+    throw error;
+  });
+  done.catch(() => undefined); // the caller awaits `done`; avoid an unhandled rejection before it does
+  return {
+    sendUser: (blocks) => later((run) => run.sendUser(blocks)),
+    end: () => later((run) => run.end()),
+    kill: () => { killed = true; live?.kill(); },
+    done,
+  };
+}
+
+function spawnRun(input: ClaudeRunInput, events: ClaudeRunEvents, record: (entry: ClaudeRunLedgerEntry) => void): ClaudeRun {
   const bin = resolveClaudeBin();
   const cwd = mkdtempSync(join(tmpdir(), "inkos-claude-"));
   let mcpConfigArg: string | undefined;
@@ -393,11 +458,12 @@ export function startClaude(input: ClaudeRunInput, events: ClaudeRunEvents): Cla
   const child = spawnChild(bin, args, cwd, childEnv(input.maxOutputTokens));
   child.stdin?.on("error", () => { /* child gone; close reports it */ });
   const control: RunControl = {
-    child, state: new ClaudeStreamState(), events, input, firstSent: false, killed: false,
+    child, state: new ClaudeStreamState(), events, input, killed: false,
     record, lastLineAt: Date.now(), longestSilenceMs: 0,
   };
   const kill = () => { control.killed = true; killTree(child); };
   attachStdout(control);
+  child.stdin?.write(userLine(input.userContent));
   const done = settle(control, cwd, input.signal, kill);
   if (input.signal?.aborted) kill();
   else input.signal?.addEventListener("abort", kill, { once: true });

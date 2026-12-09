@@ -206,14 +206,15 @@ describe("claude-code goal gate, part 4: no unattended or in-app chat, and docto
     const before = readFakeLog(project.logPath).map((invocation) => invocation.index);
     const { code, stdout, stderr } = project.run(["write", "next", "gate"], { FAKE_CLAUDE_API_KEY_SOURCE: "ANTHROPIC_API_KEY" });
     const newInvocations = readFakeLog(project.logPath).filter((invocation) => !before.includes(invocation.index));
+    // Operator ruling 2026-12-09: the login check (`claude auth status`, no model call)
+    // stops the command before any `claude -p` run, so no prompt reaches claude at all.
     const observed = {
       nonZero: exitedNonZero(code),
       code: (stdout + stderr).includes("CLAUDE_CODE_NOT_SUBSCRIPTION"),
-      invocations: newInvocations.length,
-      userLines: newInvocations[0]?.stdinLines.length ?? -1,
+      promptRuns: newInvocations.length,
     };
     gateAssertions(() => {
-      expect(observed).toEqual({ nonZero: true, code: true, invocations: 1, userLines: 0 });
+      expect(observed).toEqual({ nonZero: true, code: true, promptRuns: 0 });
     });
   }, 120_000);
 });

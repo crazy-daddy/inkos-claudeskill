@@ -31,6 +31,7 @@
 - 2026-12-08 21:58 UTC, operator, wave 3 Questions 1: "Yes, fix it in Task 18" (write next, auto and Studio's Write next pass the next chapter number). 
 - 2026-12-08 21:59 UTC, operator, wave 3 Questions 2 "yes" (A: part 1's tokenUsage test expects 1200 × the draft, settlement and review invocations) and 3 "yes" (longest silence per step goes in the usage log's `byStep`). All wave 3 questions answered; the build may start.
 - 2026-12-09 04:41 UTC, operator, wave 3 Decide 1: "Stderr under --json". Built after the wave (commit after 3fab286): with `--json` the usage line goes to stderr, stdout stays JSON; the skill's text says so (both copies). Test: `usage line > with --json …` in the CLI gate file.
+- 2026-12-09 05:40 UTC, operator: "Yes, check login first". Found in the manual run: the real CLI prints `system:init` only after it reads the first prompt, so waiting for init before the prompt hung every claude-code call (doctor, book create). Fix: before each run, `claude auth status` (no model call, stripped env) must report `loggedIn`, `authMethod: "claude.ai"`, `apiProvider: "firstParty"`; the prompt then goes out at spawn, and init's `apiKeySource` is still checked (the run is killed). The fake now prints init only after the first stdin line and answers `auth status`. Frozen gate edit approved: `part4: billing guard stops before the prompt` now expects `{ nonZero: true, code: true, promptRuns: 0 }` (was one invocation with no user line). Planted violation (login check always passes): the test goes red.
 
 ## Goal gate
 
