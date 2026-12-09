@@ -270,15 +270,6 @@ const GATE_WRITE_SCRIPT: FakeScriptEntry[] = [
   { when: { tool: "submit_state_validation" }, responses: [{ toolCalls: [{ name: "submit_state_validation", args: { correctionIds: [], observations: "" } }] }] },
 ];
 
-/**
- * Tokens the fake reports for one run: for a run ended after its accepted submit (token-usage
- * spec C2), its assistant messages (100 + 20 each); otherwise its result lines (1000 + 200 each).
- */
-const fakeRunTokens = (invocation: FakeInvocation): number =>
-  invocation.calls.some((call) => call.name === firstTool(invocation) && !call.isError)
-    ? 120 * invocation.responses
-    : 1200 * invocation.results.length;
-
 const firstTool = (invocation: FakeInvocation): string =>
   argValue(invocation.argv, "--allowedTools")?.split(",")[0]?.replace("mcp__inkos__", "") ?? "text";
 
@@ -337,7 +328,9 @@ describe("claude-code goal gate, parts 1-3: Claude Code writes a chapter, valida
     const counted = log.filter((i) => ["submit_chapter_draft", "submit_runtime_state_delta", "submit_chapter_review"].includes(firstTool(i)));
     gateAssertions(() => {
       expect({ entries: index.length, totalTokens: index[0]?.tokenUsage?.totalTokens ?? null })
-        .toEqual({ entries: 1, totalTokens: counted.reduce((sum, i) => sum + fakeRunTokens(i), 0) });
+        // Token-usage spec C2: each run ends at its accepted submit, so usage is the assistant messages' sum
+        // (100 + 20 each): draft 2 responses, settlement 1, review 2.
+        .toEqual({ entries: 1, totalTokens: 600 });
     });
   });
 
@@ -370,7 +363,9 @@ describe("claude-code goal gate, parts 1-3: Claude Code writes a chapter, valida
   gateTest("part2: a second submission follows in the same invocation", () => {
     const draft = byTool("submit_chapter_draft");
     gateAssertions(() => {
-      expect({ second: draft?.calls[1]?.name === "submit_chapter_draft" && draft?.calls[1]?.isError === false })
+      // C2: the run ends as soon as the accepted submit's reply is sent, so the fake logs the second submission
+      // as sent; its acceptance shows in the chapter persisted from it (next test).
+      expect({ second: draft?.sentCalls[1]?.name === "submit_chapter_draft" && draft?.calls[0]?.isError === true })
         .toEqual({ second: true });
     });
   });
@@ -383,11 +378,16 @@ describe("claude-code goal gate, parts 1-3: Claude Code writes a chapter, valida
   });
 
   gateTest("part3: the first submit is refused for readback and the second accepted", () => {
-    const submits = (byTool("submit_chapter_review")?.calls ?? [])
+    const review = byTool("submit_chapter_review");
+    const answered = (review?.calls ?? [])
       .filter((c) => c.name === "submit_chapter_review")
       .map((c) => ({ isError: c.isError, readback: c.text.includes("WORKER_RESULT_READBACK_REQUIRED") }));
+    // C2: the run ends as soon as the accepted submit's reply is sent, so only the refused one is answered in the
+    // fake's log; the accepted one is the second sent, and its observation is persisted (next test).
+    const sent = (review?.sentCalls ?? []).filter((c) => c.name === "submit_chapter_review").length;
     gateAssertions(() => {
-      expect({ submits }).toEqual({ submits: [{ isError: true, readback: true }, { isError: false, readback: false }] });
+      expect({ first: answered[0] ?? null, laterRefused: answered.slice(1).some((a) => a.isError), sent })
+        .toEqual({ first: { isError: true, readback: true }, laterRefused: false, sent: 2 });
     });
   });
 
@@ -406,7 +406,8 @@ describe("claude-code goal gate, parts 1-3: Claude Code writes a chapter, valida
     const observed = {
       lines: usageLines.length,
       steps: rec?.steps === log.length,
-      tokens: rec ? rec.input + rec.output === log.reduce((sum, i) => sum + fakeRunTokens(i), 0) : false,
+      // C2: 7 responses over the 5 runs (memo 1, draft 2, settlement 1, review 2, validation 1), 120 each.
+      tokens: rec ? rec.input + rec.output === 840 : false,
       endsWithLine: write.stdout.trimEnd().split("\n").at(-1) === expectedLine,
     };
     gateAssertions(() => {

@@ -71,7 +71,8 @@ function client(): LLMClient {
 async function submitStep() {
   const dir = await mkdtemp(join(tmpdir(), "inkos-token-cc-gate-"));
   dirs.push(dir);
-  const script: FakeScriptEntry[] = [{ responses: [{ text: "Submitting.", toolCalls: [{ name: TOOL, args: VALID }] }, { text: "done" }] }];
+  // noWait: like the real CLI, the fake asks for its next response right after it takes the submit's result.
+  const script: FakeScriptEntry[] = [{ noWait: true, responses: [{ text: "Submitting.", toolCalls: [{ name: TOOL, args: VALID }] }, { text: "done" }] }];
   const fake = await installFakeClaude(dir, script);
   Object.assign(process.env, fake.env);
   const usages: Array<{ promptTokens: number; completionTokens: number }> = [];

@@ -187,12 +187,18 @@ function addUsage(a: ClaudeUsage, b: ClaudeUsage): ClaudeUsage {
   return { input: a.input + b.input, cacheCreation: a.cacheCreation + b.cacheCreation, cacheRead: a.cacheRead + b.cacheRead, output: a.output + b.output };
 }
 
+const isRecord = (value: unknown): value is Record<string, unknown> => Boolean(value) && typeof value === "object" && !Array.isArray(value);
+
+/** Adds numbers key by key, nested objects too (the `cache_creation` tier breakdown); other values take the latest. */
 function addRawUsage(sum: Record<string, unknown> | undefined, raw: unknown): Record<string, unknown> | undefined {
-  if (!raw || typeof raw !== "object") return sum;
-  if (!sum) return { ...(raw as Record<string, unknown>) };
+  if (!isRecord(raw)) return sum;
+  if (!sum) return { ...raw };
   const next = { ...sum };
-  for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
-    next[key] = typeof value === "number" && typeof next[key] === "number" ? (next[key] as number) + value : value;
+  for (const [key, value] of Object.entries(raw)) {
+    const prior = next[key];
+    if (typeof value === "number" && typeof prior === "number") next[key] = prior + value;
+    else if (isRecord(value) && isRecord(prior)) next[key] = addRawUsage(prior, value);
+    else next[key] = value;
   }
   return next;
 }
@@ -322,8 +328,6 @@ type RunControl = {
   killed: boolean;
   /** Ended by finish() after an accepted final submit. */
   finished: boolean;
-  /** finish() was called: end the child at its next tool-result line, or after FINISH_GRACE_MS. */
-  finishTimer?: NodeJS.Timeout;
   readonly record: (entry: ClaudeRunLedgerEntry) => void;
   lastLineAt: number;
   longestSilenceMs: number;
@@ -349,21 +353,17 @@ function recordRun(control: RunControl, usage: ClaudeRunResult["usage"], ok: boo
   });
 }
 
-/** Longest wait for the child to echo the accepted submit's tool result before it is ended anyway. */
-const FINISH_GRACE_MS = 250;
-
 /**
- * Spec C2: after an accepted final submit, end the child once it has taken
- * the tool result (its `user` tool-result line), before it can make another
- * request. The run counts as done, not killed.
+ * Spec C2: after an accepted final submit, end the child as soon as the
+ * tool result is sent, before it can make another request (the real CLI
+ * starts its next request right after it takes the result). The run counts
+ * as done, not killed.
  */
 function requestFinish(control: RunControl): void {
-  if (control.finishTimer || control.finished) return;
-  control.finishTimer = setTimeout(() => endFinished(control), FINISH_GRACE_MS);
+  endFinished(control);
 }
 
 function endFinished(control: RunControl): void {
-  clearTimeout(control.finishTimer);
   if (control.finished) return;
   control.finished = true;
   killTree(control.child);
@@ -386,7 +386,6 @@ function handleEvent(control: RunControl, event: Record<string, unknown>): void 
     if (delta?.type === "text_delta" && typeof delta.text === "string") events.onTextDelta?.(delta.text);
     return;
   }
-  if (event.type === "user" && control.finishTimer) return endFinished(control);
   if (event.type === "assistant") return state.assistant(event, events);
   if (event.type === "result") events.onResult?.(state.result(event, null));
 }
@@ -431,7 +430,6 @@ function settle(control: RunControl, scratch: string, signal: AbortSignal | unde
     });
     control.child.on("close", (code) => {
       signal?.removeEventListener("abort", onAbort);
-      clearTimeout(control.finishTimer);
       rmSync(scratch, { recursive: true, force: true });
       const failed = Boolean(control.guardError) || ((control.killed || code !== 0) && !control.finished);
       const result = control.state.snapshot(code, failed, control.finished);

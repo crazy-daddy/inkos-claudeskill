@@ -11,6 +11,8 @@
 //     apiErrorStatus?: number   printed as the result's api_error_status,
 //     resultText?: string       printed as the result's `result` field,
 //     hangMs?: number           silence after the first stdin line, before any response,
+//     messageUsage?: object      usage on every assistant line instead of the default,
+//     noWait?: boolean          no MCP wait before a response: the next request starts right after a tool result, as in the real CLI,
 //     stderr?: string }         written to stderr before the fake exits
 // env FAKE_CLAUDE_LOG     JSON-lines log, one event per line, tagged `inv`; a `response`
 //   event { n } marks each model request (after the MCP wait, before any output).
@@ -213,13 +215,13 @@ function printResult(text, apiError) {
 
 async function runResponse(response) {
   if (mcpUrl) {
-    await sleep(30);
+    if (!entry?.noWait) await sleep(30);
     if (listChangedSinceList) await listTools();
   }
   responseCount += 1;
   log("response", { n: responseCount });
   const id = `msg_fake_${inv}_${responseCount}`;
-  const message = (block, stop) => ({ id, type: "message", role: "assistant", model, content: [block], stop_reason: stop, usage: MESSAGE_USAGE });
+  const message = (block, stop) => ({ id, type: "message", role: "assistant", model, content: [block], stop_reason: stop, usage: entry?.messageUsage ?? MESSAGE_USAGE });
   let text = "";
   if (response.text) {
     out({ type: "stream_event", event: { type: "content_block_delta", index: 0, delta: { type: "text_delta", text: response.text } } });
@@ -229,6 +231,8 @@ async function runResponse(response) {
   for (const call of response.toolCalls ?? []) {
     const toolUseId = `toolu_${randomUUID().slice(0, 8)}`;
     out({ type: "assistant", message: message({ type: "tool_use", id: toolUseId, name: `mcp__inkos__${call.name}`, input: call.args }, "tool_use"), parent_tool_use_id: null });
+    // Logged before the call: a run ended right after an accepted submit never sees the reply.
+    log("call-sent", { name: call.name, args: call.args, response: responseCount });
     const result = await rpc("tools/call", { name: call.name, arguments: call.args });
     const resultText = (result.content ?? []).filter((block) => block.type === "text").map((block) => block.text).join("\n");
     log("call", { name: call.name, args: call.args, isError: Boolean(result.isError), text: resultText, content: result.content, response: responseCount });

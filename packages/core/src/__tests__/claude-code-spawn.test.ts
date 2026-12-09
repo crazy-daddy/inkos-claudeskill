@@ -222,8 +222,8 @@ describe("finished runs (C2)", () => {
   afterEach(async () => { await Promise.all(servers.splice(0).map((server) => server.close())); });
 
   /** Two responses with a tool call each; the second carries text too (two assistant lines of one id). Finished after the second call. */
-  async function finishedRun(): Promise<ClaudeRunResult> {
-    await install([{ responses: [{ toolCalls: [{ name: "echo", args: {} }] }, { text: "Submitting.", toolCalls: [{ name: "echo", args: {} }] }, { text: "never" }] }]);
+  async function finishedRun(messageUsage?: Record<string, unknown>): Promise<ClaudeRunResult> {
+    await install([{ ...(messageUsage ? { messageUsage } : {}), responses: [{ toolCalls: [{ name: "echo", args: {} }] }, { text: "Submitting.", toolCalls: [{ name: "echo", args: {} }] }, { text: "never" }] }]);
     let calls = 0;
     let run: ReturnType<typeof startClaude> | undefined;
     const server = await startToolServer({
@@ -244,5 +244,16 @@ describe("finished runs (C2)", () => {
   it("spawn: a finished run reports summed raw usage", async () => {
     const result = await finishedRun();
     expect(result.rawUsage).toEqual({ input_tokens: 200, output_tokens: 40, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 });
+  });
+
+  it("spawn: a finished run sums the cache tier breakdown per message id", async () => {
+    const result = await finishedRun({
+      input_tokens: 1, output_tokens: 2, cache_creation_input_tokens: 30, cache_read_input_tokens: 4,
+      cache_creation: { ephemeral_5m_input_tokens: 20, ephemeral_1h_input_tokens: 10 },
+    });
+    expect(result.rawUsage).toEqual({
+      input_tokens: 2, output_tokens: 4, cache_creation_input_tokens: 60, cache_read_input_tokens: 8,
+      cache_creation: { ephemeral_5m_input_tokens: 40, ephemeral_1h_input_tokens: 20 },
+    });
   });
 });
