@@ -20,15 +20,19 @@ import { loadRuntimeStateSnapshotAtChapter } from "../state/runtime-state-store.
 import { isActiveFact } from "../state/state-projections.js";
 import { changedSourceRegion } from "../utils/source-text.js";
 import { isStateValidationStopError } from "./state-validation-stop.js";
+import { amendRepairDelta } from "./projection-amend.js";
+import { correctionIdentity, type CorrectionTarget } from "./record-identity.js";
 
 export interface SettlementRetryParams {
-  readonly writer: Pick<WriterAgent, "settleChapterState" | "settleCorrectionState">;
+  readonly writer: Pick<WriterAgent, "settleChapterState" | "settleCorrectionState" | "projectDelta">;
   readonly validator: Pick<StateValidatorAgent, "validate">;
   readonly book: BookConfig;
   readonly bookDir: string;
   readonly chapterNumber: number;
   /** The rejected projection's delta; the correction pass starts from it. */
   readonly failedDelta: RuntimeStateDelta;
+  /** The rejected projection's snapshot (the re-check after a repair compares with it). */
+  readonly failedSnapshot?: RuntimeStateSnapshot;
   readonly baselineChapter?: number;
   readonly allowNewHooks?: boolean;
   readonly title: string;
@@ -45,6 +49,8 @@ export interface SettlementRetryParams {
   readonly language: LengthLanguage;
   readonly logWarn?: (message: { zh: string; en: string }) => void;
   readonly logger?: Pick<Logger, "warn">;
+  /** The operator's note for this chapter (`write sync --brief`); the full retry's settle reads it. */
+  readonly operatorGuidance?: string;
 }
 
 export type SettlementRetryResult =
@@ -89,9 +95,10 @@ export async function reconcileChapterStateAfterReview(
     en: `State projection needs reconciliation; recalculating settlement for chapter ${params.chapterNumber}`,
   });
   const feedback = buildStateReconciliationFeedback(params.originalValidation.observations, params.language);
-  const corrected = await correctionAttempt(params, feedback);
+  const lean = await correctionAttempt(params, feedback);
+  const corrected = lean && await amendedRepair(params, lean);
   if (corrected) {
-    const check = await validateRetry(params, corrected);
+    const check = await validateRetry(params, corrected, repairRecheck(params));
     if (check.result.kind === "reconciled" || check.validatorFailed) return check.result;
   }
   params.logWarn?.({
@@ -115,7 +122,40 @@ function retrySettleInput(params: SettlementRetryParams) {
     allowNewHooks: params.allowNewHooks,
     chapterIntent: params.reducedControlInput.chapterIntent,
     contextPackage: params.reducedControlInput.contextPackage,
+    operatorGuidance: params.operatorGuidance,
   };
+}
+
+/**
+ * The records the original validation corrected (its blocking corrections),
+ * or undefined when one of them names no readable record: then the repair
+ * cannot be scoped.
+ */
+function correctedTargets(validation: ValidationResult): CorrectionTarget[] | undefined {
+  const targets: CorrectionTarget[] = [];
+  for (const observation of validation.observations) {
+    if (!observation.code.startsWith("state-reconciliation:")) continue;
+    const target = correctionIdentity(observation);
+    if (target === undefined) return undefined;
+    targets.push(target);
+  }
+  return targets;
+}
+
+/**
+ * The lean correction's output amended by record identity: only corrected
+ * records take the repair's version (spec wave 2, Q13). The applied output
+ * carries no settlement text or usage of its own (the call's usage is metered).
+ * Every pipeline caller passes the baseline and the validator quotes each
+ * target; without either, nothing tells an uncorrected record from an
+ * addition, so the lean output applies as it is (today's behaviour).
+ */
+async function amendedRepair(params: SettlementRetryParams, lean: WriteChapterOutput): Promise<WriteChapterOutput> {
+  const baseline = params.previousProjection;
+  const corrected = correctedTargets(params.originalValidation);
+  if (!baseline || !corrected) return lean;
+  const delta = amendRepairDelta({ failed: params.failedDelta, repaired: lean.runtimeStateDelta, corrected, baseline });
+  return params.writer.projectDelta(retrySettleInput(params), delta);
 }
 
 async function correctionAttempt(params: SettlementRetryParams, feedback: string): Promise<WriteChapterOutput | undefined> {
@@ -136,9 +176,23 @@ async function correctionAttempt(params: SettlementRetryParams, feedback: string
   }
 }
 
+/**
+ * The re-check context for the lean correction's output: the rejected
+ * projection and the corrections the repair answered (spec wave 2, Q13).
+ * The full retry is validated in full.
+ */
+function repairRecheck(params: SettlementRetryParams): NonNullable<StateValidationAuthorityContext["projection"]>["repair"] {
+  if (!params.failedSnapshot) return undefined;
+  return {
+    rejected: params.failedSnapshot,
+    corrections: params.originalValidation.observations.filter((o) => o.code.startsWith("state-reconciliation:")),
+  };
+}
+
 async function validateRetry(
   params: SettlementRetryParams,
   retryOutput: WriteChapterOutput,
+  repair?: NonNullable<StateValidationAuthorityContext["projection"]>["repair"],
 ): Promise<{ readonly result: SettlementRetryResult; readonly validatorFailed: boolean }> {
   let retryValidation: ValidationResult;
   try {
@@ -150,7 +204,7 @@ async function validateRetry(
       params.oldHooks,
       retryOutput.updatedHooks,
       params.language,
-      withStateProjectionContext(params.authorityContext,params.previousProjection,retryOutput.runtimeStateSnapshot),
+      withStateProjectionContext(params.authorityContext,params.previousProjection,retryOutput.runtimeStateSnapshot,repair),
     );
   } catch (error) {
     if (isStateValidationStopError(error)) throw error;
@@ -227,7 +281,7 @@ export function unresolvedStateObservation(
 }
 
 export interface RevisionSettleParams {
-  readonly writer: Pick<WriterAgent, "settleChapterState" | "settleCorrectionState">;
+  readonly writer: Pick<WriterAgent, "settleChapterState" | "settleCorrectionState" | "projectDelta">;
   readonly validator: Pick<StateValidatorAgent, "validate">;
   readonly book: BookConfig;
   readonly bookDir: string;
@@ -378,6 +432,7 @@ async function fullRevisionSettle(params: RevisionSettleParams): Promise<Revisio
     chapterNumber: params.chapterNumber,
     baselineChapter,
     failedDelta: output.runtimeStateDelta,
+    failedSnapshot: output.runtimeStateSnapshot,
     title: params.title,
     content: params.revisedContent,
     reducedControlInput: params.controlInput,

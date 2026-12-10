@@ -112,6 +112,7 @@ async function runCase(options: {
         ? Promise.reject(Object.assign(new Error(options.correctionError), { code: options.correctionError }))
         : real.settleCorrectionState(input);
     },
+    projectDelta: (input, delta) => real.projectDelta(input, delta),
   };
   const validate = vi.fn();
   for (const validation of options.validations) validate.mockResolvedValueOnce(validation);

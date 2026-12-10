@@ -4,9 +4,9 @@ import {renderChapterDocument} from '../utils/chapter-document.js';
 import type { BookConfig } from "../models/book.js";
 import type { BookRules } from "../models/book-rules.js";
 import { buildWriterSystemPrompt } from "./writer-prompts.js";
-import { buildSettlementBaseline, buildSettlerSystemPrompt, buildSettlerUserPrompt } from "./settler-prompts.js";
+import { buildSettlementBaseline, buildSettlerSystemPrompt, buildSettlerUserPrompt, buildTouchedFactsBlock } from "./settler-prompts.js";
 import { createSettlementTools, SettlementSelectionSchema, settlementDelta } from "./settler-tool.js";
-import { settleCorrection, type CorrectionTrigger } from "./settler-correction.js";
+import { preissuedChanges, settleCorrection, type CorrectionTrigger } from "./settler-correction.js";
 import { ChapterDraftToolSchema } from "./writer-tool.js";
 import { readBookRules } from "./rules-reader.js";
 import type { ChapterIntent, ChapterMemo, ContextPackage } from "../models/input-governance.js";
@@ -47,6 +47,8 @@ export interface WriteChapterInput {
   readonly temperatureOverride?: number;
   readonly candidateDraft?: {readonly title?:string;readonly content:string};
   readonly onCandidate?: (draft:{title:string;content:string})=>Promise<void>;
+  /** The previous chapter's state notes (`looseEndsBlock`); reaches this chapter's settle only. */
+  readonly knownLooseEnds?: string;
 }
 
 export interface SettleChapterStateInput {
@@ -62,6 +64,8 @@ export interface SettleChapterStateInput {
   readonly chapterIntent: string;
   readonly contextPackage: ContextPackage;
   readonly validationFeedback?: string;
+  /** The operator's note for this chapter (`write sync --brief`); reaches the full settle's prompt. */
+  readonly operatorGuidance?: string;
 }
 
 export interface SettleCorrectionInput extends SettleChapterStateInput {
@@ -235,6 +239,7 @@ export class WriterAgent extends BaseAgent {
       contextPackage: input.contextPackage,
       validationFeedback: undefined,
       baselineSnapshot: runtimeSnapshot,
+      knownLooseEnds: input.knownLooseEnds,
     });
     const settlement = settleResult.settlement;
     const settleUsage = settleResult.usage;
@@ -281,6 +286,7 @@ export class WriterAgent extends BaseAgent {
       validationFeedback: input.validationFeedback,
       baselineSnapshot: snapshot,
       allowNewHooks: input.allowNewHooks,
+      operatorGuidance: input.operatorGuidance,
     });
     return this.settledOutput(input, snapshot, settleResult.settlement, settleResult.usage);
   }
@@ -311,6 +317,19 @@ export class WriterAgent extends BaseAgent {
       trigger: input.trigger,
     });
     return this.settledOutput(input, snapshot, settlement, usage);
+  }
+
+  /**
+   * Project a given delta onto the settle baseline, with no model call (a
+   * repair amended by record identity). Hooks the delta created are not in
+   * the baseline, so they are applied as new-hook candidates, as the lean
+   * correction pre-issues them.
+   */
+  async projectDelta(input: SettleChapterStateInput, delta: RuntimeStateDelta): Promise<WriteChapterOutput> {
+    const { snapshot } = await this.loadSettleBaseline(input);
+    const changes = preissuedChanges(delta, snapshot, input.allowNewHooks ?? true);
+    return this.settledOutput(input, snapshot, { postSettlement: "", runtimeStateDelta: { ...delta, ...changes } },
+      { promptTokens: 0, completionTokens: 0, totalTokens: 0 });
   }
 
   private async loadSettleBaseline(input: SettleChapterStateInput): Promise<{ snapshot: RuntimeStateSnapshot; bookRules: BookRules | null }> {
@@ -365,6 +384,8 @@ export class WriterAgent extends BaseAgent {
     readonly validationFeedback?: string;
     readonly baselineSnapshot: RuntimeStateSnapshot;
     readonly allowNewHooks?: boolean;
+    readonly knownLooseEnds?: string;
+    readonly operatorGuidance?: string;
   }): Promise<{
     settlement: {
       readonly postSettlement: string;
@@ -393,7 +414,9 @@ export class WriterAgent extends BaseAgent {
       governedControlBlock,
       validationFeedback: params.validationFeedback,
       language: resolvedLang,
-    }) + baseline.text;
+      knownLooseEnds: params.knownLooseEnds,
+      operatorGuidance: params.operatorGuidance,
+    }) + baseline.text + buildTouchedFactsBlock(baseline.baselineFacts, params.chapterNumber, params.content, resolvedLang);
     const knownHookIds = new Set(params.baselineSnapshot.hooks.hooks.map((hook) => hook.hookId));
     const settlement = createSettlementTools(knownHookIds, params.allowNewHooks ?? true, baseline.baselineFacts);
     let changes!: ReturnType<typeof settlement.selectedChanges>;

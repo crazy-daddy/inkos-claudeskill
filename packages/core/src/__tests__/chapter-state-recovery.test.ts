@@ -28,12 +28,13 @@ function params(writer: SettlementRetryParams["writer"], validations: Validation
     writer, validator: { validate }, validate, book: {} as never, bookDir: "/unused", chapterNumber: 2, title: "T", content: "Body",
     reducedControlInput: { chapterIntent: "intent", contextPackage: { chapter: 2, selectedContext: [] } },
     oldState: "old", oldHooks: "hooks", originalValidation: reject, failedDelta, language: "en",
+    previousProjection: { currentState: { chapter: 1, facts: [] }, hooks: { hooks: [] } } as never,
   };
 }
 
 describe("reconcileChapterStateAfterReview", () => {
   it("reconciliation runs the correction pass first", async () => {
-    const writer = { settleChapterState: vi.fn(), settleCorrectionState: vi.fn().mockResolvedValue(output("corrected")) };
+    const writer = { settleChapterState: vi.fn(), settleCorrectionState: vi.fn().mockResolvedValue(output("corrected")), projectDelta: vi.fn().mockResolvedValue(output("corrected")) };
     const result = await reconcileChapterStateAfterReview(params(writer, [accept]));
     expect(result.kind).toBe("reconciled");
     expect(writer.settleChapterState).not.toHaveBeenCalled();
@@ -43,7 +44,7 @@ describe("reconcileChapterStateAfterReview", () => {
   });
 
   it("a rejected correction runs one full settle", async () => {
-    const writer = { settleChapterState: vi.fn().mockResolvedValue(output("full")), settleCorrectionState: vi.fn().mockResolvedValue(output("corrected")) };
+    const writer = { settleChapterState: vi.fn().mockResolvedValue(output("full")), settleCorrectionState: vi.fn().mockResolvedValue(output("corrected")), projectDelta: vi.fn().mockResolvedValue(output("corrected")) };
     const p = params(writer, [reject, accept]);
     const result = await reconcileChapterStateAfterReview(p);
     expect(result.kind).toBe("reconciled");
@@ -53,20 +54,20 @@ describe("reconcileChapterStateAfterReview", () => {
   });
 
   it("a schema-invalid correction runs one full settle", async () => {
-    const writer = { settleChapterState: vi.fn().mockResolvedValue(output("full")), settleCorrectionState: vi.fn().mockRejectedValue(coded("WORKER_SCHEMA_INVALID")) };
+    const writer = { settleChapterState: vi.fn().mockResolvedValue(output("full")), settleCorrectionState: vi.fn().mockRejectedValue(coded("WORKER_SCHEMA_INVALID")), projectDelta: vi.fn() };
     const result = await reconcileChapterStateAfterReview(params(writer, [accept]));
     expect(result.kind).toBe("reconciled");
     expect(writer.settleChapterState).toHaveBeenCalledTimes(1);
   });
 
   it("a usage-limit error propagates with no further settle", async () => {
-    const writer = { settleChapterState: vi.fn(), settleCorrectionState: vi.fn().mockRejectedValue(coded("CLAUDE_CODE_USAGE_LIMIT")) };
+    const writer = { settleChapterState: vi.fn(), settleCorrectionState: vi.fn().mockRejectedValue(coded("CLAUDE_CODE_USAGE_LIMIT")), projectDelta: vi.fn() };
     await expect(reconcileChapterStateAfterReview(params(writer, []))).rejects.toMatchObject({ code: "CLAUDE_CODE_USAGE_LIMIT" });
     expect(writer.settleChapterState).not.toHaveBeenCalled();
   });
 
   it("a failed fallback is unresolved", async () => {
-    const writer = { settleChapterState: vi.fn().mockResolvedValue(output("full")), settleCorrectionState: vi.fn().mockResolvedValue(output("corrected")) };
+    const writer = { settleChapterState: vi.fn().mockResolvedValue(output("full")), settleCorrectionState: vi.fn().mockResolvedValue(output("corrected")), projectDelta: vi.fn().mockResolvedValue(output("corrected")) };
     const result = await reconcileChapterStateAfterReview(params(writer, [reject, reject]));
     expect(result.kind).toBe("unresolved");
     expect(writer.settleChapterState.mock.calls.length + writer.settleCorrectionState.mock.calls.length).toBeLessThanOrEqual(2);
@@ -203,6 +204,7 @@ describe("revise path (E5)", () => {
     const writer = {
       settleChapterState: vi.fn(async () => { sequence.push("full"); return output("full"); }),
       settleCorrectionState: vi.fn(async () => { sequence.push("lean"); return output("lean"); }),
+      projectDelta: vi.fn(async () => output("lean")),
     };
     const validate = vi.fn();
     for (const validation of validations) validate.mockResolvedValueOnce(validation);

@@ -7,7 +7,7 @@ import type { WriteChapterOutput } from "../agents/writer.js";
 import type { CurrentStateFact, HookRecord } from "../models/runtime-state.js";
 import type { Observation } from "../models/observation.js";
 import type { RuntimeStateSnapshot } from "../state/state-reducer.js";
-import { keepStateFlags, mergeStateFlags, savedStateObservations, stateFlagsFrom, stateGapMessage } from "../pipeline/state-flags.js";
+import { keepStateFlags, looseEndsBlock, mergeStateFlags, savedStateObservations, stateFlagsFrom, stateGapMessage } from "../pipeline/state-flags.js";
 import type { ChapterMeta } from "../models/chapter.js";
 import { validateChapterTruthPersistence } from "../pipeline/chapter-truth-validation.js";
 import { isStateValidationStopError } from "../pipeline/state-validation-stop.js";
@@ -32,17 +32,18 @@ function snapshot(facts: CurrentStateFact[], hooks: HookRecord[]): RuntimeStateS
   } as unknown as RuntimeStateSnapshot;
 }
 
-const correction = (targetId: string, reason: string): Observation => ({
+/** As validateProjection records a correction: the first source quotes the exact target it saw. */
+const correction = (targetId: string, reason: string, target?: object): Observation => ({
   code: `state-reconciliation:${targetId}`, category: "execution", assessment: "issue", summary: reason, evidence: [],
-  sourceRefs: [{ sourceId: `projection:${targetId}`, quote: JSON.stringify({ id: targetId }) }, { sourceId: "chapter", quote: `Line for ${targetId}.` }],
+  sourceRefs: [{ sourceId: `projection:${targetId}`, quote: JSON.stringify(target ?? { id: targetId }) }, { sourceId: "chapter", quote: `Line for ${targetId}.` }],
 });
 const review: Observation = { code: "state-projection-review", category: "execution", assessment: "observation", summary: "An uncertain detail.", evidence: [] };
 const unresolved = (observations: Observation[]): ValidationResult => ({ consistent: false, reconciliationRequired: true, observations });
 
 describe("stateFlagsFrom", () => {
   it("flags a fact correction by subject, predicate and chapter, and a hook correction by hookId", () => {
-    const fact1 = correction("fact-1", "The door is open.");
-    const hook0 = correction("hook-0", "The bell is not mentioned.");
+    const fact1 = correction("fact-1", "The door is open.", { id: "fact-1", kind: "state", active: true, after: B });
+    const hook0 = correction("hook-0", "The bell is not mentioned.", { id: "hook-0", kind: "hook", after: H });
     const flags = stateFlagsFrom(unresolved([fact1, hook0]), snapshot([A, B], [H]));
     expect(flags.map((f) => [f.code, f.scope])).toEqual([
       ["STATE_RECORD_DISPUTED", `${B.subject} / ${B.predicate} / from chapter ${B.validFromChapter}`],
@@ -54,6 +55,12 @@ describe("stateFlagsFrom", () => {
         { category: "execution", assessment: "issue", summary: "The door is open.", targetHash: undefined },
         { category: "execution", assessment: "issue", summary: "The bell is not mentioned.", targetHash: undefined },
       ]);
+  });
+
+  it("names a corrected record the applied snapshot no longer holds, from the correction's own quote", () => {
+    const fact1 = correction("fact-1", "The door is open.", { id: "fact-1", kind: "state", active: true, after: B });
+    expect(stateFlagsFrom(unresolved([fact1]), snapshot([A], [])).map((f) => f.scope))
+      .toEqual([`${B.subject} / ${B.predicate} / from chapter ${B.validFromChapter}`]);
   });
 
   it("flags a missing-record correction at chapter scope", () => {
@@ -233,5 +240,26 @@ describe("mergeStateFlags, keepStateFlags, stateGapMessage", () => {
 
   it("stateGapMessage names the chapter and the sync command", () => {
     expect(stateGapMessage("tide", 4)).toBe("Chapter 4 was saved without its story records. Run: inkos write sync tide 4");
+  });
+});
+
+describe("state notes", () => {
+  const note: Observation = { code: "state-projection-review", category: "execution", assessment: "observation", scope: "door / lock / from chapter 4", summary: "A small slip.", evidence: [] };
+  const unscoped: Observation = { code: "state-projection-review", category: "execution", assessment: "observation", summary: "Uncertain.", evidence: [] };
+  const meta = (observations: Observation[]): ChapterMeta => ({ number: 4, title: "T", wordCount: 1, createdAt: "", updatedAt: "", observations } as unknown as ChapterMeta);
+
+  it("looseEndsBlock lists scoped notes only, in both languages, and is empty without notes", () => {
+    expect(looseEndsBlock(meta([note, unscoped]), "en")).toBe("## Known loose ends from chapter 4\n- door / lock / from chapter 4: A small slip.");
+    expect(looseEndsBlock(meta([note]), "zh")).toBe("## 第4章遗留的小出入\n- door / lock / from chapter 4: A small slip.");
+    expect(looseEndsBlock(meta([unscoped]), "en")).toBe("");
+    expect(looseEndsBlock(undefined, "en")).toBe("");
+  });
+
+  it("a review keeps the chapter's notes; a merge with notes replaces them", () => {
+    const review2: Observation = { code: "continuity", category: "quality", assessment: "observation", summary: "New.", evidence: [] };
+    expect(keepStateFlags([note], [review2]).map((o) => o.code)).toEqual(["continuity", "state-projection-review"]);
+    const fresh = { ...note, summary: "Newer." };
+    expect(mergeStateFlags(meta([note, review2]), [], [fresh]).observations.map((o) => o.summary)).toEqual(["New.", "Newer."]);
+    expect(mergeStateFlags(meta([note]), []).observations).toEqual([note]);
   });
 });

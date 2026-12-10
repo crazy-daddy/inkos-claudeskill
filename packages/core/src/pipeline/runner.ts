@@ -62,7 +62,7 @@ import { syncWorkSourceArtifacts, captureWorkSourceState, changedWorkSourcePaths
 import { reviewChapterDraft } from "./chapter-review.js";
 import { firstPendingChapterProjection, projectionRecovery, replayChapterProjections } from "./chapter-projection-replay.js";
 import { validateChapterTruthPersistence } from "./chapter-truth-validation.js";
-import { applyFlaggedProjection, keepStateFlags, savedStateObservations, stateGapMessage } from "./state-flags.js";
+import { applyFlaggedProjection, keepStateFlags, looseEndsBlock, savedStateObservations, stateGapMessage, stateNotes } from "./state-flags.js";
 import { isStateValidationStopError } from "./state-validation-stop.js";
 import type { FlaggedChapter } from "./chapter-projection-replay.js";
 import { loadPersistedPlan, relativeToBookDir, savePersistedPlan } from "./persisted-governed-plan.js";
@@ -1432,6 +1432,7 @@ export class PipelineRunner {
       onCandidate:async draft=>draftCandidate.record(draft.content,draft.title),
       ...(wordCount ? { wordCountOverride: lengthSpec.target } : {}),
       ...(temperatureOverride !== undefined ? { temperatureOverride } : {}),
+      knownLooseEnds: looseEndsBlock((await this.state.loadChapterIndex(bookId)).find((c) => c.number === chapterNumber - 1), pipelineLang),
     }).catch(error=>{const candidate=draftCandidate.current();if(candidate)Object.assign(error,{candidatePreserved:true,candidateLength:candidate.count});throw error;});
     this.throwIfOperationAborted();
     const writerCount = countChapterLength(output.content, lengthSpec.countingMode);
@@ -1517,6 +1518,8 @@ export class PipelineRunner {
           ...savedStateObservations(truthValidation.validation, truthValidation.stateFlags, pipelineLang),
         ],
       };
+    } else {
+      auditResult = { ...auditResult, observations: [...auditResult.observations, ...stateNotes(truthValidation.validation.observations)] };
     }
 
     const pendingStateProjection: ChapterMeta["pendingStateProjection"] = persistenceOutput.runtimeStateApplied ? undefined : {
@@ -1611,8 +1614,9 @@ export class PipelineRunner {
         const oldHooks = renderHooksProjection(baseline.hooks,book.language);
         const authority = {storyFrame,bookRules,chapterSummaries:renderChapterSummariesProjection(baseline.chapterSummaries,book.language)};
         try {
+          const operatorGuidance = chapter.number === target ? this.config.externalContext : undefined;
           let output = await writer.settleChapterState({book,bookDir,chapterNumber:chapter.number,title:chapter.title,content,
-            ...control,baselineSnapshot:baseline,allowNewHooks:options.allowNewHooks});
+            ...control,baselineSnapshot:baseline,allowNewHooks:options.allowNewHooks,operatorGuidance});
           let stateFlags: Observation[] = [];
           let validation: ValidationResult | undefined;
           try {
@@ -1624,14 +1628,15 @@ export class PipelineRunner {
           }
           if (validation && (!validation.consistent || validation.reconciliationRequired)) {
             const recovery = await reconcileChapterStateAfterReview({writer,validator,book,bookDir,chapterNumber:chapter.number,
-              failedDelta:output.runtimeStateDelta,title:chapter.title,content,reducedControlInput:control,allowNewHooks:options.allowNewHooks,oldState,oldHooks,
-              originalValidation:validation,authorityContext:authority,previousProjection:baseline,language:book.language,logger:this.config.logger});
+              failedDelta:output.runtimeStateDelta,failedSnapshot:output.runtimeStateSnapshot,title:chapter.title,content,reducedControlInput:control,allowNewHooks:options.allowNewHooks,oldState,oldHooks,
+              originalValidation:validation,authorityContext:authority,previousProjection:baseline,language:book.language,logger:this.config.logger,operatorGuidance});
             ({ output, stateFlags } = recovery.kind === "reconciled"
               ? { output: recovery.output, stateFlags: [] }
               : applyFlaggedProjection(recovery.output, recovery.validation, book.language));
+            validation = recovery.validation;
           }
           return {snapshot:output.runtimeStateSnapshot,currentStateMarkdown:output.updatedState,hooksMarkdown:output.updatedHooks,chapterSummariesMarkdown:output.updatedChapterSummaries,
-            ...(stateFlags.length > 0 ? { stateFlags } : {})};
+            ...(stateFlags.length > 0 ? { stateFlags } : {}), stateNotes: stateNotes(validation?.observations ?? [])};
         } catch (cause) {
           this.throwIfOperationAborted();
           const code = cause instanceof Error && "code" in cause && typeof cause.code==="string" ? cause.code : "STATE_PROJECTION_REPLAY_FAILED";

@@ -4,17 +4,25 @@
 // later chapters are not blocked. Flags are execution observations with no
 // targetHash, so no later prompt reads them.
 import type { ValidationResult } from "../agents/state-validator.js";
-import { projectionTargets } from "../agents/state-validator.js";
 import type { WriteChapterOutput } from "../agents/writer.js";
 import type { ChapterMeta } from "../models/chapter.js";
 import type { Observation } from "../models/observation.js";
 import type { RuntimeStateSnapshot } from "../state/state-reducer.js";
 import type { LengthLanguage } from "../utils/length-metrics.js";
 import { unresolvedStateObservation } from "./chapter-state-recovery.js";
+import { correctionIdentity, identityLabel } from "./record-identity.js";
 
 export const STATE_RECORD_DISPUTED = "STATE_RECORD_DISPUTED";
 const STATE_VALIDATION_UNAVAILABLE = "state-validation-unavailable";
 const CORRECTION_PREFIX = "state-reconciliation:";
+
+/** A note-level state correction, saved with the chapter (spec wave 2, severity). */
+export const STATE_NOTE_CODE = "state-projection-review";
+
+/** The validator's notes: scoped `state-projection-review` observations. */
+export function stateNotes(observations: ReadonlyArray<Observation>): Observation[] {
+  return observations.filter((o) => o.code === STATE_NOTE_CODE && o.scope !== undefined);
+}
 
 /** Codes of the observations that flag a chapter's state records. */
 export const STATE_FLAG_CODES: ReadonlySet<string> = new Set([STATE_RECORD_DISPUTED, STATE_VALIDATION_UNAVAILABLE]);
@@ -23,13 +31,10 @@ function isUnresolved(validation: ValidationResult): boolean {
   return !validation.consistent || validation.reconciliationRequired;
 }
 
-/** The record a correction names, from the same target list the validator saw. */
-function recordScope(targetId: string, proposed: RuntimeStateSnapshot): string {
-  const target = projectionTargets(proposed, proposed).find((item) => item.id === targetId);
-  if (!target) return "chapter";
-  if (target.kind === "hook") return (target.after as { hookId: string }).hookId;
-  const fact = target.after as { subject: string; predicate: string; validFromChapter: number };
-  return `${fact.subject} / ${fact.predicate} / from chapter ${fact.validFromChapter}`;
+/** The record a correction names, from the target it quotes (its identity), or "chapter". */
+function recordScope(observation: Observation): string {
+  const identity = correctionIdentity(observation);
+  return identity === undefined || typeof identity === "string" ? "chapter" : identityLabel(identity);
 }
 
 /**
@@ -50,7 +55,7 @@ export function stateFlagsFrom(
     } else if (observation.code.startsWith(CORRECTION_PREFIX)) {
       flags.push({
         code: STATE_RECORD_DISPUTED, category: "execution", assessment: "issue",
-        scope: recordScope(observation.code.slice(CORRECTION_PREFIX.length), proposed),
+        scope: recordScope(observation),
         summary: observation.summary, evidence: [],
         ...(observation.sourceRefs ? { sourceRefs: observation.sourceRefs } : {}),
       });
@@ -91,14 +96,28 @@ export function savedStateObservations(
   ];
 }
 
-/** The chapter with its old state flags replaced by `flags`; other observations keep their order. */
-export function mergeStateFlags(meta: ChapterMeta, flags: ReadonlyArray<Observation>): ChapterMeta {
-  return { ...meta, observations: [...meta.observations.filter((o) => !STATE_FLAG_CODES.has(o.code)), ...flags] };
+/**
+ * The chapter with its old state flags replaced by `flags`, and, when `notes`
+ * is given, its old state notes replaced by `notes`; other observations keep
+ * their order.
+ */
+export function mergeStateFlags(meta: ChapterMeta, flags: ReadonlyArray<Observation>, notes?: ReadonlyArray<Observation>): ChapterMeta {
+  const oldNote = (o: Observation) => notes !== undefined && stateNotes([o]).length > 0;
+  return { ...meta, observations: [...meta.observations.filter((o) => !STATE_FLAG_CODES.has(o.code) && !oldNote(o)), ...flags, ...(notes ?? [])] };
 }
 
-/** A review's new observations, with the chapter's earlier state flags kept (a review does not clear them). */
+/** A review's new observations, with the chapter's earlier state flags and notes kept (a review does not clear them). */
 export function keepStateFlags(previous: ReadonlyArray<Observation>, next: ReadonlyArray<Observation>): Observation[] {
-  return [...next.filter((o) => !STATE_FLAG_CODES.has(o.code)), ...previous.filter((o) => STATE_FLAG_CODES.has(o.code))];
+  const isState = (o: Observation) => STATE_FLAG_CODES.has(o.code) || stateNotes([o]).length > 0;
+  return [...next.filter((o) => !isState(o)), ...previous.filter(isState)];
+}
+
+/** The previous chapter's notes as a settler block: known loose ends; "" without notes. */
+export function looseEndsBlock(entry: ChapterMeta | undefined, language: "zh" | "en"): string {
+  const notes = stateNotes(entry?.observations ?? []);
+  if (!entry || notes.length === 0) return "";
+  const heading = language === "en" ? `## Known loose ends from chapter ${entry.number}` : `## 第${entry.number}章遗留的小出入`;
+  return [heading, ...notes.map((note) => `- ${note.scope}: ${note.summary}`)].join("\n");
 }
 
 /** The STATE_PROJECTION_GAP message: the chapter and the exact command that clears it. */

@@ -8,6 +8,8 @@ Extract only what the chapter establishes. Track character action and physical s
 
 Update the supplied runtime state instead of rebuilding it from scratch. Preserve unrelated facts and stable IDs. Character knowledge is scoped to what each person witnessed or learned. If the chapter stops at a threshold, the state must not move the character beyond it. Outline material is planning context, not evidence that an event happened.
 
+Before submitting, go through every active fact whose subject the chapter touches and keep it, expire it or replace it. Facts that state a number, a location, a belief or what someone does not know go stale most often.
+
 ## Hook identity and lifecycle
 
 - Reuse an existing hook ID whenever the new wording continues the same unresolved promise, even if names, numbers, evidence form, or phrasing change.
