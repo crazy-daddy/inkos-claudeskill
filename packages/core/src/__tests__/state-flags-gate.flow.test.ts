@@ -287,6 +287,108 @@ describe("state-flags gate, part 8: one validator key", () => {
   });
 });
 
+describe("state-flags gate, part 4a: revise", () => {
+  let stub: ModelStub;
+  let reviseError: string | null;
+  let entry4: ChapterMeta | undefined;
+  let live: RuntimeStateSnapshot;
+
+  beforeAll(async () => {
+    stub = await startModelStub();
+    const root = await tempRoot();
+    const { bookDir, state } = await seedBookAtChapter3(root);
+    const runner = gateRunner(root, stub);
+    await caught(() => runner.writeNextChapter(BOOK_ID));
+    stub.settleFacts(["oar", "sail", "mast", "rope"]);
+    stub.disputeValidations(4);
+    reviseError = (await caught(() => reviseLastLine(root, runner, 4))).error;
+    vi.restoreAllMocks();
+    entry4 = entry(await state.loadChapterIndex(BOOK_ID), 4);
+    live = await loadRuntimeStateSnapshot(bookDir);
+  }, 120_000);
+
+  afterAll(async () => {
+    await stub?.close();
+  });
+
+  markedGateTest("part4a: the revised projection is applied", () => {
+    gateAssertions(() => {
+      expect({ error: reviseError, pending: entry4?.pendingStateProjection ?? null, rope: live.currentState.facts.some((f) => f.subject === "rope") })
+        .toEqual({ error: null, pending: null, rope: true });
+    });
+  });
+
+  markedGateTest("part4a: the revise is flagged", () => {
+    gateAssertions(() => {
+      expect(stateFlags(entry4).map((f) => f.scope)).toEqual(["rope / state / from chapter 4"]);
+    });
+  });
+});
+
+describe("state-flags gate, part 4b: a chapter saved pending today, then write sync", () => {
+  let stub: ModelStub;
+  let e1Message: string;
+  let eSync: string | null;
+  let entry4: ChapterMeta;
+  let live: RuntimeStateSnapshot;
+  let e5: string | null;
+  let index: ReadonlyArray<ChapterMeta>;
+
+  beforeAll(async () => {
+    stub = await startModelStub();
+    const root = await tempRoot();
+    const { bookDir, state } = await seedBookAtChapter3(root, { pendingChapter4: true });
+    const runner = gateRunner(root, stub);
+    e1Message = (await caught(() => runner.writeNextChapter(BOOK_ID))).message;
+    stub.disputeValidations(3);
+    stub.settleFacts(["lamp", "door", "bell"]);
+    stub.reviewObservation("continuity");
+    eSync = (await caught(() => runner.resyncChapterStateAndAudit(BOOK_ID, 4))).error;
+    entry4 = entry(await state.loadChapterIndex(BOOK_ID), 4)!;
+    live = await loadRuntimeStateSnapshot(bookDir);
+    stub.reviewObservation(null);
+    stub.settleFacts(["kite"]);
+    e5 = (await caught(() => runner.writeNextChapter(BOOK_ID))).error;
+    index = await state.loadChapterIndex(BOOK_ID);
+  }, 120_000);
+
+  afterAll(async () => {
+    await stub?.close();
+  });
+
+  markedGateTest("part4b: the block names the chapter and the sync command", () => {
+    gateAssertions(() => {
+      expect({ chapter: e1Message.includes("Chapter 4"), command: e1Message.includes("inkos write sync tide 4") }).toEqual({ chapter: true, command: true });
+    });
+  });
+
+  markedGateTest("part4b: sync applies chapter 4 with flags", () => {
+    gateAssertions(() => {
+      expect({ error: eSync, lastApplied: live.manifest.lastAppliedChapter, flagged: stateFlags(entry4).length > 0 })
+        .toEqual({ error: null, lastApplied: 4, flagged: true });
+    });
+  });
+
+  markedGateTest("part4b: the old raw observations are gone", () => {
+    gateAssertions(() => {
+      expect(entry4.observations.filter((o) => o.code.startsWith("state-reconciliation:") || o.code === "state-validation").map((o) => o.code)).toEqual([]);
+    });
+  });
+
+  markedGateTest("part4b: flags survive sync's review", () => {
+    gateAssertions(() => {
+      expect({ flagged: stateFlags(entry4).length > 0, reviewed: entry4.observations.some((o) => o.code === "continuity") })
+        .toEqual({ flagged: true, reviewed: true });
+    });
+  });
+
+  markedGateTest("part4b: chapter 5 is saved after the sync", () => {
+    gateAssertions(() => {
+      expect({ error: e5, saved: index.some((c) => c.number === 5) }).toEqual({ error: null, saved: true });
+    });
+  });
+});
+
 const charsPerRole = (prompts: RolePrompts) => ({
   projector: promptChars(prompts.projector),
   validator: promptChars(prompts.validator),

@@ -230,7 +230,7 @@ export async function seedBookAtChapter3(root: string, options?: { pendingChapte
           code: "state-reconciliation:fact-0", category: "execution", assessment: "issue", summary: "Old dispute.", evidence: [],
           sourceRefs: [
             { sourceId: "projection:fact-0", quote: JSON.stringify({ id: "fact-0", kind: "state", active: true, after: { subject: "lamp", predicate: "state", object: "set", validFromChapter: 4, validUntilChapter: null, sourceChapter: 4 } }) },
-            { sourceId: "chapter", startLine: 1, endLine: 1, quote: STUB_CHAPTER.split("\n")[0] },
+            { sourceId: "chapter", quote: STUB_CHAPTER.split("\n")[0]! },
           ],
         },
         unresolvedStateObservation("en"),
@@ -239,7 +239,12 @@ export async function seedBookAtChapter3(root: string, options?: { pendingChapte
   }
   await commitAtomicFileSet({
     rootDir: bookDir, writes: [
-      ...chapters.map((body, i) => ({ relativePath: `chapters/${String(i + 1).padStart(4, "0")}_${i === 3 ? "The_Light" : `Watch_${i + 1}`}.md`, content: `${body}\n\n` })),
+      ...chapters.map((body, i) => {
+        const title = i === 3 ? "The Light" : `Watch ${i + 1}`;
+        return { relativePath: `chapters/${String(i + 1).padStart(4, "0")}_${title.replace(" ", "_")}.md`, content: `# Chapter ${i + 1}: ${title}\n\n${body}\n` };
+      }),
+      // Today's save of a discarded projection writes chapter 4's snapshot from the canonical (chapter 3) state.
+      ...(pending ? runtimeProjectionWrites("story/snapshots/4", artifacts.at(-1)!) : []),
       { relativePath: "chapters/index.json", content: JSON.stringify(index, null, 2) },
       ...writes,
       ...runtimeProjectionWrites("story", artifacts.at(-1)!),
