@@ -16,20 +16,14 @@ Naming: "spec wave 2/3" are the spec's; this plan builds them as **build wave A*
   - Notes reach the next **new** chapter's settle (write path). Sync replays and revises save notes but do not pass them on.
   - Reviews keep notes as they keep flags (else `write sync`'s review erases them before chapter n+1).
 - **Assumptions checked:** 4 of 5 rows still open; the `DEFAULT_REVISE_MODE` row held (`revise.ts:25` passes it as the commander default, the CLI can replace it).
-- **Questions:**
-  1. Wave 1's frozen "no token change" golden test (wave 1 gate part 5) fails by design in wave A (validator prompt and re-check change).
-     - Retire it at wave A's start (recommended): its job, keeping chapters 18–22 comparable, is done; your real run is the acceptance.
-     - Re-capture it after wave B as a plain regression test of the new prompts (guards accidental growth; costs one task).
-  2. The `--effort` check (two short `claude -p` calls on your machine, spec's first wave 3 step).
-     - I run it now through Remote Control (recommended): wave B's effort tasks are then exact before the build.
-     - You run it: `.planning/plans/2026-12-10-effort-check.md` (written with this plan).
-     - Skip effort: wave B drops Tasks 15–16.
-- **Next:** start `harness:build` with this plan's path, after answering Questions.
+- **Questions:** none (both answered, see Rulings)
+- **Next:** start `harness:build` with this plan's path (after the ea35e6d merge into cc).
 
 ## Rulings
 
 - 2026-12-10 11:23 UTC, operator, Question 1 (wave 1 gate part 5 golden): "A - yes its purpose is done": retire it in Task 1.
 - 2026-12-10 11:23 UTC, operator ran the effort check (Opus, same prompt): low 97 output tokens (0 thinking), high 124 (16 thinking), ratio 1.28, below the agreed 1.5. `claude --help` names `--effort <level>` but lists no levels. Effort decision pending (rerun with a harder prompt, or drop).
+- 2026-12-10 11:25 UTC, rerun with a multi-step arithmetic prompt: low 565 output tokens (553 thinking), high 783 (771 thinking), ratio 1.39; same answer. Operator: "roughly 1.5": effort is kept, Tasks 15–16 and gate part 3.4 are built. Levels (help lists none): `low`, `medium`, `high`, `max`.
 
 ## Before the tasks
 
@@ -434,12 +428,12 @@ Engine gate files: `packages/core/src/__tests__/state-rework-gate.flow.test.ts` 
 
 ### Task 15: Effort on overrides (cc)
 
-**Depends on:** Task 17 step 1 (wave B engine work merged into cc); Ruling Q2 says effort works
+**Depends on:** Task 17 step 1 (wave B engine work merged into cc); effort kept by Ruling 2026-12-10 11:25
 **Rests on:** row 5
 **Files:** modify `packages/core/src/models/project.ts:78-84`, `packages/core/src/pipeline/runner.ts:398-447`, `packages/core/src/agent/claude-code-worker.ts:~420`, `packages/core/src/llm/claude-code/spawn.ts:24-32,114-126`, `packages/cli/src/commands/config.ts:~282` (show-models); test `claude-code-tuning-gate.test.ts`, `claude-code-spawn.test.ts`.
 
 **Interfaces:**
-- Produces: `AgentLLMOverrideSchema` gains `effort: z.enum(<levels from the check, Rulings>).optional()`, and `model` becomes optional with a refinement requiring `model` or `effort`; `LLMConfigSchema` gains the same optional `effort`. `resolveOverride` returns the base model when `model` is absent; on a claude-code client it sets `defaults.extra.claudeCodeEffort`; on other providers it logs `effort is ignored on HTTP providers (<agent>)` once per agent. `ClaudeRunInput.effort?: string` → `claudeArgs` adds `"--effort", effort`. show-models prints `effort <level>` beside an override that has one.
+- Produces: `AgentLLMOverrideSchema` gains `effort: z.enum(["low","medium","high","max"]).optional()`, and `model` becomes optional with a refinement requiring `model` or `effort`; `LLMConfigSchema` gains the same optional `effort`. `resolveOverride` returns the base model when `model` is absent; on a claude-code client it sets `defaults.extra.claudeCodeEffort`; on other providers it logs `effort is ignored on HTTP providers (<agent>)` once per agent. `ClaudeRunInput.effort?: string` → `claudeArgs` adds `"--effort", effort`. show-models prints `effort <level>` beside an override that has one.
 - [ ] Write part 3.4 (spec sentence quoted): fake `claude` argv for auditor contains `["--effort","high"]`, for writer none; HTTP project with the same config: a warning and unchanged request. Expect red; implement; graduate.
 - [ ] Commit.
 
