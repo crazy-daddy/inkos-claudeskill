@@ -4,13 +4,13 @@
 // later chapters are not blocked. Flags are execution observations with no
 // targetHash, so no later prompt reads them.
 import type { ValidationResult } from "../agents/state-validator.js";
-import { projectionTargets } from "../agents/state-validator.js";
 import type { WriteChapterOutput } from "../agents/writer.js";
 import type { ChapterMeta } from "../models/chapter.js";
 import type { Observation } from "../models/observation.js";
 import type { RuntimeStateSnapshot } from "../state/state-reducer.js";
 import type { LengthLanguage } from "../utils/length-metrics.js";
 import { unresolvedStateObservation } from "./chapter-state-recovery.js";
+import { correctionIdentity, identityLabel } from "./record-identity.js";
 
 export const STATE_RECORD_DISPUTED = "STATE_RECORD_DISPUTED";
 const STATE_VALIDATION_UNAVAILABLE = "state-validation-unavailable";
@@ -23,13 +23,10 @@ function isUnresolved(validation: ValidationResult): boolean {
   return !validation.consistent || validation.reconciliationRequired;
 }
 
-/** The record a correction names, from the same target list the validator saw. */
-function recordScope(targetId: string, proposed: RuntimeStateSnapshot): string {
-  const target = projectionTargets(proposed, proposed).find((item) => item.id === targetId);
-  if (!target) return "chapter";
-  if (target.kind === "hook") return (target.after as { hookId: string }).hookId;
-  const fact = target.after as { subject: string; predicate: string; validFromChapter: number };
-  return `${fact.subject} / ${fact.predicate} / from chapter ${fact.validFromChapter}`;
+/** The record a correction names, from the target it quotes (its identity), or "chapter". */
+function recordScope(observation: Observation): string {
+  const identity = correctionIdentity(observation);
+  return identity === undefined || typeof identity === "string" ? "chapter" : identityLabel(identity);
 }
 
 /**
@@ -50,7 +47,7 @@ export function stateFlagsFrom(
     } else if (observation.code.startsWith(CORRECTION_PREFIX)) {
       flags.push({
         code: STATE_RECORD_DISPUTED, category: "execution", assessment: "issue",
-        scope: recordScope(observation.code.slice(CORRECTION_PREFIX.length), proposed),
+        scope: recordScope(observation),
         summary: observation.summary, evidence: [],
         ...(observation.sourceRefs ? { sourceRefs: observation.sourceRefs } : {}),
       });

@@ -66,7 +66,7 @@ describe("state rework gate, part 2.3: identity-keyed correction", () => {
     hooks: { hooks: [] },
   } as unknown as RuntimeStateSnapshot;
 
-  markedGateTest("w2p3: flag names B after reorder", () => {
+  gateTest("w2p3: flag names B after reorder", () => {
     const scopes = stateFlagsFrom(validation, proposed, "en").map((f) => f.scope);
     gateAssertions(() => {
       expect(scopes).toEqual(["tower / door / from chapter 4"]);

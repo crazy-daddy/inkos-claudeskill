@@ -32,17 +32,18 @@ function snapshot(facts: CurrentStateFact[], hooks: HookRecord[]): RuntimeStateS
   } as unknown as RuntimeStateSnapshot;
 }
 
-const correction = (targetId: string, reason: string): Observation => ({
+/** As validateProjection records a correction: the first source quotes the exact target it saw. */
+const correction = (targetId: string, reason: string, target?: object): Observation => ({
   code: `state-reconciliation:${targetId}`, category: "execution", assessment: "issue", summary: reason, evidence: [],
-  sourceRefs: [{ sourceId: `projection:${targetId}`, quote: JSON.stringify({ id: targetId }) }, { sourceId: "chapter", quote: `Line for ${targetId}.` }],
+  sourceRefs: [{ sourceId: `projection:${targetId}`, quote: JSON.stringify(target ?? { id: targetId }) }, { sourceId: "chapter", quote: `Line for ${targetId}.` }],
 });
 const review: Observation = { code: "state-projection-review", category: "execution", assessment: "observation", summary: "An uncertain detail.", evidence: [] };
 const unresolved = (observations: Observation[]): ValidationResult => ({ consistent: false, reconciliationRequired: true, observations });
 
 describe("stateFlagsFrom", () => {
   it("flags a fact correction by subject, predicate and chapter, and a hook correction by hookId", () => {
-    const fact1 = correction("fact-1", "The door is open.");
-    const hook0 = correction("hook-0", "The bell is not mentioned.");
+    const fact1 = correction("fact-1", "The door is open.", { id: "fact-1", kind: "state", active: true, after: B });
+    const hook0 = correction("hook-0", "The bell is not mentioned.", { id: "hook-0", kind: "hook", after: H });
     const flags = stateFlagsFrom(unresolved([fact1, hook0]), snapshot([A, B], [H]));
     expect(flags.map((f) => [f.code, f.scope])).toEqual([
       ["STATE_RECORD_DISPUTED", `${B.subject} / ${B.predicate} / from chapter ${B.validFromChapter}`],
@@ -54,6 +55,12 @@ describe("stateFlagsFrom", () => {
         { category: "execution", assessment: "issue", summary: "The door is open.", targetHash: undefined },
         { category: "execution", assessment: "issue", summary: "The bell is not mentioned.", targetHash: undefined },
       ]);
+  });
+
+  it("names a corrected record the applied snapshot no longer holds, from the correction's own quote", () => {
+    const fact1 = correction("fact-1", "The door is open.", { id: "fact-1", kind: "state", active: true, after: B });
+    expect(stateFlagsFrom(unresolved([fact1]), snapshot([A], [])).map((f) => f.scope))
+      .toEqual([`${B.subject} / ${B.predicate} / from chapter ${B.validFromChapter}`]);
   });
 
   it("flags a missing-record correction at chapter scope", () => {
