@@ -1,5 +1,6 @@
 // State-flags goal gate (spec 2026-12-10-state-reconciliation-review-cycle-design.md,
 // wave 1). Synthetic book only (helpers/state-flag-book.ts): no operator content.
+import { existsSync } from "node:fs";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -18,7 +19,12 @@ import { TOKEN_FIXTURE, captureRolePrompts, openTokenFixture, promptChars, type 
 
 const RECORD = process.env.STATE_FLAGS_RECORD_GOLDEN === "1";
 const GOLDEN_PATH = join(import.meta.dirname, "fixtures", "state-flags-golden.json");
-const FIXTURE_CHARS_PATH = join(import.meta.dirname, "fixtures", "state-flags-fixture-chars.json");
+// The cc branch's planner prompt is shorter than the engine branch's (planner brief dedup), so cc
+// keeps its own counts, recorded before the unblock build (operator ruling 2026-12-10).
+const CC_FIXTURE_CHARS_PATH = join(import.meta.dirname, "fixtures", "state-flags-fixture-chars.cc.json");
+const FIXTURE_CHARS_PATH = existsSync(CC_FIXTURE_CHARS_PATH)
+  ? CC_FIXTURE_CHARS_PATH
+  : join(import.meta.dirname, "fixtures", "state-flags-fixture-chars.json");
 
 const roots: string[] = [];
 async function tempRoot(): Promise<string> {
