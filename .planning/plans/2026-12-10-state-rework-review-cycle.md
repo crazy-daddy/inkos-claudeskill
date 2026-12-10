@@ -17,7 +17,7 @@ Naming: "spec wave 2/3" are the spec's; this plan builds them as **build wave A*
   - Reviews keep notes as they keep flags (else `write sync`'s review erases them before chapter n+1).
 - **Assumptions checked:** 4 of 5 rows still open; the `DEFAULT_REVISE_MODE` row held (`revise.ts:25` passes it as the commander default, the CLI can replace it).
 - **Questions:** none (both answered, see Rulings)
-- **Next:** start `harness:build` with this plan's path (after the ea35e6d merge into cc).
+- **Next:** start `harness:build` with this plan's path (precondition met: ea35e6d is in cc at 7b73b9a).
 
 ## Rulings
 
