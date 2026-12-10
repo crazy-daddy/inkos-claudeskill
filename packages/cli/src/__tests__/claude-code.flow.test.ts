@@ -324,13 +324,17 @@ describe("claude-code goal gate, parts 1-3: Claude Code writes a chapter, valida
   });
 
   gateTest("part1: the chapter's tokenUsage comes from the fake's usage", () => {
-    // Operator ruling (wave 3, Questions 2: A): the chapter counts the draft, settlement and review steps.
-    const counted = log.filter((i) => ["submit_chapter_draft", "submit_runtime_state_delta", "submit_chapter_review"].includes(firstTool(i)));
+    // Operator, 2026-12-10 (replaces wave 3, Questions 2: A): the chapter counts every step of its
+    // run, so the saved record matches the run's usage line.
     gateAssertions(() => {
-      expect({ entries: index.length, totalTokens: index[0]?.tokenUsage?.totalTokens ?? null })
+      expect({ entries: index.length, steps: log.map((i) => firstTool(i)), totalTokens: index[0]?.tokenUsage?.totalTokens ?? null })
         // Token-usage spec C2: each run ends at its accepted submit, so usage is the messages' sum
-        // (100 in + 50 out from message_delta each): draft 2 responses, settlement 1, review 2.
-        .toEqual({ entries: 1, totalTokens: 750 });
+        // (100 in + 50 out from message_delta each): memo 1, draft 2, settlement 1, review 2, validation 1.
+        .toEqual({
+          entries: 1,
+          steps: ["submit_chapter_memo", "submit_chapter_draft", "submit_runtime_state_delta", "submit_chapter_review", "submit_state_validation"],
+          totalTokens: 1050,
+        });
     });
   });
 
