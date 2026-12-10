@@ -24,3 +24,7 @@ Apply this method inside the active architect, writer, auditor, or reviser opera
 
 Load `references/foundation-design.md` while creating or rebuilding a book foundation. Load `references/reader-contract-and-progression.md` while planning, writing, reviewing, or revising chapters.
 Load `references/state-projection.md` while observing a completed chapter or settling runtime truth files.
+
+## Count and story clock
+
+Before revising or continuing, check counts (money, items, people) and the story clock (time of day, days passed) against the last chapter; a change must be stated in the text.

@@ -1,4 +1,5 @@
 import { readFile, readdir } from "node:fs/promises";
+import { isTemplateCurrentFocus } from "./control-templates.js";
 import { join } from "node:path";
 
 export interface PlanningSeedMaterials {
@@ -74,7 +75,8 @@ export async function loadPlanningSeedMaterials(params: {
 
   return {
     authorIntent,
-    currentFocus,
+    // The shipped template says nothing about this chapter.
+    currentFocus: isTemplateCurrentFocus(currentFocus) ? "" : currentFocus,
     brief,
     previousEndingExcerpt,
   };

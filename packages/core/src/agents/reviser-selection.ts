@@ -19,7 +19,7 @@ export class ReviserRangeSelector extends BaseAgent {
   }> {
     const plan = await this.submitStructured(messages, {
       name: "submit_chapter_edit_ranges", label: "Select chapter edit ranges",
-      description: "Select the smallest non-overlapping inclusive source line ranges needed for the requested local changes. Do not submit prose or select unrelated passages.",
+      description: "Select the smallest non-overlapping inclusive source line ranges needed for the requested local changes. Include every line that states or depends on the fact you change. Do not submit prose or select unrelated passages.",
       parameters: Type.Object({ ranges: Type.Array(TextEditRangeSchema, { minItems: 1 }) }, { additionalProperties: false }),
       validate: (result) => { textRangeEditContract(originalChapter, result.ranges); return result; },
     }, { maxTokens: Math.min(maxTokens, 4096), professionalGuidance: false });

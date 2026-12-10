@@ -10,7 +10,7 @@ import { SourcedReviewIndexToolSchema } from "../agents/review-tool.js";
 import { pickReviseMode } from "../pipeline/revise-mode.js";
 import type { ChapterMeta } from "../models/chapter.js";
 import { StateManager } from "../state/manager.js";
-import { gateAssertions, gateTest, markedGateTest } from "./helpers/gate.js";
+import { gateAssertions, gateTest } from "./helpers/gate.js";
 import { BOOK_ID, STUB_CHAPTER, gateRunner, seedBookAtChapter3, startModelStub, type ModelStub, type StubRequest } from "./helpers/state-flag-book.js";
 
 const roots: string[] = [];
@@ -277,7 +277,7 @@ describe("review cycle gate, part 3.7: small items (engine claims)", () => {
   // Spec: "Small items: a template-equal `current_focus.md` is absent from
   // context; the spot-fix instruction contains the dependent-lines sentence; the
   // long-writing skill and bundled skill contain the new sections."
-  markedGateTest("w3p7: template focus absent", async () => {
+  gateTest("w3p7: template focus absent", async () => {
     const stub = await startModelStub();
     let seen: { plannerRan: boolean; planner: boolean; draft: boolean };
     try {
@@ -306,7 +306,7 @@ describe("review cycle gate, part 3.7: small items (engine claims)", () => {
     });
   }, 120_000);
 
-  markedGateTest("w3p7: spot-fix dependent-lines sentence", async () => {
+  gateTest("w3p7: spot-fix dependent-lines sentence", async () => {
     const stub = await startModelStub();
     let offered: string;
     try {
@@ -324,7 +324,7 @@ describe("review cycle gate, part 3.7: small items (engine claims)", () => {
     });
   }, 120_000);
 
-  markedGateTest("w3p7: long-writing skill", async () => {
+  gateTest("w3p7: long-writing skill", async () => {
     const skill = await readFile(join(import.meta.dirname, "..", "..", "skills", "inkos-long-writing", "SKILL.md"), "utf8");
     gateAssertions(() => {
       expect(skill.includes("## Count and story clock")).toBe(true);
