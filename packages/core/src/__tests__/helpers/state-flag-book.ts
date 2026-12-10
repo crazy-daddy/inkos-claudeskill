@@ -1,0 +1,271 @@
+// State-flags goal gate harness: a synthetic English book (no operator
+// content) at chapter 3, and an OpenAI-chat HTTP stub that answers every
+// worker step of the write, revise and sync paths with fixed results.
+import { mkdir, writeFile } from "node:fs/promises";
+import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import { once } from "node:events";
+import { join } from "node:path";
+import type { ChapterMeta } from "../../models/chapter.js";
+import type { Observation } from "../../models/observation.js";
+import { PipelineRunner } from "../../pipeline/runner.js";
+import { createLLMClient } from "../../llm/provider.js";
+import { StateManager } from "../../state/manager.js";
+import { createWorkManifest, saveWorkManifest } from "../../harness/work-store.js";
+import { syncWorkSourceArtifacts } from "../../harness/source-sync.js";
+import {
+  buildRuntimeStateArtifactsFromSnapshot, createInitialRuntimeState, runtimeProjectionWrites,
+} from "../../state/runtime-state-store.js";
+import type { RuntimeStateSnapshot } from "../../state/state-reducer.js";
+import { commitAtomicFileSet, type AtomicFileWrite } from "../../utils/atomic-file-set.js";
+import { savePersistedPlan } from "../../pipeline/persisted-governed-plan.js";
+import { unresolvedStateObservation } from "../../pipeline/chapter-state-recovery.js";
+
+export type StubKind = "memo" | "draft" | "settle" | "review" | "validation" | "other";
+
+export interface StubRequest {
+  readonly kind: StubKind;
+  readonly model: string;
+  readonly messages: ReadonlyArray<{ role: string; content: unknown }>;
+  /** True when the request has no assistant message: the first request of a call. */
+  readonly newCall: boolean;
+  /** The submit tool the request offers (for kind "other", the tool the stub answered). */
+  readonly tool: string;
+}
+
+export interface ModelStub {
+  readonly baseUrl: string;
+  readonly requests: StubRequest[];
+  settleFacts(subjects: string[]): void;
+  disputeValidations(count: number): void;
+  reviewObservation(code: string | null): void;
+  close(): Promise<void>;
+}
+
+const KINDS: Record<string, StubKind> = {
+  submit_chapter_memo: "memo",
+  submit_chapter_draft: "draft",
+  submit_runtime_state_delta: "settle",
+  submit_chapter_review: "review",
+  submit_state_validation: "validation",
+};
+
+/** The synthetic chapter every draft submits: four lines, no operator content. */
+export const STUB_CHAPTER = [
+  "The keeper lit the lamp at the top of the tower.",
+  "Rain came in from the east and the shutters rattled.",
+  "She wrote the hour in the log and closed the book.",
+  "Below, the harbour bell rang twice and then fell silent.",
+].join("\n\n");
+
+type Body = {
+  model: string;
+  messages: Array<{ role: string; content: unknown; tool_calls?: unknown[] }>;
+  tools?: Array<{ function: { name: string; parameters?: { properties?: Record<string, unknown> } } }>;
+};
+
+function toolMessages(body: Body): Array<Record<string, unknown>> {
+  return body.messages.filter((m) => m.role === "tool").map((m) => {
+    try { return JSON.parse(typeof m.content === "string" ? m.content : JSON.stringify(m.content)) as Record<string, unknown>; }
+    catch { return {}; }
+  });
+}
+
+/** Fixed minimal answers for submit tools outside the five kinds (plan row 4); each is listed here. */
+const OTHER_ANSWERS: Record<string, unknown> = {
+  submit_selected_sources: { selectedSourceIds: [] },
+  submit_chapter_length_bounds: { target: 0, minimum: 0, maximum: 0, sourceQuote: "" },
+  submit_edit_location: { location: { kind: "paragraphs", boundary: "last", count: 1 } },
+  submit_chapter_range_replacements: { selection_0_text: "Below, the harbour bell rang three times." },
+};
+
+export async function startModelStub(): Promise<ModelStub> {
+  const requests: StubRequest[] = [];
+  let subjects: string[] = [];
+  let disputes = 0;
+  let reasonCount = 0;
+  let reviewCode: string | null = null;
+  let callSeq = 0;
+  const reply = (body: Body): unknown => {
+    const names = (body.tools ?? []).map((t) => t.function.name);
+    const submit = names.find((n) => n.startsWith("submit_")) ?? names[0] ?? "text";
+    const kind = KINDS[submit] ?? "other";
+    const newCall = !body.messages.some((m) => m.role === "assistant");
+    requests.push({ kind, model: body.model, messages: body.messages, newCall, tool: submit });
+    const call = (name: string, args: unknown) => ({ id: `stub-${++callSeq}`, type: "function", function: { name, arguments: JSON.stringify(args) } });
+    const receipts = (key: string) => toolMessages(body).map((m) => m[key]).filter((v): v is number => typeof v === "number");
+    let calls: unknown[];
+    switch (kind) {
+      case "memo":
+        calls = [call(submit, { goal: "The keeper keeps the light.", body: "## Plan\nThe keeper keeps the light through the storm.", threadRefs: [] })];
+        break;
+      case "draft":
+        calls = [call(submit, { title: "The Light", content: STUB_CHAPTER })];
+        break;
+      case "settle": {
+        const recorded = receipts("changeId");
+        if (newCall || recorded.length === 0) {
+          const subject = subjects.shift() ?? "ledger";
+          calls = [call("record_chapter_fact", { subject, predicate: "state", object: "set" })];
+        } else {
+          calls = [call(submit, {
+            postSettlement: "The light is lit.", title: "The Light", characters: "The keeper", events: "The keeper lit the lamp.",
+            stateChanges: "The lamp is lit.", hookActivity: "none", mood: "quiet", chapterType: "watch", changeIds: [recorded.at(-1)!],
+          })];
+        }
+        break;
+      }
+      case "validation": {
+        const recorded = receipts("correctionId");
+        if (newCall && disputes > 0) {
+          disputes -= 1;
+          reasonCount += 1;
+          calls = [call("record_state_correction", {
+            targetId: "fact-0", reason: `Gate reason ${reasonCount}: the record contradicts line 1.`,
+            sourceRefs: [{ sourceId: "chapter", startLine: 1, endLine: 1 }],
+          })];
+        } else {
+          calls = [call(submit, { correctionIds: newCall ? [] : recorded, observations: "" })];
+        }
+        break;
+      }
+      case "review": {
+        const hasObservation = body.messages.some((m) => m.role === "assistant" && JSON.stringify(m.tool_calls ?? []).includes("record_review_observation"));
+        if (reviewCode && !hasObservation) {
+          calls = [call("record_review_observation", {
+            code: reviewCode, summary: "The lamp is lit in line 1.", assessment: "observation", category: "quality",
+            sourceRefs: [{ sourceId: "chapter", startLine: 1, endLine: 1 }],
+          })];
+        } else {
+          calls = [call(submit, { summary: reviewCode ? "One observation." : "No findings.", observationCodes: reviewCode ? [reviewCode] : [] })];
+        }
+        break;
+      }
+      default:
+        calls = [call(submit, OTHER_ANSWERS[submit] ?? {})];
+    }
+    return { choices: [{ finish_reason: "tool_calls", message: { role: "assistant", content: null, tool_calls: calls } }] };
+  };
+  const server = createServer(async (req: IncomingMessage, res: ServerResponse) => {
+    const chunks: Buffer[] = [];
+    for await (const chunk of req) chunks.push(chunk as Buffer);
+    const body = JSON.parse(Buffer.concat(chunks).toString("utf8")) as Body;
+    res.writeHead(200, { "Content-Type": "application/json" });
+    res.end(JSON.stringify(reply(body)));
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  return {
+    baseUrl: `http://127.0.0.1:${(server.address() as { port: number }).port}/v1`,
+    requests,
+    settleFacts: (list) => { subjects = [...list]; },
+    disputeValidations: (count) => { disputes = count; },
+    reviewObservation: (code) => { reviewCode = code; },
+    close: async () => {
+      server.closeAllConnections();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    },
+  };
+}
+
+export const BOOK_ID = "tide";
+
+const CHAPTER_BODIES = [
+  "The keeper climbed the tower stairs.",
+  "The keeper trimmed the wick.",
+  "The keeper watched the harbour.",
+];
+
+function emptyDelta(chapter: number, events: string) {
+  return {
+    chapter, factOps: { upsert: [], expire: [] }, hookOps: { upsert: [], mention: [], resolve: [], defer: [] }, newHookCandidates: [],
+    chapterSummary: { chapter, title: `Watch ${chapter}`, characters: "The keeper", events, stateChanges: "", hookActivity: "", mood: "calm", chapterType: "watch" },
+  };
+}
+
+/**
+ * Chapters 1–3 saved, live state and snapshots 0–3 applied, zero facts and
+ * zero hooks, persisted plans for chapters 4–6. With `pendingChapter4`,
+ * chapter 4 is saved too, in today's on-disk shape for a discarded projection.
+ */
+export async function seedBookAtChapter3(root: string, options?: { pendingChapter4?: boolean }): Promise<{ bookDir: string; state: StateManager }> {
+  const state = new StateManager(root);
+  const bookDir = state.bookDir(BOOK_ID);
+  const now = "2026-12-10T00:00:00.000Z";
+  await saveWorkManifest(root, createWorkManifest({ id: BOOK_ID, title: "Tide", profileId: "longform-novel", language: "en" }));
+  await state.saveBookConfig(BOOK_ID, {
+    id: BOOK_ID, title: "Tide", genre: "general", platform: "other", status: "active", language: "en",
+    targetChapters: 8, chapterWordCount: 60, minChapterLength: 1, maxChapterLength: 400, createdAt: now, updatedAt: now,
+  });
+  await mkdir(join(bookDir, "chapters"), { recursive: true });
+  await mkdir(join(bookDir, "story", "outline"), { recursive: true });
+  for (const [name, content] of Object.entries({
+    "outline/story_frame.md": "A lighthouse keeper keeps the light through one storm.",
+    "outline/volume_map.md": "Eight short watches.",
+    "book_rules.md": "# Rules\nPreserve facts.",
+    "book_rules.json": JSON.stringify({ version: "2", prohibitions: [], enableFullCastTracking: false, allowedDeviations: [] }),
+  })) await writeFile(join(bookDir, "story", name), content);
+  const initial = await createInitialRuntimeState({ bookDir, language: "en" });
+  await state.snapshotState(BOOK_ID, 0);
+  let snapshot: RuntimeStateSnapshot = initial;
+  const writes: AtomicFileWrite[] = [];
+  const artifacts = [];
+  for (const [i, body] of CHAPTER_BODIES.entries()) {
+    const built = buildRuntimeStateArtifactsFromSnapshot({ snapshot, delta: emptyDelta(i + 1, body), language: "en" });
+    snapshot = built.snapshot;
+    artifacts.push(built);
+    writes.push(...runtimeProjectionWrites(`story/snapshots/${i + 1}`, built));
+  }
+  const pending = options?.pendingChapter4 === true;
+  const chapters = pending ? [...CHAPTER_BODIES, STUB_CHAPTER] : CHAPTER_BODIES;
+  const index: ChapterMeta[] = chapters.map((_, i) => ({
+    number: i + 1, title: `Watch ${i + 1}`, wordCount: 6, createdAt: now, updatedAt: now, provenance: "generated", observations: [],
+  }));
+  if (pending) {
+    const entry4 = index[3]! as ChapterMeta & Record<string, unknown>;
+    Object.assign(entry4, {
+      title: "The Light",
+      pendingStateProjection: { status: "degraded", missingStages: ["state-projection"], lastAppliedChapter: 3, code: "STATE_PROJECTION_UNRESOLVED" },
+      observations: [
+        {
+          code: "state-reconciliation:fact-0", category: "execution", assessment: "issue", summary: "Old dispute.", evidence: [],
+          sourceRefs: [
+            { sourceId: "projection:fact-0", quote: JSON.stringify({ id: "fact-0", kind: "state", active: true, after: { subject: "lamp", predicate: "state", object: "set", validFromChapter: 4, validUntilChapter: null, sourceChapter: 4 } }) },
+            { sourceId: "chapter", startLine: 1, endLine: 1, quote: STUB_CHAPTER.split("\n")[0] },
+          ],
+        },
+        unresolvedStateObservation("en"),
+      ],
+    });
+  }
+  await commitAtomicFileSet({
+    rootDir: bookDir, writes: [
+      ...chapters.map((body, i) => ({ relativePath: `chapters/${String(i + 1).padStart(4, "0")}_${i === 3 ? "The_Light" : `Watch_${i + 1}`}.md`, content: `${body}\n\n` })),
+      { relativePath: "chapters/index.json", content: JSON.stringify(index, null, 2) },
+      ...writes,
+      ...runtimeProjectionWrites("story", artifacts.at(-1)!),
+    ],
+  });
+  await mkdir(join(bookDir, "story", "runtime"), { recursive: true });
+  for (const chapter of [4, 5, 6]) {
+    await savePersistedPlan(bookDir, {
+      intent: { chapter, goal: "The keeper keeps the light." },
+      memo: { chapter, goal: "The keeper keeps the light.", body: "## Plan\nThe keeper keeps the light through the storm.", threadRefs: [] },
+      intentMarkdown: "The keeper keeps the light.", runtimePath: `runtime/chapter-${chapter}.intent.md`, plannerInputs: [],
+    } as never);
+  }
+  await syncWorkSourceArtifacts({ projectRoot: root, workId: BOOK_ID, accept: true });
+  return { bookDir, state };
+}
+
+export function gateRunner(root: string, stub: ModelStub, modelOverrides?: Record<string, { model: string }>): PipelineRunner {
+  const client = createLLMClient({
+    service: "custom", provider: "openai", configSource: "studio", model: "fixture", apiKey: "fixture",
+    baseUrl: stub.baseUrl, apiFormat: "chat", stream: false, thinkingBudget: 0, temperature: 0,
+  });
+  return new PipelineRunner({ projectRoot: root, client, model: "fixture", ...(modelOverrides ? { modelOverrides } : {}) });
+}
+
+/** The entry's observations with code STATE_RECORD_DISPUTED (or `code`). */
+export function stateFlags(entry: ChapterMeta | undefined, code = "STATE_RECORD_DISPUTED"): Observation[] {
+  return (entry?.observations ?? []).filter((o) => o.code === code) as Observation[];
+}

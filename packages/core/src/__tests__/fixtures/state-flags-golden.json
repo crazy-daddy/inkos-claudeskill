@@ -1,0 +1,242 @@
+[
+ [
+  {
+   "role": "system",
+   "content": "Project only explicit chapter facts into incremental runtime truth. The chapter body is the evidence for what happened; writing requests, outlines and review suggestions are not events. Preserve unrelated state and stable ids. Distinguish intentions, started actions and completed events. Do not improve the story or invent missing scenes to satisfy writing standards. Recording a new value for the same subject and predicate closes the old one; expire only facts that end with no replacement. \nWork: Tide.\n\nRecord individual facts and hook changes with the supporting tools. Independent changes may be recorded in one response. Read the receipts, then submit the summary and numbers of all changes to keep. Select an empty list only when the chapter establishes no changes.\n\nFinish by calling submit_runtime_state_delta exactly once. Do not print the result as prose or JSON.\n\nComplete the task within the response budget below. Batch independent supporting calls and leave a later response to read their results and submit the final tool. Do not claim incomplete work is complete.\n\n{\"workerBudget\":{\"response\":1,\"maxResponses\":24,\"remainingResponses\":23,\"finalTool\":\"submit_runtime_state_delta\"}}"
+  },
+  {
+   "role": "user",
+   "content": "Project Chapter 4 \"The Light\" into runtime truth.\n\n## Chapter body\nThe keeper lit the lamp at the top of the tower.\n\nRain came in from the east and the shutters rattled.\n\nShe wrote the hour in the log and closed the book.\n\nBelow, the harbour bell rang twice and then fell silent.\n\n## Chapter Control Inputs\n## Plan\nThe keeper keeps the light through the storm.\n\n### Selected Context\n- Context 1\n{\"source\":\"story/current_focus.md\",\"protection\":\"protected\"}\n- reason: Current task focus for this chapter.\n- detail: # Current Focus\n\n## Active Focus\n\n(Describe what the next 1-3 chapters should prioritize.)\n\n- Context 2\n{\"source\":\"story/author_intent.md\",\"protection\":\"protected\"}\n- reason: User's long-term authorial intent and direction — binding, overrides model defaults.\n- detail: # Author Intent\n\n(Describe the long-horizon vision for this book here.)\n\n- Context 3\n{\"source\":\"story/outline/story_frame.md#document\",\"protection\":\"protected\"}\n- reason: Preserve canon constraints referenced by the active chapter brief or hard constraints.\n- detail: A lighthouse keeper keeps the light through one storm.\n\n- Context 4\n{\"source\":\"story/outline/volume_map.md#document\",\"protection\":\"protected\"}\n- reason: Anchor the default planning node for this chapter.\n- detail: Eight short watches.\n\n- Context 5\n{\"source\":\"story/chapter_summaries.md#1\",\"protection\":\"compressible\"}\n- reason: Relevant episodic memory retrieved for the current chapter goal.\n- detail: Watch 1 | The keeper climbed the tower stairs.\n\n- Context 6\n{\"source\":\"story/chapter_summaries.md#2\",\"protection\":\"compressible\"}\n- reason: Relevant episodic memory retrieved for the current chapter goal.\n- detail: Watch 2 | The keeper trimmed the wick.\n\n- Context 7\n{\"source\":\"story/chapter_summaries.md#3\",\"protection\":\"compressible\"}\n- reason: Relevant episodic memory retrieved for the current chapter goal.\n- detail: Watch 3 | The keeper watched the harbour.\n\n\n\n## Settlement baseline\nApply the delta to this exact baseline. Existing hook operations may name only its hook IDs. Later projections in retrieved context are references, not the baseline to be mutated.\n{\"chapter\":3,\"currentState\":{\"chapter\":3,\"facts\":[]},\"hooks\":{\"hooks\":[]},\"allowNewHooks\":true}"
+  }
+ ],
+ [
+  {
+   "role": "system",
+   "content": "Project only explicit chapter facts into incremental runtime truth. The chapter body is the evidence for what happened; writing requests, outlines and review suggestions are not events. Preserve unrelated state and stable ids. Distinguish intentions, started actions and completed events. Do not improve the story or invent missing scenes to satisfy writing standards. Recording a new value for the same subject and predicate closes the old one; expire only facts that end with no replacement. \nWork: Tide.\n\nRecord individual facts and hook changes with the supporting tools. Independent changes may be recorded in one response. Read the receipts, then submit the summary and numbers of all changes to keep. Select an empty list only when the chapter establishes no changes.\n\nFinish by calling submit_runtime_state_delta exactly once. Do not print the result as prose or JSON.\n\nComplete the task within the response budget below. Batch independent supporting calls and leave a later response to read their results and submit the final tool. Do not claim incomplete work is complete.\n\n{\"workerBudget\":{\"response\":2,\"maxResponses\":24,\"remainingResponses\":22,\"finalTool\":\"submit_runtime_state_delta\"}}"
+  },
+  {
+   "role": "user",
+   "content": "Project Chapter 4 \"The Light\" into runtime truth.\n\n## Chapter body\nThe keeper lit the lamp at the top of the tower.\n\nRain came in from the east and the shutters rattled.\n\nShe wrote the hour in the log and closed the book.\n\nBelow, the harbour bell rang twice and then fell silent.\n\n## Chapter Control Inputs\n## Plan\nThe keeper keeps the light through the storm.\n\n### Selected Context\n- Context 1\n{\"source\":\"story/current_focus.md\",\"protection\":\"protected\"}\n- reason: Current task focus for this chapter.\n- detail: # Current Focus\n\n## Active Focus\n\n(Describe what the next 1-3 chapters should prioritize.)\n\n- Context 2\n{\"source\":\"story/author_intent.md\",\"protection\":\"protected\"}\n- reason: User's long-term authorial intent and direction — binding, overrides model defaults.\n- detail: # Author Intent\n\n(Describe the long-horizon vision for this book here.)\n\n- Context 3\n{\"source\":\"story/outline/story_frame.md#document\",\"protection\":\"protected\"}\n- reason: Preserve canon constraints referenced by the active chapter brief or hard constraints.\n- detail: A lighthouse keeper keeps the light through one storm.\n\n- Context 4\n{\"source\":\"story/outline/volume_map.md#document\",\"protection\":\"protected\"}\n- reason: Anchor the default planning node for this chapter.\n- detail: Eight short watches.\n\n- Context 5\n{\"source\":\"story/chapter_summaries.md#1\",\"protection\":\"compressible\"}\n- reason: Relevant episodic memory retrieved for the current chapter goal.\n- detail: Watch 1 | The keeper climbed the tower stairs.\n\n- Context 6\n{\"source\":\"story/chapter_summaries.md#2\",\"protection\":\"compressible\"}\n- reason: Relevant episodic memory retrieved for the current chapter goal.\n- detail: Watch 2 | The keeper trimmed the wick.\n\n- Context 7\n{\"source\":\"story/chapter_summaries.md#3\",\"protection\":\"compressible\"}\n- reason: Relevant episodic memory retrieved for the current chapter goal.\n- detail: Watch 3 | The keeper watched the harbour.\n\n\n\n## Settlement baseline\nApply the delta to this exact baseline. Existing hook operations may name only its hook IDs. Later projections in retrieved context are references, not the baseline to be mutated.\n{\"chapter\":3,\"currentState\":{\"chapter\":3,\"facts\":[]},\"hooks\":{\"hooks\":[]},\"allowNewHooks\":true}"
+  },
+  {
+   "role": "assistant",
+   "content": null,
+   "tool_calls": [
+    {
+     "id": "stub-2",
+     "type": "function",
+     "function": {
+      "name": "record_chapter_fact",
+      "arguments": "{\"subject\":\"lamp\",\"predicate\":\"state\",\"object\":\"set\"}"
+     }
+    }
+   ]
+  },
+  {
+   "role": "tool",
+   "tool_call_id": "stub-2",
+   "name": "record_chapter_fact",
+   "content": "{\"changeId\":1,\"operation\":\"record_chapter_fact\",\"label\":\"lamp / state\"}"
+  }
+ ],
+ [
+  {
+   "role": "system",
+   "content": "Validate the proposed factual projection, not story craft. Each target has an exact proposed record (after) and its corresponding baseline (before), if any. unchangedActive lists current facts the projection did not change; a correction may target one of them by id when the chapter changes it. Historical state facts remain stored with validUntilChapter; their absence from the active-state display does not mean they were deleted. Baseline facts are established context and do not need to be repeated in this chapter. Check the proposed records against this chapter, including any updates it requires but the proposal omitted. A correction must name the actual affected proposed record and cite source evidence. Compatible paraphrases, internal identifier naming and desired future plot events do not require correction. Do not assume an intention has already happened or been communicated. If earlier source text is unavailable, do not claim it lacks an established fact. Source contradictions or uncertainty that cannot be repaired in the projection go in observations. Record each necessary correction with record_state_correction. Read back the resolved chapter passages and finish with the receipt numbers to keep. Omit withdrawn corrections. Return an empty selection when all proposed facts are accurate. Respond in English.\n\nFinish by calling submit_state_validation exactly once. Do not print the result as prose or JSON.\n\nComplete the task within the response budget below. Batch independent supporting calls and leave a later response to read their results and submit the final tool. Do not claim incomplete work is complete.\n\n{\"workerBudget\":{\"response\":1,\"maxResponses\":16,\"remainingResponses\":15,\"finalTool\":\"submit_state_validation\"}}"
+  },
+  {
+   "role": "user",
+   "content": "{\"chapter\":4,\"targets\":[{\"id\":\"fact-0\",\"kind\":\"state\",\"active\":true,\"after\":{\"subject\":\"lamp\",\"predicate\":\"state\",\"object\":\"set\",\"validFromChapter\":4,\"validUntilChapter\":null,\"sourceChapter\":4}}],\"unchangedActive\":[],\"sources\":[{\"sourceId\":\"chapter\",\"numberedLines\":\"1\\tThe keeper lit the lamp at the top of the tower.\\n2\\t\\n3\\tRain came in from the east and the shutters rattled.\\n4\\t\\n5\\tShe wrote the hour in the log and closed the book.\\n6\\t\\n7\\tBelow, the harbour bell rang twice and then fell silent.\"}]}"
+  }
+ ],
+ [
+  {
+   "role": "system",
+   "content": "Validate the proposed factual projection, not story craft. Each target has an exact proposed record (after) and its corresponding baseline (before), if any. unchangedActive lists current facts the projection did not change; a correction may target one of them by id when the chapter changes it. Historical state facts remain stored with validUntilChapter; their absence from the active-state display does not mean they were deleted. Baseline facts are established context and do not need to be repeated in this chapter. Check the proposed records against this chapter, including any updates it requires but the proposal omitted. A correction must name the actual affected proposed record and cite source evidence. Compatible paraphrases, internal identifier naming and desired future plot events do not require correction. Do not assume an intention has already happened or been communicated. If earlier source text is unavailable, do not claim it lacks an established fact. Source contradictions or uncertainty that cannot be repaired in the projection go in observations. Record each necessary correction with record_state_correction. Read back the resolved chapter passages and finish with the receipt numbers to keep. Omit withdrawn corrections. Return an empty selection when all proposed facts are accurate. Respond in English.\n\nFinish by calling submit_state_validation exactly once. Do not print the result as prose or JSON.\n\nComplete the task within the response budget below. Batch independent supporting calls and leave a later response to read their results and submit the final tool. Do not claim incomplete work is complete.\n\n{\"workerBudget\":{\"response\":2,\"maxResponses\":16,\"remainingResponses\":14,\"finalTool\":\"submit_state_validation\"}}"
+  },
+  {
+   "role": "user",
+   "content": "{\"chapter\":4,\"targets\":[{\"id\":\"fact-0\",\"kind\":\"state\",\"active\":true,\"after\":{\"subject\":\"lamp\",\"predicate\":\"state\",\"object\":\"set\",\"validFromChapter\":4,\"validUntilChapter\":null,\"sourceChapter\":4}}],\"unchangedActive\":[],\"sources\":[{\"sourceId\":\"chapter\",\"numberedLines\":\"1\\tThe keeper lit the lamp at the top of the tower.\\n2\\t\\n3\\tRain came in from the east and the shutters rattled.\\n4\\t\\n5\\tShe wrote the hour in the log and closed the book.\\n6\\t\\n7\\tBelow, the harbour bell rang twice and then fell silent.\"}]}"
+  },
+  {
+   "role": "assistant",
+   "content": null,
+   "tool_calls": [
+    {
+     "id": "stub-5",
+     "type": "function",
+     "function": {
+      "name": "record_state_correction",
+      "arguments": "{\"targetId\":\"fact-0\",\"reason\":\"Gate reason 1: the record contradicts line 1.\",\"sourceRefs\":[{\"sourceId\":\"chapter\",\"startLine\":1,\"endLine\":1}]}"
+     }
+    }
+   ]
+  },
+  {
+   "role": "tool",
+   "tool_call_id": "stub-5",
+   "name": "record_state_correction",
+   "content": "{\"correctionId\":1,\"sourceRefs\":[{\"sourceId\":\"projection:fact-0\",\"quote\":\"{\\\"id\\\":\\\"fact-0\\\",\\\"kind\\\":\\\"state\\\",\\\"active\\\":true,\\\"after\\\":{\\\"subject\\\":\\\"lamp\\\",\\\"predicate\\\":\\\"state\\\",\\\"object\\\":\\\"set\\\",\\\"validFromChapter\\\":4,\\\"validUntilChapter\\\":null,\\\"sourceChapter\\\":4}}\"},{\"sourceId\":\"chapter\",\"quote\":\"The keeper lit the lamp at the top of the tower.\"}]}"
+  }
+ ],
+ [
+  {
+   "role": "system",
+   "content": "Project only explicit chapter facts into incremental runtime truth. The chapter body is the evidence for what happened; writing requests, outlines and review suggestions are not events. Preserve unrelated state and stable ids. Distinguish intentions, started actions and completed events. Do not improve the story or invent missing scenes to satisfy writing standards. Recording a new value for the same subject and predicate closes the old one; expire only facts that end with no replacement. \nWork: Tide.\n\nReceipts 1–1 are this chapter's earlier projection. Keep every receipt that still holds by listing its number in changeIds, leave out each one that is wrong, and record only new or corrected changes. Then submit the summary and the numbers of all changes to keep.\n\nFinish by calling submit_runtime_state_delta exactly once. Do not print the result as prose or JSON.\n\nComplete the task within the response budget below. Batch independent supporting calls and leave a later response to read their results and submit the final tool. Do not claim incomplete work is complete.\n\n{\"workerBudget\":{\"response\":1,\"maxResponses\":24,\"remainingResponses\":23,\"finalTool\":\"submit_runtime_state_delta\"}}"
+  },
+  {
+   "role": "user",
+   "content": "Correct the projection of Chapter 4 \"The Light\".\n## Chapter body\nThe keeper lit the lamp at the top of the tower.\n\nRain came in from the east and the shutters rattled.\n\nShe wrote the hour in the log and closed the book.\n\nBelow, the harbour bell rang twice and then fell silent.\n\n## Settlement baseline\nApply the delta to this exact baseline. Existing hook operations may name only its hook IDs. Later projections in retrieved context are references, not the baseline to be mutated.\n{\"chapter\":3,\"currentState\":{\"chapter\":3,\"facts\":[]},\"hooks\":{\"hooks\":[]},\"allowNewHooks\":true}\n\n## Previous projection of this chapter\nThese receipts are already recorded for this chapter. Keep each one that still holds; omit each one that is now wrong.\n{\"changeId\":1,\"operation\":\"record_chapter_fact\",\"change\":{\"subject\":\"lamp\",\"predicate\":\"state\",\"object\":\"set\"}}\n\n## Reconciliation observations\nThe previous settlement needs reconciliation. Align these differences with the chapter body:\n- [state-reconciliation:fact-0] Gate reason 1: the record contradicts line 1.\n{\"sourceRefs\":[{\"sourceId\":\"projection:fact-0\",\"quote\":\"{\\\"id\\\":\\\"fact-0\\\",\\\"kind\\\":\\\"state\\\",\\\"active\\\":true,\\\"after\\\":{\\\"subject\\\":\\\"lamp\\\",\\\"predicate\\\":\\\"state\\\",\\\"object\\\":\\\"set\\\",\\\"validFromChapter\\\":4,\\\"validUntilChapter\\\":null,\\\"sourceChapter\\\":4}}\"},{\"sourceId\":\"chapter\",\"quote\":\"The keeper lit the lamp at the top of the tower.\"}]}"
+  }
+ ],
+ [
+  {
+   "role": "system",
+   "content": "Project only explicit chapter facts into incremental runtime truth. The chapter body is the evidence for what happened; writing requests, outlines and review suggestions are not events. Preserve unrelated state and stable ids. Distinguish intentions, started actions and completed events. Do not improve the story or invent missing scenes to satisfy writing standards. Recording a new value for the same subject and predicate closes the old one; expire only facts that end with no replacement. \nWork: Tide.\n\nReceipts 1–1 are this chapter's earlier projection. Keep every receipt that still holds by listing its number in changeIds, leave out each one that is wrong, and record only new or corrected changes. Then submit the summary and the numbers of all changes to keep.\n\nFinish by calling submit_runtime_state_delta exactly once. Do not print the result as prose or JSON.\n\nComplete the task within the response budget below. Batch independent supporting calls and leave a later response to read their results and submit the final tool. Do not claim incomplete work is complete.\n\n{\"workerBudget\":{\"response\":2,\"maxResponses\":24,\"remainingResponses\":22,\"finalTool\":\"submit_runtime_state_delta\"}}"
+  },
+  {
+   "role": "user",
+   "content": "Correct the projection of Chapter 4 \"The Light\".\n## Chapter body\nThe keeper lit the lamp at the top of the tower.\n\nRain came in from the east and the shutters rattled.\n\nShe wrote the hour in the log and closed the book.\n\nBelow, the harbour bell rang twice and then fell silent.\n\n## Settlement baseline\nApply the delta to this exact baseline. Existing hook operations may name only its hook IDs. Later projections in retrieved context are references, not the baseline to be mutated.\n{\"chapter\":3,\"currentState\":{\"chapter\":3,\"facts\":[]},\"hooks\":{\"hooks\":[]},\"allowNewHooks\":true}\n\n## Previous projection of this chapter\nThese receipts are already recorded for this chapter. Keep each one that still holds; omit each one that is now wrong.\n{\"changeId\":1,\"operation\":\"record_chapter_fact\",\"change\":{\"subject\":\"lamp\",\"predicate\":\"state\",\"object\":\"set\"}}\n\n## Reconciliation observations\nThe previous settlement needs reconciliation. Align these differences with the chapter body:\n- [state-reconciliation:fact-0] Gate reason 1: the record contradicts line 1.\n{\"sourceRefs\":[{\"sourceId\":\"projection:fact-0\",\"quote\":\"{\\\"id\\\":\\\"fact-0\\\",\\\"kind\\\":\\\"state\\\",\\\"active\\\":true,\\\"after\\\":{\\\"subject\\\":\\\"lamp\\\",\\\"predicate\\\":\\\"state\\\",\\\"object\\\":\\\"set\\\",\\\"validFromChapter\\\":4,\\\"validUntilChapter\\\":null,\\\"sourceChapter\\\":4}}\"},{\"sourceId\":\"chapter\",\"quote\":\"The keeper lit the lamp at the top of the tower.\"}]}"
+  },
+  {
+   "role": "assistant",
+   "content": null,
+   "tool_calls": [
+    {
+     "id": "stub-7",
+     "type": "function",
+     "function": {
+      "name": "record_chapter_fact",
+      "arguments": "{\"subject\":\"door\",\"predicate\":\"state\",\"object\":\"set\"}"
+     }
+    }
+   ]
+  },
+  {
+   "role": "tool",
+   "tool_call_id": "stub-7",
+   "name": "record_chapter_fact",
+   "content": "{\"changeId\":2,\"operation\":\"record_chapter_fact\",\"label\":\"door / state\"}"
+  }
+ ],
+ [
+  {
+   "role": "system",
+   "content": "Validate the proposed factual projection, not story craft. Each target has an exact proposed record (after) and its corresponding baseline (before), if any. unchangedActive lists current facts the projection did not change; a correction may target one of them by id when the chapter changes it. Historical state facts remain stored with validUntilChapter; their absence from the active-state display does not mean they were deleted. Baseline facts are established context and do not need to be repeated in this chapter. Check the proposed records against this chapter, including any updates it requires but the proposal omitted. A correction must name the actual affected proposed record and cite source evidence. Compatible paraphrases, internal identifier naming and desired future plot events do not require correction. Do not assume an intention has already happened or been communicated. If earlier source text is unavailable, do not claim it lacks an established fact. Source contradictions or uncertainty that cannot be repaired in the projection go in observations. Record each necessary correction with record_state_correction. Read back the resolved chapter passages and finish with the receipt numbers to keep. Omit withdrawn corrections. Return an empty selection when all proposed facts are accurate. Respond in English.\n\nFinish by calling submit_state_validation exactly once. Do not print the result as prose or JSON.\n\nComplete the task within the response budget below. Batch independent supporting calls and leave a later response to read their results and submit the final tool. Do not claim incomplete work is complete.\n\n{\"workerBudget\":{\"response\":1,\"maxResponses\":16,\"remainingResponses\":15,\"finalTool\":\"submit_state_validation\"}}"
+  },
+  {
+   "role": "user",
+   "content": "{\"chapter\":4,\"targets\":[{\"id\":\"fact-0\",\"kind\":\"state\",\"active\":true,\"after\":{\"subject\":\"door\",\"predicate\":\"state\",\"object\":\"set\",\"validFromChapter\":4,\"validUntilChapter\":null,\"sourceChapter\":4}}],\"unchangedActive\":[],\"sources\":[{\"sourceId\":\"chapter\",\"numberedLines\":\"1\\tThe keeper lit the lamp at the top of the tower.\\n2\\t\\n3\\tRain came in from the east and the shutters rattled.\\n4\\t\\n5\\tShe wrote the hour in the log and closed the book.\\n6\\t\\n7\\tBelow, the harbour bell rang twice and then fell silent.\"}]}"
+  }
+ ],
+ [
+  {
+   "role": "system",
+   "content": "Validate the proposed factual projection, not story craft. Each target has an exact proposed record (after) and its corresponding baseline (before), if any. unchangedActive lists current facts the projection did not change; a correction may target one of them by id when the chapter changes it. Historical state facts remain stored with validUntilChapter; their absence from the active-state display does not mean they were deleted. Baseline facts are established context and do not need to be repeated in this chapter. Check the proposed records against this chapter, including any updates it requires but the proposal omitted. A correction must name the actual affected proposed record and cite source evidence. Compatible paraphrases, internal identifier naming and desired future plot events do not require correction. Do not assume an intention has already happened or been communicated. If earlier source text is unavailable, do not claim it lacks an established fact. Source contradictions or uncertainty that cannot be repaired in the projection go in observations. Record each necessary correction with record_state_correction. Read back the resolved chapter passages and finish with the receipt numbers to keep. Omit withdrawn corrections. Return an empty selection when all proposed facts are accurate. Respond in English.\n\nFinish by calling submit_state_validation exactly once. Do not print the result as prose or JSON.\n\nComplete the task within the response budget below. Batch independent supporting calls and leave a later response to read their results and submit the final tool. Do not claim incomplete work is complete.\n\n{\"workerBudget\":{\"response\":2,\"maxResponses\":16,\"remainingResponses\":14,\"finalTool\":\"submit_state_validation\"}}"
+  },
+  {
+   "role": "user",
+   "content": "{\"chapter\":4,\"targets\":[{\"id\":\"fact-0\",\"kind\":\"state\",\"active\":true,\"after\":{\"subject\":\"door\",\"predicate\":\"state\",\"object\":\"set\",\"validFromChapter\":4,\"validUntilChapter\":null,\"sourceChapter\":4}}],\"unchangedActive\":[],\"sources\":[{\"sourceId\":\"chapter\",\"numberedLines\":\"1\\tThe keeper lit the lamp at the top of the tower.\\n2\\t\\n3\\tRain came in from the east and the shutters rattled.\\n4\\t\\n5\\tShe wrote the hour in the log and closed the book.\\n6\\t\\n7\\tBelow, the harbour bell rang twice and then fell silent.\"}]}"
+  },
+  {
+   "role": "assistant",
+   "content": null,
+   "tool_calls": [
+    {
+     "id": "stub-9",
+     "type": "function",
+     "function": {
+      "name": "record_state_correction",
+      "arguments": "{\"targetId\":\"fact-0\",\"reason\":\"Gate reason 2: the record contradicts line 1.\",\"sourceRefs\":[{\"sourceId\":\"chapter\",\"startLine\":1,\"endLine\":1}]}"
+     }
+    }
+   ]
+  },
+  {
+   "role": "tool",
+   "tool_call_id": "stub-9",
+   "name": "record_state_correction",
+   "content": "{\"correctionId\":1,\"sourceRefs\":[{\"sourceId\":\"projection:fact-0\",\"quote\":\"{\\\"id\\\":\\\"fact-0\\\",\\\"kind\\\":\\\"state\\\",\\\"active\\\":true,\\\"after\\\":{\\\"subject\\\":\\\"door\\\",\\\"predicate\\\":\\\"state\\\",\\\"object\\\":\\\"set\\\",\\\"validFromChapter\\\":4,\\\"validUntilChapter\\\":null,\\\"sourceChapter\\\":4}}\"},{\"sourceId\":\"chapter\",\"quote\":\"The keeper lit the lamp at the top of the tower.\"}]}"
+  }
+ ],
+ [
+  {
+   "role": "system",
+   "content": "Project only explicit chapter facts into incremental runtime truth. The chapter body is the evidence for what happened; writing requests, outlines and review suggestions are not events. Preserve unrelated state and stable ids. Distinguish intentions, started actions and completed events. Do not improve the story or invent missing scenes to satisfy writing standards. Recording a new value for the same subject and predicate closes the old one; expire only facts that end with no replacement. \nWork: Tide.\n\nRecord individual facts and hook changes with the supporting tools. Independent changes may be recorded in one response. Read the receipts, then submit the summary and numbers of all changes to keep. Select an empty list only when the chapter establishes no changes.\n\nFinish by calling submit_runtime_state_delta exactly once. Do not print the result as prose or JSON.\n\nComplete the task within the response budget below. Batch independent supporting calls and leave a later response to read their results and submit the final tool. Do not claim incomplete work is complete.\n\n{\"workerBudget\":{\"response\":1,\"maxResponses\":24,\"remainingResponses\":23,\"finalTool\":\"submit_runtime_state_delta\"}}"
+  },
+  {
+   "role": "user",
+   "content": "Project Chapter 4 \"The Light\" into runtime truth.\n\n## Reconciliation observations\nThe previous settlement needs reconciliation. Align these differences with the chapter body:\n- [state-reconciliation:fact-0] Gate reason 1: the record contradicts line 1.\n{\"sourceRefs\":[{\"sourceId\":\"projection:fact-0\",\"quote\":\"{\\\"id\\\":\\\"fact-0\\\",\\\"kind\\\":\\\"state\\\",\\\"active\\\":true,\\\"after\\\":{\\\"subject\\\":\\\"lamp\\\",\\\"predicate\\\":\\\"state\\\",\\\"object\\\":\\\"set\\\",\\\"validFromChapter\\\":4,\\\"validUntilChapter\\\":null,\\\"sourceChapter\\\":4}}\"},{\"sourceId\":\"chapter\",\"quote\":\"The keeper lit the lamp at the top of the tower.\"}]}\n\n## Chapter body\nThe keeper lit the lamp at the top of the tower.\n\nRain came in from the east and the shutters rattled.\n\nShe wrote the hour in the log and closed the book.\n\nBelow, the harbour bell rang twice and then fell silent.\n\n## Chapter Control Inputs\n## Plan\nThe keeper keeps the light through the storm.\n\n### Selected Context\n- Context 1\n{\"source\":\"story/current_focus.md\",\"protection\":\"protected\"}\n- reason: Current task focus for this chapter.\n- detail: # Current Focus\n\n## Active Focus\n\n(Describe what the next 1-3 chapters should prioritize.)\n\n- Context 2\n{\"source\":\"story/author_intent.md\",\"protection\":\"protected\"}\n- reason: User's long-term authorial intent and direction — binding, overrides model defaults.\n- detail: # Author Intent\n\n(Describe the long-horizon vision for this book here.)\n\n- Context 3\n{\"source\":\"story/outline/story_frame.md#document\",\"protection\":\"protected\"}\n- reason: Preserve canon constraints referenced by the active chapter brief or hard constraints.\n- detail: A lighthouse keeper keeps the light through one storm.\n\n- Context 4\n{\"source\":\"story/outline/volume_map.md#document\",\"protection\":\"protected\"}\n- reason: Anchor the default planning node for this chapter.\n- detail: Eight short watches.\n\n- Context 5\n{\"source\":\"story/chapter_summaries.md#1\",\"protection\":\"compressible\"}\n- reason: Relevant episodic memory retrieved for the current chapter goal.\n- detail: Watch 1 | The keeper climbed the tower stairs.\n\n- Context 6\n{\"source\":\"story/chapter_summaries.md#2\",\"protection\":\"compressible\"}\n- reason: Relevant episodic memory retrieved for the current chapter goal.\n- detail: Watch 2 | The keeper trimmed the wick.\n\n- Context 7\n{\"source\":\"story/chapter_summaries.md#3\",\"protection\":\"compressible\"}\n- reason: Relevant episodic memory retrieved for the current chapter goal.\n- detail: Watch 3 | The keeper watched the harbour.\n\n\n\n## Settlement baseline\nApply the delta to this exact baseline. Existing hook operations may name only its hook IDs. Later projections in retrieved context are references, not the baseline to be mutated.\n{\"chapter\":3,\"currentState\":{\"chapter\":3,\"facts\":[]},\"hooks\":{\"hooks\":[]},\"allowNewHooks\":true}"
+  }
+ ],
+ [
+  {
+   "role": "system",
+   "content": "Project only explicit chapter facts into incremental runtime truth. The chapter body is the evidence for what happened; writing requests, outlines and review suggestions are not events. Preserve unrelated state and stable ids. Distinguish intentions, started actions and completed events. Do not improve the story or invent missing scenes to satisfy writing standards. Recording a new value for the same subject and predicate closes the old one; expire only facts that end with no replacement. \nWork: Tide.\n\nRecord individual facts and hook changes with the supporting tools. Independent changes may be recorded in one response. Read the receipts, then submit the summary and numbers of all changes to keep. Select an empty list only when the chapter establishes no changes.\n\nFinish by calling submit_runtime_state_delta exactly once. Do not print the result as prose or JSON.\n\nComplete the task within the response budget below. Batch independent supporting calls and leave a later response to read their results and submit the final tool. Do not claim incomplete work is complete.\n\n{\"workerBudget\":{\"response\":2,\"maxResponses\":24,\"remainingResponses\":22,\"finalTool\":\"submit_runtime_state_delta\"}}"
+  },
+  {
+   "role": "user",
+   "content": "Project Chapter 4 \"The Light\" into runtime truth.\n\n## Reconciliation observations\nThe previous settlement needs reconciliation. Align these differences with the chapter body:\n- [state-reconciliation:fact-0] Gate reason 1: the record contradicts line 1.\n{\"sourceRefs\":[{\"sourceId\":\"projection:fact-0\",\"quote\":\"{\\\"id\\\":\\\"fact-0\\\",\\\"kind\\\":\\\"state\\\",\\\"active\\\":true,\\\"after\\\":{\\\"subject\\\":\\\"lamp\\\",\\\"predicate\\\":\\\"state\\\",\\\"object\\\":\\\"set\\\",\\\"validFromChapter\\\":4,\\\"validUntilChapter\\\":null,\\\"sourceChapter\\\":4}}\"},{\"sourceId\":\"chapter\",\"quote\":\"The keeper lit the lamp at the top of the tower.\"}]}\n\n## Chapter body\nThe keeper lit the lamp at the top of the tower.\n\nRain came in from the east and the shutters rattled.\n\nShe wrote the hour in the log and closed the book.\n\nBelow, the harbour bell rang twice and then fell silent.\n\n## Chapter Control Inputs\n## Plan\nThe keeper keeps the light through the storm.\n\n### Selected Context\n- Context 1\n{\"source\":\"story/current_focus.md\",\"protection\":\"protected\"}\n- reason: Current task focus for this chapter.\n- detail: # Current Focus\n\n## Active Focus\n\n(Describe what the next 1-3 chapters should prioritize.)\n\n- Context 2\n{\"source\":\"story/author_intent.md\",\"protection\":\"protected\"}\n- reason: User's long-term authorial intent and direction — binding, overrides model defaults.\n- detail: # Author Intent\n\n(Describe the long-horizon vision for this book here.)\n\n- Context 3\n{\"source\":\"story/outline/story_frame.md#document\",\"protection\":\"protected\"}\n- reason: Preserve canon constraints referenced by the active chapter brief or hard constraints.\n- detail: A lighthouse keeper keeps the light through one storm.\n\n- Context 4\n{\"source\":\"story/outline/volume_map.md#document\",\"protection\":\"protected\"}\n- reason: Anchor the default planning node for this chapter.\n- detail: Eight short watches.\n\n- Context 5\n{\"source\":\"story/chapter_summaries.md#1\",\"protection\":\"compressible\"}\n- reason: Relevant episodic memory retrieved for the current chapter goal.\n- detail: Watch 1 | The keeper climbed the tower stairs.\n\n- Context 6\n{\"source\":\"story/chapter_summaries.md#2\",\"protection\":\"compressible\"}\n- reason: Relevant episodic memory retrieved for the current chapter goal.\n- detail: Watch 2 | The keeper trimmed the wick.\n\n- Context 7\n{\"source\":\"story/chapter_summaries.md#3\",\"protection\":\"compressible\"}\n- reason: Relevant episodic memory retrieved for the current chapter goal.\n- detail: Watch 3 | The keeper watched the harbour.\n\n\n\n## Settlement baseline\nApply the delta to this exact baseline. Existing hook operations may name only its hook IDs. Later projections in retrieved context are references, not the baseline to be mutated.\n{\"chapter\":3,\"currentState\":{\"chapter\":3,\"facts\":[]},\"hooks\":{\"hooks\":[]},\"allowNewHooks\":true}"
+  },
+  {
+   "role": "assistant",
+   "content": null,
+   "tool_calls": [
+    {
+     "id": "stub-11",
+     "type": "function",
+     "function": {
+      "name": "record_chapter_fact",
+      "arguments": "{\"subject\":\"bell\",\"predicate\":\"state\",\"object\":\"set\"}"
+     }
+    }
+   ]
+  },
+  {
+   "role": "tool",
+   "tool_call_id": "stub-11",
+   "name": "record_chapter_fact",
+   "content": "{\"changeId\":1,\"operation\":\"record_chapter_fact\",\"label\":\"bell / state\"}"
+  }
+ ],
+ [
+  {
+   "role": "system",
+   "content": "Validate the proposed factual projection, not story craft. Each target has an exact proposed record (after) and its corresponding baseline (before), if any. unchangedActive lists current facts the projection did not change; a correction may target one of them by id when the chapter changes it. Historical state facts remain stored with validUntilChapter; their absence from the active-state display does not mean they were deleted. Baseline facts are established context and do not need to be repeated in this chapter. Check the proposed records against this chapter, including any updates it requires but the proposal omitted. A correction must name the actual affected proposed record and cite source evidence. Compatible paraphrases, internal identifier naming and desired future plot events do not require correction. Do not assume an intention has already happened or been communicated. If earlier source text is unavailable, do not claim it lacks an established fact. Source contradictions or uncertainty that cannot be repaired in the projection go in observations. Record each necessary correction with record_state_correction. Read back the resolved chapter passages and finish with the receipt numbers to keep. Omit withdrawn corrections. Return an empty selection when all proposed facts are accurate. Respond in English.\n\nFinish by calling submit_state_validation exactly once. Do not print the result as prose or JSON.\n\nComplete the task within the response budget below. Batch independent supporting calls and leave a later response to read their results and submit the final tool. Do not claim incomplete work is complete.\n\n{\"workerBudget\":{\"response\":1,\"maxResponses\":16,\"remainingResponses\":15,\"finalTool\":\"submit_state_validation\"}}"
+  },
+  {
+   "role": "user",
+   "content": "{\"chapter\":4,\"targets\":[{\"id\":\"fact-0\",\"kind\":\"state\",\"active\":true,\"after\":{\"subject\":\"bell\",\"predicate\":\"state\",\"object\":\"set\",\"validFromChapter\":4,\"validUntilChapter\":null,\"sourceChapter\":4}}],\"unchangedActive\":[],\"sources\":[{\"sourceId\":\"chapter\",\"numberedLines\":\"1\\tThe keeper lit the lamp at the top of the tower.\\n2\\t\\n3\\tRain came in from the east and the shutters rattled.\\n4\\t\\n5\\tShe wrote the hour in the log and closed the book.\\n6\\t\\n7\\tBelow, the harbour bell rang twice and then fell silent.\"}]}"
+  }
+ ],
+ [
+  {
+   "role": "system",
+   "content": "Validate the proposed factual projection, not story craft. Each target has an exact proposed record (after) and its corresponding baseline (before), if any. unchangedActive lists current facts the projection did not change; a correction may target one of them by id when the chapter changes it. Historical state facts remain stored with validUntilChapter; their absence from the active-state display does not mean they were deleted. Baseline facts are established context and do not need to be repeated in this chapter. Check the proposed records against this chapter, including any updates it requires but the proposal omitted. A correction must name the actual affected proposed record and cite source evidence. Compatible paraphrases, internal identifier naming and desired future plot events do not require correction. Do not assume an intention has already happened or been communicated. If earlier source text is unavailable, do not claim it lacks an established fact. Source contradictions or uncertainty that cannot be repaired in the projection go in observations. Record each necessary correction with record_state_correction. Read back the resolved chapter passages and finish with the receipt numbers to keep. Omit withdrawn corrections. Return an empty selection when all proposed facts are accurate. Respond in English.\n\nFinish by calling submit_state_validation exactly once. Do not print the result as prose or JSON.\n\nComplete the task within the response budget below. Batch independent supporting calls and leave a later response to read their results and submit the final tool. Do not claim incomplete work is complete.\n\n{\"workerBudget\":{\"response\":2,\"maxResponses\":16,\"remainingResponses\":14,\"finalTool\":\"submit_state_validation\"}}"
+  },
+  {
+   "role": "user",
+   "content": "{\"chapter\":4,\"targets\":[{\"id\":\"fact-0\",\"kind\":\"state\",\"active\":true,\"after\":{\"subject\":\"bell\",\"predicate\":\"state\",\"object\":\"set\",\"validFromChapter\":4,\"validUntilChapter\":null,\"sourceChapter\":4}}],\"unchangedActive\":[],\"sources\":[{\"sourceId\":\"chapter\",\"numberedLines\":\"1\\tThe keeper lit the lamp at the top of the tower.\\n2\\t\\n3\\tRain came in from the east and the shutters rattled.\\n4\\t\\n5\\tShe wrote the hour in the log and closed the book.\\n6\\t\\n7\\tBelow, the harbour bell rang twice and then fell silent.\"}]}"
+  },
+  {
+   "role": "assistant",
+   "content": null,
+   "tool_calls": [
+    {
+     "id": "stub-13",
+     "type": "function",
+     "function": {
+      "name": "record_state_correction",
+      "arguments": "{\"targetId\":\"fact-0\",\"reason\":\"Gate reason 3: the record contradicts line 1.\",\"sourceRefs\":[{\"sourceId\":\"chapter\",\"startLine\":1,\"endLine\":1}]}"
+     }
+    }
+   ]
+  },
+  {
+   "role": "tool",
+   "tool_call_id": "stub-13",
+   "name": "record_state_correction",
+   "content": "{\"correctionId\":1,\"sourceRefs\":[{\"sourceId\":\"projection:fact-0\",\"quote\":\"{\\\"id\\\":\\\"fact-0\\\",\\\"kind\\\":\\\"state\\\",\\\"active\\\":true,\\\"after\\\":{\\\"subject\\\":\\\"bell\\\",\\\"predicate\\\":\\\"state\\\",\\\"object\\\":\\\"set\\\",\\\"validFromChapter\\\":4,\\\"validUntilChapter\\\":null,\\\"sourceChapter\\\":4}}\"},{\"sourceId\":\"chapter\",\"quote\":\"The keeper lit the lamp at the top of the tower.\"}]}"
+  }
+ ]
+]
