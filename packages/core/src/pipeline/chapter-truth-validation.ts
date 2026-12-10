@@ -18,7 +18,7 @@ import {
 } from "../state/state-projections.js";
 
 export async function validateChapterTruthPersistence(params: {
-  readonly writer: Pick<WriterAgent, "settleChapterState" | "settleCorrectionState">;
+  readonly writer: Pick<WriterAgent, "settleChapterState" | "settleCorrectionState" | "projectDelta">;
   readonly validator: Pick<StateValidatorAgent, "validate">;
   readonly book: BookConfig;
   readonly bookDir: string;
@@ -85,6 +85,7 @@ export async function validateChapterTruthPersistence(params: {
       bookDir: params.bookDir,
       chapterNumber: params.chapterNumber,
       failedDelta: persistenceOutput.runtimeStateDelta,
+      failedSnapshot: persistenceOutput.runtimeStateSnapshot,
       title: params.title,
       content: params.content,
       reducedControlInput: params.reducedControlInput,

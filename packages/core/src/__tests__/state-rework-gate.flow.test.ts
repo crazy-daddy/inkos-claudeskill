@@ -87,7 +87,8 @@ describe("state rework gate, part 2.4: the re-check after a repair", () => {
     const root = await tempRoot();
     await seedBookAtChapter3(root);
     stub.scriptSettles([{ facts: [A, B] }, { facts: [A2], keepPreissued: [2] }]);
-    stub.scriptValidations([[{ targetId: "fact-0" }], []]);
+    // The reducer orders the proposed facts (B before A), so A is named by its subject.
+    stub.scriptValidations([[{ subject: "lamp" }], []]);
     await gateRunner(root, stub).writeNextChapter(BOOK_ID);
     text = messageText(validationRequests(stub)[1]);
   }, 120_000);
@@ -198,7 +199,8 @@ describe("state rework gate, part 2.7: a repair leaves uncorrected records alone
     const { bookDir } = await seedBookAtChapter3(root);
     // The repair rewrites B and does not keep its receipt.
     stub.scriptSettles([{ facts: [A, B] }, { facts: [A2, { subject: "tower", predicate: "door", object: "open" }] }]);
-    stub.scriptValidations([[{ targetId: "fact-0" }], []]);
+    // The reducer orders the proposed facts (B before A), so A is named by its subject.
+    stub.scriptValidations([[{ subject: "lamp" }], []]);
     await gateRunner(root, stub).writeNextChapter(BOOK_ID);
     const first = JSON.parse(userMessage(validationRequests(stub)[0])) as { targets: Array<{ after: { subject: string; predicate: string } }> };
     bFirst = first.targets.find((t) => t.after.subject === "tower" && t.after.predicate === "door")?.after;
@@ -210,7 +212,7 @@ describe("state rework gate, part 2.7: a repair leaves uncorrected records alone
     await stub?.close();
   });
 
-  markedGateTest("w2p7: B byte-identical", () => {
+  gateTest("w2p7: B byte-identical", () => {
     gateAssertions(() => {
       expect(JSON.stringify(bApplied)).toBe(JSON.stringify(bFirst));
     });
@@ -235,7 +237,7 @@ describe("state rework gate, part 2.1: a note after a repair", () => {
     // severity ignored, the note keeps coming back and the chapter is flagged.
     stub.scriptSettles([{ facts: [A, B] }, { facts: [A2], keepPreissued: [2] }, { facts: [A2, B] }]);
     stub.scriptValidations([
-      [{ targetId: "fact-0", severity: "blocking" }], [{ subject: "tower", severity: "note" }], [{ subject: "tower", severity: "note" }],
+      [{ subject: "lamp", severity: "blocking" }], [{ subject: "tower", severity: "note" }], [{ subject: "tower", severity: "note" }],
     ]);
     await gateRunner(root, stub).writeNextChapter(BOOK_ID);
     entry4 = (await state.loadChapterIndex(BOOK_ID)).find((c) => c.number === 4);

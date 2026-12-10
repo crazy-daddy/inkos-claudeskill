@@ -1626,7 +1626,7 @@ export class PipelineRunner {
           }
           if (validation && (!validation.consistent || validation.reconciliationRequired)) {
             const recovery = await reconcileChapterStateAfterReview({writer,validator,book,bookDir,chapterNumber:chapter.number,
-              failedDelta:output.runtimeStateDelta,title:chapter.title,content,reducedControlInput:control,allowNewHooks:options.allowNewHooks,oldState,oldHooks,
+              failedDelta:output.runtimeStateDelta,failedSnapshot:output.runtimeStateSnapshot,title:chapter.title,content,reducedControlInput:control,allowNewHooks:options.allowNewHooks,oldState,oldHooks,
               originalValidation:validation,authorityContext:authority,previousProjection:baseline,language:book.language,logger:this.config.logger});
             ({ output, stateFlags } = recovery.kind === "reconciled"
               ? { output: recovery.output, stateFlags: [] }

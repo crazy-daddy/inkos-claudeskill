@@ -6,7 +6,7 @@ import type { BookRules } from "../models/book-rules.js";
 import { buildWriterSystemPrompt } from "./writer-prompts.js";
 import { buildSettlementBaseline, buildSettlerSystemPrompt, buildSettlerUserPrompt } from "./settler-prompts.js";
 import { createSettlementTools, SettlementSelectionSchema, settlementDelta } from "./settler-tool.js";
-import { settleCorrection, type CorrectionTrigger } from "./settler-correction.js";
+import { preissuedChanges, settleCorrection, type CorrectionTrigger } from "./settler-correction.js";
 import { ChapterDraftToolSchema } from "./writer-tool.js";
 import { readBookRules } from "./rules-reader.js";
 import type { ChapterIntent, ChapterMemo, ContextPackage } from "../models/input-governance.js";
@@ -314,6 +314,19 @@ export class WriterAgent extends BaseAgent {
       trigger: input.trigger,
     });
     return this.settledOutput(input, snapshot, settlement, usage);
+  }
+
+  /**
+   * Project a given delta onto the settle baseline, with no model call (a
+   * repair amended by record identity). Hooks the delta created are not in
+   * the baseline, so they are applied as new-hook candidates, as the lean
+   * correction pre-issues them.
+   */
+  async projectDelta(input: SettleChapterStateInput, delta: RuntimeStateDelta): Promise<WriteChapterOutput> {
+    const { snapshot } = await this.loadSettleBaseline(input);
+    const changes = preissuedChanges(delta, snapshot, input.allowNewHooks ?? true);
+    return this.settledOutput(input, snapshot, { postSettlement: "", runtimeStateDelta: { ...delta, ...changes } },
+      { promptTokens: 0, completionTokens: 0, totalTokens: 0 });
   }
 
   private async loadSettleBaseline(input: SettleChapterStateInput): Promise<{ snapshot: RuntimeStateSnapshot; bookRules: BookRules | null }> {
