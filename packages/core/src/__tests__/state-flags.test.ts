@@ -1,0 +1,124 @@
+import { describe, expect, it, vi } from "vitest";
+import type { ValidationResult } from "../agents/state-validator.js";
+import type { WriteChapterOutput } from "../agents/writer.js";
+import type { CurrentStateFact, HookRecord } from "../models/runtime-state.js";
+import type { Observation } from "../models/observation.js";
+import type { RuntimeStateSnapshot } from "../state/state-reducer.js";
+import { savedStateObservations, stateFlagsFrom } from "../pipeline/state-flags.js";
+import { validateChapterTruthPersistence } from "../pipeline/chapter-truth-validation.js";
+
+const fact = (subject: string, predicate: string, validFromChapter: number): CurrentStateFact =>
+  ({ subject, predicate, object: "set", validFromChapter, validUntilChapter: null, sourceChapter: validFromChapter });
+const hook = (hookId: string): HookRecord =>
+  ({ hookId, startChapter: 1, type: "mystery", status: "open", lastAdvancedChapter: 1, expectedPayoff: "Reveal", notes: "" });
+const A = fact("lamp", "state", 2);
+const B = fact("door", "lock", 4);
+const H = hook("harbour-bell");
+
+function snapshot(facts: CurrentStateFact[], hooks: HookRecord[]): RuntimeStateSnapshot {
+  return {
+    manifest: { schemaVersion: 2, language: "en", lastAppliedChapter: 4, projectionVersion: 1 },
+    currentState: { chapter: 4, facts },
+    hooks: { hooks },
+    chapterSummaries: { rows: [] },
+  } as unknown as RuntimeStateSnapshot;
+}
+
+const correction = (targetId: string, reason: string): Observation => ({
+  code: `state-reconciliation:${targetId}`, category: "execution", assessment: "issue", summary: reason, evidence: [],
+  sourceRefs: [{ sourceId: `projection:${targetId}`, quote: JSON.stringify({ id: targetId }) }, { sourceId: "chapter", quote: `Line for ${targetId}.` }],
+});
+const review: Observation = { code: "state-projection-review", category: "execution", assessment: "observation", summary: "An uncertain detail.", evidence: [] };
+const unresolved = (observations: Observation[]): ValidationResult => ({ consistent: false, reconciliationRequired: true, observations });
+
+describe("stateFlagsFrom", () => {
+  it("flags a fact correction by subject, predicate and chapter, and a hook correction by hookId", () => {
+    const fact1 = correction("fact-1", "The door is open.");
+    const hook0 = correction("hook-0", "The bell is not mentioned.");
+    const flags = stateFlagsFrom(unresolved([fact1, hook0]), snapshot([A, B], [H]));
+    expect(flags.map((f) => [f.code, f.scope])).toEqual([
+      ["STATE_RECORD_DISPUTED", `${B.subject} / ${B.predicate} / from chapter ${B.validFromChapter}`],
+      ["STATE_RECORD_DISPUTED", H.hookId],
+    ]);
+    expect(flags.map((f) => f.sourceRefs)).toEqual([fact1.sourceRefs, hook0.sourceRefs]);
+    expect(flags.map((f) => ({ category: f.category, assessment: f.assessment, summary: f.summary, targetHash: f.targetHash })))
+      .toEqual([
+        { category: "execution", assessment: "issue", summary: "The door is open.", targetHash: undefined },
+        { category: "execution", assessment: "issue", summary: "The bell is not mentioned.", targetHash: undefined },
+      ]);
+  });
+
+  it("flags a missing-record correction at chapter scope", () => {
+    expect(stateFlagsFrom(unresolved([correction("missing-state-fact", "A fact is missing.")]), snapshot([A], [])).map((f) => f.scope))
+      .toEqual(["chapter"]);
+  });
+
+  it("flags an unresolved validation with no observations once, at chapter scope", () => {
+    expect(stateFlagsFrom(unresolved([]), snapshot([A], [])).map((f) => ({ code: f.code, scope: f.scope, summary: f.summary })))
+      .toEqual([{ code: "STATE_RECORD_DISPUTED", scope: "chapter", summary: "State reconciliation remains unresolved after recalculation." }]);
+  });
+
+  it("returns no flags for a consistent validation", () => {
+    expect(stateFlagsFrom({ consistent: true, reconciliationRequired: false, observations: [review] }, snapshot([A], []))).toEqual([]);
+  });
+});
+
+describe("savedStateObservations", () => {
+  it("keeps the review observation once and replaces the raw corrections with flags", () => {
+    const validation = unresolved([correction("fact-0", "The lamp is out."), review]);
+    const flags = stateFlagsFrom(validation, snapshot([A], []));
+    const saved = savedStateObservations(validation, flags, "en");
+    expect(saved).toEqual([review, ...flags]);
+    expect(saved.filter((o) => o.code.startsWith("state-reconciliation:") || o.code === "state-validation")).toEqual([]);
+  });
+
+  it("without flags keeps today's list", () => {
+    expect(savedStateObservations(unresolved([]), [], "en").map((o) => o.code)).toEqual(["state-validation"]);
+  });
+});
+
+describe("validateChapterTruthPersistence with state flags", () => {
+  const book = {
+    id: "tide", title: "Tide", genre: "general", platform: "other", status: "active", targetChapters: 8, chapterWordCount: 60,
+    language: "en", createdAt: "2026-12-10T00:00:00.000Z", updatedAt: "2026-12-10T00:00:00.000Z",
+  } as const;
+  const output = (facts: CurrentStateFact[]): WriteChapterOutput => ({
+    chapterNumber: 4, title: "The Light", content: "The keeper lit the lamp.", wordCount: 5, postSettlement: "",
+    runtimeStateDelta: {
+      chapter: 4, factOps: { upsert: [], expire: [] }, hookOps: { upsert: [], mention: [], resolve: [], defer: [] }, newHookCandidates: [],
+    },
+    runtimeStateSnapshot: snapshot(facts, []), updatedState: "state", updatedHooks: "hooks", updatedChapterSummaries: "",
+    runtimeStateApplied: true,
+  } as unknown as WriteChapterOutput);
+  const run = (validate: ReturnType<typeof vi.fn>, settleChapterState: ReturnType<typeof vi.fn>, corrected: WriteChapterOutput) =>
+    validateChapterTruthPersistence({
+      writer: { settleChapterState, settleCorrectionState: vi.fn(async () => corrected) } as never,
+      validator: { validate } as never,
+      book: book as never, bookDir: "/tmp/unused", chapterNumber: 4, title: "The Light", content: "The keeper lit the lamp.",
+      persistenceOutput: output([A]), previousTruth: { oldState: "", oldHooks: "" },
+      reducedControlInput: { chapterIntent: "", contextPackage: { chapter: 4, selectedContext: [] } },
+      language: "en", logWarn: () => undefined,
+    });
+
+  it("applies the lean output flagged unavailable when its validation throws, with no full settle", async () => {
+    const corrected = output([B]);
+    const validate = vi.fn()
+      .mockResolvedValueOnce(unresolved([correction("fact-0", "The lamp is out.")]))
+      .mockRejectedValueOnce(Object.assign(new Error("schema"), { code: "WORKER_SCHEMA_INVALID" }));
+    const settle = vi.fn();
+    const result = await run(validate, settle, corrected);
+    expect(result.persistenceOutput).toEqual({ ...corrected, runtimeStateApplied: true });
+    expect(result.stateFlags.map((f) => f.code)).toEqual(["state-validation-unavailable"]);
+    expect(settle).not.toHaveBeenCalled();
+  });
+
+  it("a reconciled run has no flags and today's observations", async () => {
+    const corrected = output([B]);
+    const validate = vi.fn()
+      .mockResolvedValueOnce(unresolved([correction("fact-0", "The lamp is out.")]))
+      .mockResolvedValueOnce({ consistent: true, reconciliationRequired: false, observations: [review] });
+    const result = await run(validate, vi.fn(), corrected);
+    expect({ flags: result.stateFlags, observations: result.validation.observations, output: result.persistenceOutput })
+      .toEqual({ flags: [], observations: [review], output: corrected });
+  });
+});

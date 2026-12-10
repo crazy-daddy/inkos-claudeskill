@@ -87,19 +87,19 @@ describe("state-flags gate, parts 1, 2, 5: an unresolved new chapter", () => {
     await stub?.close();
   });
 
-  markedGateTest("part1: no pendingStateProjection", () => {
+  gateTest("part1: no pendingStateProjection", () => {
     gateAssertions(() => {
       expect({ pending: entry4?.pendingStateProjection ?? null }).toEqual({ pending: null });
     });
   });
 
-  markedGateTest("part1: lastAppliedChapter is 4", () => {
+  gateTest("part1: lastAppliedChapter is 4", () => {
     gateAssertions(() => {
       expect({ lastApplied: live.manifest.lastAppliedChapter }).toEqual({ lastApplied: 4 });
     });
   });
 
-  markedGateTest("part1: one flag names the full retry's fact-0", () => {
+  gateTest("part1: one flag names the full retry's fact-0", () => {
     gateAssertions(() => {
       // Stored sourceRefs hold the cited lines as their resolved text (models/observation.ts:14 keeps
       // only sourceId and quote), so the cited lines 1–1 are compared as line 1's text.
@@ -110,7 +110,7 @@ describe("state-flags gate, parts 1, 2, 5: an unresolved new chapter", () => {
     });
   });
 
-  markedGateTest("part1: result carries stateFlags", () => {
+  gateTest("part1: result carries stateFlags", () => {
     gateAssertions(() => {
       expect({ flags: (result.value as { stateFlags?: unknown[] } | undefined)?.stateFlags?.length ?? 0 }).toEqual({ flags: 1 });
     });
@@ -135,13 +135,13 @@ describe("state-flags gate, parts 1, 2, 5: an unresolved new chapter", () => {
     });
   });
 
-  markedGateTest("part2: chapter 5 is saved", () => {
+  gateTest("part2: chapter 5 is saved", () => {
     gateAssertions(() => {
       expect({ error: e5Error, saved: index.some((c) => c.number === 5) }).toEqual({ error: null, saved: true });
     });
   });
 
-  markedGateTest("part2: no flag text reaches chapter 5's calls", () => {
+  gateTest("part2: no flag text reaches chapter 5's calls", () => {
     gateAssertions(() => {
       expect({
         sent: chapter5Requests.length > 0,
@@ -169,7 +169,7 @@ describe("state-flags gate, part 2: a count-2 run", () => {
     await stub?.close();
   });
 
-  markedGateTest("part2: a count-2 run saves 4 and 5, 4 flagged", () => {
+  gateTest("part2: a count-2 run saves 4 and 5, 4 flagged", () => {
     gateAssertions(() => {
       expect({ saved: index2.map((c) => c.number), flagged4: stateFlags(entry(index2, 4)).length }).toEqual({ saved: [1, 2, 3, 4, 5], flagged4: 1 });
     });

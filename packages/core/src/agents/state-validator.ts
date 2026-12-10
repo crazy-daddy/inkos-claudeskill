@@ -11,7 +11,7 @@ import { isDeepStrictEqual } from 'node:util';
 type ProjectionStates = Pick<RuntimeStateSnapshot,'currentState'|'hooks'>;
 
 /** Every proposed record, with its baseline twin; ids index the full proposed lists. */
-function projectionTargets(previous:ProjectionStates,proposed:ProjectionStates) {
+export function projectionTargets(previous:ProjectionStates,proposed:ProjectionStates) {
   return [
     ...proposed.currentState.facts.map((after,index)=>({
       id:`fact-${index}`,kind:'state',
