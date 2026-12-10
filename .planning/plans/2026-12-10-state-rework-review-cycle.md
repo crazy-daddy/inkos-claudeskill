@@ -66,7 +66,7 @@ Engine gate files: `packages/core/src/__tests__/state-rework-gate.flow.test.ts` 
 - Spec wording: "A correction keyed to a record's identity still resolves after the proposed list is reordered. Planted: positional ids."
 - Runs through: exists today (`stateFlagsFrom`, `state-flags.ts:63`). Written by Task 1.
 - Test: marked `w2p3: flag names B after reorder` (unit, in the gate file): build the correction observation exactly as `validateProjection` records it for `fact-1` of the list `[A,B]` (code `state-reconciliation:fact-1`, first sourceRef `{sourceId:"projection:fact-1",quote:JSON.stringify(target B)}`), validation `{consistent:false,reconciliationRequired:true,observations:[it]}`, proposed snapshot with facts `[B,A]`; `expect(stateFlagsFrom(validation, proposed, "en").map(f=>f.scope)).toEqual(["tower / door / from chapter 4"])`.
-- Fails today with: (Task 1 records) expected `["lamp / state / from chapter 4"]`.
+- Fails today with: `expected [ 'lamp / state / from chapter 4' ] to deeply equal [ 'tower / door / from chapter 4' ]` (Task 1, 8443238).
 - Planted violation: resolve by position.
 - Differs: no.
 
@@ -79,6 +79,7 @@ Engine gate files: `packages/core/src/__tests__/state-rework-gate.flow.test.ts` 
   - `w2p4: contains the original correction`: `expect(text.includes("Gate reason 1")).toBe(true)`
   - `w2p4: omits records passed unchanged`: `expect(text.includes('"subject":"tower"')).toBe(false)`
 - Planted violation (for the unmarked one): drop changed targets from the scoped prompt.
+- Fails today with (Task 1): `contains the original correction`: `expected false to be true`; `omits records passed unchanged`: `expected true to be false`. Planted for the unmarked test (targets filtered to `[]`): fails, seen.
 - Differs: no.
 
 #### Part 2.5: stale-fact sweep lists the facts the chapter touches
@@ -89,6 +90,7 @@ Engine gate files: `packages/core/src/__tests__/state-rework-gate.flow.test.ts` 
   - `w2p5: lists the 3 facts with the instruction`: `expect({head:block.includes("head keeper"),tired:block.includes("tired"),two:block.includes('"two"'),instruction:block.includes("keep it, expire it or replace it")}).toEqual({head:true,tired:true,two:true,instruction:true})`
   - `w2p5: no unnamed subject` : `expect({block:block!=="",orchard:block.includes("orchard")}).toEqual({block:true,orchard:false})`
 - Planted violation: list every active fact.
+- Fails today with (Task 1): `expected { head: false, tired: false, …(2) } to deeply equal { head: true, tired: true, …(2) }`; `expected { block: false, orchard: false } to deeply equal { block: true, orchard: false }`.
 - Differs: no.
 
 #### Part 2.6: `write sync --brief` reaches the settler
@@ -96,6 +98,7 @@ Engine gate files: `packages/core/src/__tests__/state-rework-gate.flow.test.ts` 
 - Spec wording: "`inkos write sync <book> <n> --brief \"X\"`: the settler prompt contains `X`."
 - Runs through: exists today: `PipelineRunner` with `externalContext: "X"` (what `--brief` sets, `write.ts:320`), `resyncChapterStateAndAudit(BOOK_ID, 4)` on `seedBookAtChapter3(root,{pendingChapter4:true})`. Written by Task 1.
 - Test: marked `w2p6: brief in sync settle`: `expect(JSON.stringify(firstSettleRequest.messages).includes("GATE-BRIEF-X")).toBe(true)`.
+- Fails today with (Task 1): `expected false to be true`.
 - Differs from the spec wording: yes, runner seam instead of the CLI (the CLI mapping exists today).
 
 #### Part 2.7: a repair leaves uncorrected records byte-identical
@@ -104,6 +107,7 @@ Engine gate files: `packages/core/src/__tests__/state-rework-gate.flow.test.ts` 
 - Runs through: exists today. Written by Task 1.
 - Test: `scriptSettles([{facts:[A,B]},{facts:[A',{subject:"tower",predicate:"door",object:"open"}]}])` (the repair rewrites B and does not keep its receipt), `scriptValidations([[{targetId:"fact-0"}],[]])`; write chapter 4; `bFirst` = B in the first settle's proposed snapshot (read from the first validation request's targets JSON), `bApplied` = the `tower/door` fact in `story/state` after the save. Marked `w2p7: B byte-identical`: `expect(JSON.stringify(bApplied)).toBe(JSON.stringify(bFirst))`.
 - Planted violation: apply the repair's delta as returned.
+- Fails today with (Task 1): `expected '{"subject":"tower","predicate":"door"…' to be '{"subject":"tower","predicate":"door"…'` (applied `open`, first `shut`).
 - Differs: no.
 
 ### Spec wave 3
@@ -219,13 +223,13 @@ Engine gate files: `packages/core/src/__tests__/state-rework-gate.flow.test.ts` 
   - `seedBookAtChapter3(root, { pendingChapter4?: boolean; facts?: Array<{subject;predicate;object}> })` — `facts` go into chapter 3's delta as upserts.
   - Test helpers in the gate file: `firstSettleRequest(stub, chapterMarker)`, `validationRequests(stub)`.
 
-- [ ] Verify the precondition: `git merge-base --is-ancestor ea35e6d origin/claude/token-usage-cc`; on failure write a Block and stop.
-- [ ] Extend the helper as in Produces; run wave 1 gate file and `chapter-token-usage.flow.test.ts`; expect unchanged results.
-- [ ] Write the gate tests of parts 2.3, 2.4, 2.5, 2.6, 2.7 as written in "Goal gate", quoting each part's spec sentence above its tests.
-- [ ] Run `pnpm --filter @actalk/inkos-core exec vitest run src/__tests__/state-rework-gate.flow.test.ts`; expect every marked test XFAIL (red inside its zone) and `w2p4: contains the repaired record` PASS. Record each failing line under "Fails today with" in the plan.
-- [ ] Plant: for `w2p4: contains the repaired record`, filter the second validation's targets to `[]` locally; see it fail; revert.
-- [ ] On Ruling Q1 "retire": delete wave 1 part 5's golden test; on "re-capture": leave it and mark it with a note that Task 17 replaces it (it fails from Task 3 on; record in Blocks as expected).
-- [ ] Commit.
+- [x] Verify the precondition: `git merge-base --is-ancestor ea35e6d origin/claude/token-usage-cc`; on failure write a Block and stop.
+- [x] Extend the helper as in Produces; run wave 1 gate file and `chapter-token-usage.flow.test.ts`; expect unchanged results.
+- [x] Write the gate tests of parts 2.3, 2.4, 2.5, 2.6, 2.7 as written in "Goal gate", quoting each part's spec sentence above its tests.
+- [x] Run `pnpm --filter @actalk/inkos-core exec vitest run src/__tests__/state-rework-gate.flow.test.ts`; expect every marked test XFAIL (red inside its zone) and `w2p4: contains the repaired record` PASS. Record each failing line under "Fails today with" in the plan.
+- [x] Plant: for `w2p4: contains the repaired record`, filter the second validation's targets to `[]` locally; see it fail; revert.
+- [x] On Ruling Q1 "retire": delete wave 1 part 5's golden test; on "re-capture": leave it and mark it with a note that Task 17 replaces it (it fails from Task 3 on; record in Blocks as expected).
+- [x] Commit.
 
 ### Task 2: Record identity of a correction
 
