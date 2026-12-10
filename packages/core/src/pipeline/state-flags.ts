@@ -24,6 +24,19 @@ export function stateNotes(observations: ReadonlyArray<Observation>): Observatio
   return observations.filter((o) => o.code === STATE_NOTE_CODE && o.scope !== undefined);
 }
 
+/**
+ * The final validation with the first validation's notes added, for a result
+ * of the scoped re-check after a repair: that re-check shows only what the repair touched, so a note on an
+ * untouched record cannot come back. Notes on records the first validation
+ * corrected, and records the final validation already notes, are left out.
+ */
+export function withFirstValidationNotes(first: ValidationResult, final: ValidationResult): ValidationResult {
+  const corrected = new Set(first.observations.filter((o) => o.code.startsWith(CORRECTION_PREFIX)).map(recordScope));
+  const noted = new Set(stateNotes(final.observations).map((o) => o.scope));
+  const carried = stateNotes(first.observations).filter((o) => !corrected.has(o.scope!) && !noted.has(o.scope));
+  return carried.length === 0 ? final : { ...final, observations: [...final.observations, ...carried] };
+}
+
 /** Codes of the observations that flag a chapter's state records. */
 export const STATE_FLAG_CODES: ReadonlySet<string> = new Set([STATE_RECORD_DISPUTED, STATE_VALIDATION_UNAVAILABLE]);
 

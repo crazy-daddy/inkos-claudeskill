@@ -58,12 +58,15 @@ export type SettlementRetryResult =
     readonly kind: "reconciled";
     readonly output: WriteChapterOutput;
     readonly validation: ValidationResult;
+    /** The validation is the scoped re-check after the lean repair (it shows only what the repair touched). */
+    readonly repairRecheck?: boolean;
   }
   | {
     readonly kind: "unresolved";
     readonly output: WriteChapterOutput;
     readonly validation: ValidationResult;
     readonly observations: ReadonlyArray<Observation>;
+    readonly repairRecheck?: boolean;
   };
 
 /**
@@ -98,8 +101,9 @@ export async function reconcileChapterStateAfterReview(
   const lean = await correctionAttempt(params, feedback);
   const corrected = lean && await amendedRepair(params, lean);
   if (corrected) {
-    const check = await validateRetry(params, corrected, repairRecheck(params));
-    if (check.result.kind === "reconciled" || check.validatorFailed) return check.result;
+    const repair = repairRecheck(params);
+    const check = await validateRetry(params, corrected, repair);
+    if (check.result.kind === "reconciled" || check.validatorFailed) return { ...check.result, repairRecheck: repair !== undefined };
   }
   params.logWarn?.({
     zh: `第${params.chapterNumber}章的精简修正未通过，改为完整结算`,

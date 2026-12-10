@@ -48,6 +48,8 @@ it('binds reconciliation to proposed records and rechecks the repaired snapshot 
     expect(validationInputs.map(input=>Object.fromEntries([...input.targets.filter((t:any)=>t.active).map((t:any)=>[t.after.subject,t.after.object]),...(input.unchangedActive??[]).map((f:any)=>[f.subject,f.object])]))).toEqual([
       {Nina:'gallery',key:'pocket'},{Nina:'gallery',key:'pocket'},{Nina:'gallery',key:'pocket'},{Nina:'hall',key:'desk'},
     ]);
+    // Calls 1–3 list unchanged active facts; call 4, the re-check after the repair, lists only what the repair touched.
+    expect(validationInputs.map(input=>'unchangedActive' in input)).toEqual([true,true,true,false]);
     expect(JSON.parse(requests[1].messages.find((m:any)=>m.role==='tool').content)).toMatchObject({code:'STATE_CORRECTION_TARGET_INVALID'});
     expect(settleChapterState).not.toHaveBeenCalled();
     expect(settleCorrectionState).toHaveBeenCalledTimes(1);

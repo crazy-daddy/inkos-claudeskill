@@ -247,8 +247,33 @@ describe("StateValidatorAgent re-check after a repair", () => {
         .validate("The keeper lit the lamp.", 5, "", "", "", "", "en", { projection: { previous, proposed, repair: { rejected, corrections: [correction] } } });
       const input = JSON.parse(requests[0]!.messages.find(m => m.role === "user")!.content);
       expect({ ids: input.targets.map((t: { id: string }) => t.id), removed: input.removedRecords, original: input.originalCorrections, unchanged: "unchangedActive" in input })
-        .toEqual({ ids: ["fact-0"], removed: ["gate / state / from chapter 5"], original: [{ record: "lamp / state / from chapter 5", summary: "The lamp is lit in line 1." }], unchanged: false });
+        .toEqual({ ids: ["fact-0"], removed: ["gate / state / from chapter 5"], original: [{ record: "lamp / state / from chapter 5", targetId: "fact-0", summary: "The lamp is lit in line 1." }], unchanged: false });
       expect(JSON.stringify(requests[0]!.messages).includes("This is a re-check after a repair.")).toBe(true);
+    } finally {
+      server.closeAllConnections();
+      await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+    }
+  });
+
+  it("still lists a corrected record the repair left unchanged, and gives its id with the correction", async () => {
+    const requests: Array<{ messages: Array<{ role: string; content: string }> }> = [];
+    const server = createServer(async (req, res) => {
+      const chunks: Buffer[] = [];
+      for await (const chunk of req) chunks.push(chunk as Buffer);
+      requests.push(JSON.parse(Buffer.concat(chunks).toString("utf8")));
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ choices: [{ finish_reason: "tool_calls", message: { tool_calls: [{ id: "c1", type: "function", function: { name: "submit_state_validation", arguments: JSON.stringify({ correctionIds: [], observations: "" }) } }] } }] }));
+    });
+    server.listen(0, "127.0.0.1");
+    await once(server, "listening");
+    try {
+      const client = createLLMClient({ service: "custom", provider: "openai", configSource: "studio", model: "fixture", apiKey: "fixture", baseUrl: `http://127.0.0.1:${(server.address() as { port: number }).port}/v1`, apiFormat: "chat", stream: false, thinkingBudget: 0 });
+      const same = { currentState: { chapter: 5, facts: rejected.currentState.facts.slice(0, 2) }, hooks: { hooks: [] } };
+      await new StateValidatorAgent({ client, model: "fixture", projectRoot: "/tmp" })
+        .validate("The keeper lit the lamp.", 5, "", "", "", "", "en", { projection: { previous, proposed: same, repair: { rejected: same, corrections: [correction] } } });
+      const input = JSON.parse(requests[0]!.messages.find(m => m.role === "user")!.content);
+      expect({ ids: input.targets.map((t: { id: string }) => t.id), original: input.originalCorrections })
+        .toEqual({ ids: ["fact-0"], original: [{ record: "lamp / state / from chapter 5", targetId: "fact-0", summary: "The lamp is lit in line 1." }] });
     } finally {
       server.closeAllConnections();
       await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));

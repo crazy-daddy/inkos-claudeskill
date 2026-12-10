@@ -29,6 +29,12 @@ describe("buildTouchedFactsBlock (stale-fact sweep)", () => {
       .toEqual({ heading: true, instruction: true, keeper: true, orchard: false });
   });
 
+  it("matches English subjects as whole words only", () => {
+    const al = [fact("Al", "mood", "calm")].map((f, index) => ({ fact: f, index }));
+    expect(buildTouchedFactsBlock(al, 5, "It was also raining.", "en")).toBe("");
+    expect(buildTouchedFactsBlock(al, 5, "Al lit the lamp.", "en")).toContain('"object":"calm"');
+  });
+
   it("is empty when the text names no subject", () => {
     expect(buildTouchedFactsBlock(facts, 5, "Rain fell on the sea.", "en")).toBe("");
   });

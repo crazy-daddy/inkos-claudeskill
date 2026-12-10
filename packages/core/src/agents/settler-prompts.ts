@@ -80,11 +80,17 @@ const TOUCHED_FACTS = {
   },
 } as const;
 
+/** Whether `text` names `subject` as a whole word or phrase, ignoring case ("Al" does not match "also"). */
+function namesWord(text: string, subject: string): boolean {
+  const escaped = subject.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return new RegExp(`(^|[^\\p{L}\\p{N}])${escaped}($|[^\\p{L}\\p{N}])`, "iu").test(text);
+}
+
 /**
  * Stale-fact sweep (spec wave 2, Q11): the active baseline facts whose subject
  * the chapter text names, with the keep/expire/replace instruction; "" when
- * none. English subjects match case-insensitively; Chinese ones as plain
- * substrings of the original text.
+ * none. English subjects match as whole words, ignoring case; Chinese ones
+ * as plain substrings of the original text.
  */
 export function buildTouchedFactsBlock(
   baselineFacts: ReadonlyArray<{ fact: CurrentStateFact; index: number }>,
@@ -92,11 +98,10 @@ export function buildTouchedFactsBlock(
   content: string,
   language: "zh" | "en",
 ): string {
-  const text = language === "en" ? content.toLowerCase() : content;
   const touched = baselineFacts.filter(({ fact }) => {
     const subject = fact.subject.trim();
     if (!subject || !isActiveFact(fact, chapterNumber - 1)) return false;
-    return text.includes(language === "en" ? subject.toLowerCase() : subject);
+    return language === "en" ? namesWord(content, subject) : content.includes(subject);
   });
   if (touched.length === 0) return "";
   const { heading, instruction } = TOUCHED_FACTS[language];
