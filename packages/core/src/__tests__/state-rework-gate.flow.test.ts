@@ -147,14 +147,14 @@ describe("state rework gate, part 2.5: stale-fact sweep", () => {
     await stub?.close();
   });
 
-  markedGateTest("w2p5: lists the 3 facts with the instruction", () => {
+  gateTest("w2p5: lists the 3 facts with the instruction", () => {
     gateAssertions(() => {
       expect({ head: block.includes("head keeper"), tired: block.includes("tired"), two: block.includes('"two"'), instruction: block.includes("keep it, expire it or replace it") })
         .toEqual({ head: true, tired: true, two: true, instruction: true });
     });
   });
 
-  markedGateTest("w2p5: no unnamed subject", () => {
+  gateTest("w2p5: no unnamed subject", () => {
     gateAssertions(() => {
       expect({ block: block !== "", orchard: block.includes("orchard") }).toEqual({ block: true, orchard: false });
     });

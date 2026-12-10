@@ -4,7 +4,7 @@ import {renderChapterDocument} from '../utils/chapter-document.js';
 import type { BookConfig } from "../models/book.js";
 import type { BookRules } from "../models/book-rules.js";
 import { buildWriterSystemPrompt } from "./writer-prompts.js";
-import { buildSettlementBaseline, buildSettlerSystemPrompt, buildSettlerUserPrompt } from "./settler-prompts.js";
+import { buildSettlementBaseline, buildSettlerSystemPrompt, buildSettlerUserPrompt, buildTouchedFactsBlock } from "./settler-prompts.js";
 import { createSettlementTools, SettlementSelectionSchema, settlementDelta } from "./settler-tool.js";
 import { preissuedChanges, settleCorrection, type CorrectionTrigger } from "./settler-correction.js";
 import { ChapterDraftToolSchema } from "./writer-tool.js";
@@ -411,7 +411,7 @@ export class WriterAgent extends BaseAgent {
       validationFeedback: params.validationFeedback,
       language: resolvedLang,
       knownLooseEnds: params.knownLooseEnds,
-    }) + baseline.text;
+    }) + baseline.text + buildTouchedFactsBlock(baseline.baselineFacts, params.chapterNumber, params.content, resolvedLang);
     const knownHookIds = new Set(params.baselineSnapshot.hooks.hooks.map((hook) => hook.hookId));
     const settlement = createSettlementTools(knownHookIds, params.allowNewHooks ?? true, baseline.baselineFacts);
     let changes!: ReturnType<typeof settlement.selectedChanges>;
