@@ -326,17 +326,44 @@ describe("state-flags gate, part 4a: revise", () => {
     await stub?.close();
   });
 
-  markedGateTest("part4a: the revised projection is applied", () => {
+  gateTest("part4a: the revised projection is applied", () => {
     gateAssertions(() => {
       expect({ error: reviseError, pending: entry4?.pendingStateProjection ?? null, rope: live.currentState.facts.some((f) => f.subject === "rope") })
         .toEqual({ error: null, pending: null, rope: true });
     });
   });
 
-  markedGateTest("part4a: the revise is flagged", () => {
+  gateTest("part4a: the revise is flagged", () => {
     gateAssertions(() => {
       expect(stateFlags(entry4).map((f) => f.scope)).toEqual(["rope / state / from chapter 4"]);
     });
+  });
+});
+
+describe("a disputed revise of an older chapter", () => {
+  let stub: ModelStub;
+  let observed: { code: string | undefined; flagged: boolean; lastApplied: number };
+
+  beforeAll(async () => {
+    stub = await startModelStub();
+    const root = await tempRoot();
+    const { bookDir, state } = await seedBookAtChapter3(root);
+    const runner = gateRunner(root, stub);
+    await caught(() => runner.writeNextChapter(BOOK_ID));
+    stub.disputeValidations(4);
+    await caught(() => reviseLastLine(root, runner, 3));
+    vi.restoreAllMocks();
+    const entry3 = entry(await state.loadChapterIndex(BOOK_ID), 3);
+    const live = await loadRuntimeStateSnapshot(bookDir);
+    observed = { code: entry3?.pendingStateProjection?.code, flagged: stateFlags(entry3).length > 0, lastApplied: live.manifest.lastAppliedChapter };
+  }, 120_000);
+
+  afterAll(async () => {
+    await stub?.close();
+  });
+
+  it("an older chapter's disputed revise keeps its pending mark and carries flags", () => {
+    expect(observed).toEqual({ code: "STATE_PROJECTION_SOURCE_CHANGED", flagged: true, lastApplied: 4 });
   });
 });
 

@@ -59,8 +59,8 @@ import { WorkManifestSchema, type WorkManifest } from "../harness/contracts.js";
 import { syncWorkSourceArtifacts, captureWorkSourceState, changedWorkSourcePaths } from "../harness/source-sync.js";
 import { reviewChapterDraft } from "./chapter-review.js";
 import { firstPendingChapterProjection, projectionRecovery, replayChapterProjections } from "./chapter-projection-replay.js";
-import { preserveCanonicalRuntimeState, validateChapterTruthPersistence } from "./chapter-truth-validation.js";
-import { savedStateObservations } from "./state-flags.js";
+import { validateChapterTruthPersistence } from "./chapter-truth-validation.js";
+import { applyFlaggedProjection, savedStateObservations } from "./state-flags.js";
 import { loadPersistedPlan, relativeToBookDir, savePersistedPlan } from "./persisted-governed-plan.js";
 import { selectBookReferenceContext } from "../references/reference-context.js";
 import type { ActivatedSkillGuidance } from "../agent/skill-tool.js";
@@ -185,6 +185,8 @@ export interface ReviseResult {
   readonly changed: boolean;
   readonly observations: ReadonlyArray<Observation>;
   readonly lengthTelemetry?: LengthTelemetry;
+  /** Flags of a revise whose state stayed disputed; present only when non-empty. */
+  readonly stateFlags?: ReadonlyArray<Observation>;
 }
 
 export interface ImportChaptersInput {
@@ -1079,7 +1081,7 @@ export class PipelineRunner {
           reason:'The scope- and length-checked revision is saved but not published. Retry continues its story-state projection and review without regenerating prose while the original source, author request and story authority are unchanged.'}});
         throw error;
       });
-      const settledRevision = settled.recovery === "unresolved" ? await preserveCanonicalRuntimeState({bookDir,language},settled.output) : settled.output;
+      const { output: settledRevision, stateFlags } = settled.recovery === "unresolved" ? applyFlaggedProjection(settled.output, settled.validation, language) : { output: settled.output, stateFlags: [] as Observation[] };
       const stateValidation = settled.validation;
       const postRevision = await this.collectReviewObservations({
         auditor,
@@ -1095,11 +1097,13 @@ export class PipelineRunner {
       });
       const postRevisionObservations = [
         ...postRevision.observations,
-        ...(stateValidation.observations.length > 0
-          ? stateValidation.observations
-          : !stateValidation.consistent || stateValidation.reconciliationRequired
-            ? [unresolvedStateObservation(language)]
-            : []),
+        ...(settled.recovery === "unresolved"
+          ? savedStateObservations(stateValidation, stateFlags, language)
+          : stateValidation.observations.length > 0
+            ? stateValidation.observations
+            : !stateValidation.consistent || stateValidation.reconciliationRequired
+              ? [unresolvedStateObservation(language)]
+              : []),
       ];
       const revisionBaseCount = countChapterLength(content, lengthSpec.countingMode);
       const lengthTelemetry = this.buildLengthTelemetry({
@@ -1124,6 +1128,7 @@ export class PipelineRunner {
       if (!existingFile) {
         throw new Error(`Chapter ${targetChapter} file not found in ${chaptersDir} (expected filename starting with ${paddedNum})`);
       }
+      if (stateFlags.length > 0) this.throwIfOperationAborted();
       if (changed) await archiveChapterVersion(bookDir, targetChapter, content, "revision");
       const reviseLang = book.language;
 
@@ -1206,6 +1211,7 @@ export class PipelineRunner {
         reviewedContentHash:postRevision.reviewedContentHash,
         lengthTelemetry,
         ...(chapterLengthDelivery(revisedCount,lengthSpec)?{delivery:chapterLengthDelivery(revisedCount,lengthSpec)}:{}),
+        ...(stateFlags.length > 0 ? { stateFlags } : {}),
       };
     } finally {
       await releaseLock();

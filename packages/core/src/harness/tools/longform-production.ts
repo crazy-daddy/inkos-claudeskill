@@ -313,6 +313,7 @@ export function createReviseChapterTool(
             observations: result.observations,
             reviewedChapters:result.reviewedContentHash?[{chapterNumber:result.chapterNumber,contentHash:result.reviewedContentHash}]:[],
             ...(result.delivery?{delivery:result.delivery}:{}),
+            ...(result.stateFlags ? { stateFlags: result.stateFlags } : {}),
             skillIds: skills.map((skill) => skill.skill.id),
           },
         );
