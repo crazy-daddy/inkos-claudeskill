@@ -20,7 +20,7 @@ Naming: "spec wave 1" is the spec's unblock. This plan builds it in two **build 
   - `write sync` results name the flagged chapters in a list `flaggedChapters` (present only when one is flagged), because one sync can replay several chapters. Planned as always present; made optional to leave an existing replay test untouched.
   - A test-stub fix: the gate's fake reviewer cited the chapter under the wrong source name, so the "flags survive sync's review" check could never have passed. Fixed in the stub; no assertion changed.
 - **Blocked:** nothing.
-- **Review:** final review found no code problem; two record gaps (now written below) and four small CLI notes (one fixed, the rest under Open). 4 mechanisms checked, all 4 found by the review itself.
+- **Review:** ready after one re-review. No code problem; two record gaps (now written in the plan) and four small CLI notes (one fixed, the rest under Open). The review checked 4 unnamed mechanisms; 1 (the test-stub fix) it found that the build had not listed.
 - **Next:** measure chapters 18–22 on the cc branch (all-Opus); merge the usage-line fix branch into cc first if you want it in the run. Spec waves 2–3 get planned after the measurement, after answering Decide.
 
 ## Rulings
@@ -367,7 +367,7 @@ Checks: engine `pnpm build && pnpm typecheck && pnpm test && pnpm test:flows`: p
 Fallbacks fired: row 5 (busy lock) held as assumed; none fired.
 Blocks: none
 Deviations from the plan: `flaggedChapters` optional (keeps an existing test unchanged); part 3 abort planted violation needs both stops removed.
-Review: final review, verdict after records written: see re-review below; rejected findings: none.
+Review: ready after 1 re-review cycle (majors were record gaps, now written; one CLI minor fixed in b09aaae); rejected findings: none. Remaining minors (Open): stub falls back to `chapter` silently when no `chapter-<n>` id is found; older-chapter revise warning; show-models legacy key; status --chapters scope.
 Needs the operator: Decide 1 (cc fixture counts), Decide 2 (older-chapter revise warning wording).
 
 ## Later waves
