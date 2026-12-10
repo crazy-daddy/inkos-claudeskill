@@ -242,6 +242,7 @@ export function createWriteChaptersTool(
             wordCount: result.wordCount,
             observations: result.review.observations,
             ...(result.pendingStateProjection ? {pendingStateProjection:result.pendingStateProjection} : {}),
+            ...(result.stateFlags ? { stateFlags: result.stateFlags } : {}),
             ...(result.contextTrace ? { contextTrace: result.contextTrace } : {}),
           })),
         });

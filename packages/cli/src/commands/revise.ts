@@ -8,6 +8,7 @@ import {
   type ReviseMode,
 } from "@actalk/inkos-core";
 import { loadConfig, buildPipelineConfig, findProjectRoot, resolveBookId, log, logError, resolveCliProfileSkills } from "../utils.js";
+import { warnStateFlags } from "../state-flag-warning.js";
 import {
   formatNotifyCommandTitle,
   formatNotifyFailureBody,
@@ -72,7 +73,9 @@ export const reviseCommand = new Command("revise")
         readonly wordCount: number;
         readonly changed: boolean;
         readonly observations: ReadonlyArray<unknown>;
+        readonly stateFlags?: ReadonlyArray<unknown>;
       };
+      warnStateFlags(bookId, [{ chapterNumber: result.chapterNumber, stateFlags: result.stateFlags }]);
 
       if (opts.json) {
         log(JSON.stringify(result, null, 2));

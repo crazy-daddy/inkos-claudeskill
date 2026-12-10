@@ -20,6 +20,7 @@ import {
   type CliLanguage,
 } from "../localization.js";
 import { sendCommandNotification } from "../notify-helper.js";
+import { warnStateFlags } from "../state-flag-warning.js";
 
 export const autoCommand = new Command("auto")
   .description("Auto-write chapters until the book reaches a target chapter number: auto [book-id] <target-chapter>")
@@ -97,8 +98,10 @@ export const autoCommand = new Command("auto")
           readonly title: string;
           readonly wordCount: number;
           readonly observations: ReadonlyArray<Observation>;
+          readonly stateFlags?: ReadonlyArray<Observation>;
         }>;
       } | undefined)?.chapters ?? [])];
+      warnStateFlags(bookId, results);
 
       if (!opts.json) {
         for (const result of results) {
