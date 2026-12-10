@@ -52,6 +52,15 @@ function stateNoteFrom(correction:Observation):Observation {
     summary:correction.summary,evidence:[],...(correction.sourceRefs?{sourceRefs:correction.sourceRefs}:{})};
 }
 
+/** Blocking corrections stay corrections; notes become scoped observations; the free-text report follows. */
+function projectionResult(corrections:ReadonlyArray<Observation>,notes:WeakSet<Observation>,report:string):ValidationResult {
+  const blocking=corrections.filter(correction=>!notes.has(correction));
+  const observations:Observation[]=[...blocking,...corrections.filter(correction=>notes.has(correction)).map(stateNoteFrom),...(report.trim()?[{
+    code:'state-projection-review',category:'execution' as const,assessment:'observation' as const,summary:report,evidence:[],
+  }]:[])];
+  return {observations,consistent:blocking.length===0,reconciliationRequired:blocking.length>0};
+}
+
 export interface ValidationResult {
   readonly failureCode?: string;
   readonly observations: ReadonlyArray<Observation>;
@@ -74,7 +83,7 @@ export interface StateValidationAuthorityContext {
   };
 }
 
-const REPAIR_RECHECK = 'This is a re-check after a repair. targets lists only the records the repair changed; originalCorrections are the corrections it answered. Record an original correction again only if the repaired records still do not settle it.';
+const REPAIR_RECHECK = 'This is a re-check after a repair. targets lists only the records the repair changed and the records the corrections named; originalCorrections are the corrections it answered. Record an original correction again only if the repaired records still do not settle it.';
 
 type Target = ReturnType<typeof projectionTargets>[number];
 
@@ -84,19 +93,26 @@ function targetIdentity(target:Target):RecordIdentity {
 
 /**
  * What the validator reads on a re-check after a repair: the targets the
- * repair changed or added (ids still index the full proposed list), the
- * records it removed, and the corrections it answered.
+ * repair changed or added, plus each corrected record as now proposed, so an
+ * unchanged corrected record can be named again (ids still index the full
+ * proposed list); the records it removed; and the corrections it answered,
+ * each with the id of its record when the proposal still holds it.
  */
 function repairTargets(targets:ReadonlyArray<Target>,repair:NonNullable<NonNullable<StateValidationAuthorityContext['projection']>['repair']>) {
   const rejected=projectionTargets(repair.rejected,repair.rejected);
-  const twin=(target:Target)=>rejected.find(item=>sameIdentity(targetIdentity(item),targetIdentity(target)));
+  const same=(a:Target,b:Target)=>sameIdentity(targetIdentity(a),targetIdentity(b));
+  const corrected=repair.corrections.map(correction=>{
+    const identity=correctionIdentity(correction);
+    const known=identity===undefined||typeof identity==='string'?undefined:identity;
+    return {correction,identity:known,target:known&&targets.find(target=>sameIdentity(targetIdentity(target),known))};
+  });
+  const changed=(target:Target)=>{const before=rejected.find(item=>same(item,target));return !before||!isDeepStrictEqual(before.after,target.after);};
   return {
-    targets:targets.filter(target=>{const before=twin(target);return !before||!isDeepStrictEqual(before.after,target.after);}),
-    removedRecords:rejected.filter(item=>!targets.some(target=>sameIdentity(targetIdentity(item),targetIdentity(target)))).map(item=>identityLabel(targetIdentity(item))),
-    originalCorrections:repair.corrections.map(correction=>{
-      const identity=correctionIdentity(correction);
-      return {record:identity===undefined||typeof identity==='string'?'chapter':identityLabel(identity),summary:correction.summary};
-    }),
+    targets:targets.filter(target=>changed(target)||corrected.some(item=>item.target===target)),
+    removedRecords:rejected.filter(item=>!targets.some(target=>same(item,target))).map(item=>identityLabel(targetIdentity(item))),
+    originalCorrections:corrected.map(({correction,identity,target})=>({
+      record:identity?identityLabel(identity):'chapter',...(target?{targetId:target.id}:{}),summary:correction.summary,
+    })),
   };
 }
 
@@ -237,11 +253,7 @@ ${chapterContent}`;
         return result;
       },
     },{maxTokens:Math.min(8192,this.ctx.client.defaults.maxTokens),professionalGuidance:false});
-    const blocking=corrections.filter(correction=>!notes.has(correction));
-    const observations:Observation[]=[...blocking,...corrections.filter(correction=>notes.has(correction)).map(stateNoteFrom),...(result.observations.trim()?[{
-      code:'state-projection-review',category:'execution' as const,assessment:'observation' as const,summary:result.observations,evidence:[],
-    }]:[])];
-    return {observations,consistent:blocking.length===0,reconciliationRequired:blocking.length>0};
+    return projectionResult(corrections,notes,result.observations);
   }
 
   private buildAuthorityContextBlock(authorityContext?: StateValidationAuthorityContext): string {
