@@ -15,7 +15,7 @@ import {
   createWorkManifest,
   saveWorkManifest,
 } from "@actalk/inkos-core";
-import { gateAssertions, gateTest } from "./helpers/gate.js";
+import { gateAssertions, gateTest, markedGateTest } from "./helpers/gate.js";
 import { argValue, installFakeClaude, readFakeLog, type FakeInvocation, type FakeScriptEntry } from "./helpers/fake-claude.js";
 
 const testDir = dirname(fileURLToPath(import.meta.url));
@@ -525,5 +525,98 @@ describe("doctor on a claude-code project", () => {
 
   it("sends nothing to the HTTP endpoint", () => {
     expect(project.tripwireRequests()).toEqual([]);
+  });
+});
+
+// State-flags goal gate, part 7 (spec 2026-12-10-state-reconciliation-review-cycle-design.md, wave 1).
+const SF_CHAPTER = "The witness closed the ledger.\n\nShe took the key and left the room without a word.";
+const sfSettle = (subject: string | null, keep = 1): FakeScriptEntry => ({
+  when: { tool: "submit_runtime_state_delta" },
+  responses: [
+    ...(subject ? [{ toolCalls: [{ name: "record_chapter_fact", args: { subject, predicate: "state", object: "set" } }] }] : []),
+    { toolCalls: [{ name: "submit_runtime_state_delta", args: {
+      postSettlement: "The witness left.", title: "The Key", characters: "The witness", events: "The witness left with the key.",
+      stateChanges: "The key left the room.", hookActivity: "none", mood: "quiet", chapterType: "departure", changeIds: subject ? [keep] : [],
+    } }] },
+  ],
+});
+const sfValidation = (dispute: boolean): FakeScriptEntry => ({
+  when: { tool: "submit_state_validation" },
+  responses: dispute
+    ? [
+      { toolCalls: [{ name: "record_state_correction", args: { targetId: "fact-0", reason: "The record contradicts line 1.", sourceRefs: [{ sourceId: "chapter", startLine: 1, endLine: 1 }] } }] },
+      { toolCalls: [{ name: "submit_state_validation", args: { correctionIds: [1], observations: "" } }] },
+    ]
+    : [{ toolCalls: [{ name: "submit_state_validation", args: { correctionIds: [], observations: "" } }] }],
+});
+const SF_MEMO: FakeScriptEntry = { when: { tool: "submit_chapter_memo" }, responses: [{ toolCalls: [{ name: "submit_chapter_memo", args: { goal: "The witness leaves with the key.", body: "## Plan\nThe witness leaves with the key.", threadRefs: [] } }] }] };
+const SF_DRAFT: FakeScriptEntry = { when: { tool: "submit_chapter_draft" }, responses: [{ toolCalls: [{ name: "submit_chapter_draft", args: { title: "The Key", content: SF_CHAPTER } }] }] };
+const SF_REVIEW: FakeScriptEntry = { when: { tool: "submit_chapter_review" }, responses: [{ toolCalls: [{ name: "submit_chapter_review", args: { summary: "No findings.", observationCodes: [] } }] }] };
+const sfCleanChapter = (): FakeScriptEntry[] => [SF_MEMO, SF_DRAFT, sfSettle(null), SF_REVIEW, sfValidation(false)];
+/** Chapter 4 whose records stay disputed: first settle, lean correction (receipt 1 is the earlier fact), full settle; three disputing validations. */
+const sfDisputedChapter = (): FakeScriptEntry[] => [
+  SF_MEMO, SF_DRAFT, sfSettle("lamp"), SF_REVIEW, sfValidation(true), sfSettle("door", 2), sfValidation(true), sfSettle("bell"), sfValidation(true),
+];
+/** write sync of chapter 4: replay settle, lean correction, full settle, three disputing validations, then sync's review. */
+const sfDisputedSync = (): FakeScriptEntry[] => [
+  sfSettle("lamp"), sfValidation(true), sfSettle("door", 2), sfValidation(true), sfSettle("bell"), sfValidation(true), SF_REVIEW,
+];
+
+async function sfProject(script: FakeScriptEntry[]): Promise<GateProject> {
+  const project = await setupGateProject(script);
+  const state = new StateManager(project.root);
+  const book = await state.loadBookConfig("gate");
+  await state.saveBookConfig("gate", { ...book, targetChapters: 8 });
+  return project;
+}
+
+describe("state-flags gate, part 7: CLI warning", () => {
+  let projectA: GateProject;
+  let projectB: GateProject;
+  let seedA: RunResult;
+  let seedB: RunResult;
+  let next4: RunResult;
+  let sync4: RunResult;
+  let jsonRun: RunResult;
+  const warned = (r: RunResult) => r.stderr.split("\n").some((l) => l.includes("Chapter 4") && l.includes("disputed") && l.includes("inkos review"));
+
+  beforeAll(async () => {
+    projectA = await sfProject([...sfCleanChapter(), ...sfCleanChapter(), ...sfCleanChapter(), ...sfDisputedChapter(), ...sfDisputedSync()]);
+    seedA = projectA.run(["write", "next", "gate", "--count", "3"], {}, 180_000);
+    next4 = projectA.run(["write", "next", "gate"], {}, 120_000);
+    sync4 = projectA.run(["write", "sync", "gate", "4"], {}, 120_000);
+    projectB = await sfProject([...sfCleanChapter(), ...sfCleanChapter(), ...sfCleanChapter(), ...sfDisputedChapter()]);
+    seedB = projectB.run(["write", "next", "gate", "--count", "3"], {}, 180_000);
+    jsonRun = projectB.run(["write", "next", "gate", "--json"], {}, 120_000);
+    // A clean seed chapter whose script does not match the pipeline's calls is a setup failure.
+    for (const [name, seed] of [["A", seedA], ["B", seedB]] as const) {
+      if (seed.code !== 0) throw new Error(`Seed run ${name} failed: ${seed.stderr || seed.stdout}`);
+    }
+  }, 600_000);
+
+  afterAll(async () => {
+    await projectA?.close();
+    await projectB?.close();
+  });
+
+  markedGateTest("part7: write next warns on stderr", () => {
+    gateAssertions(() => {
+      expect({ code: next4.code, warned: warned(next4) }).toEqual({ code: 0, warned: true });
+    });
+  });
+
+  markedGateTest("part7: write sync warns on stderr", () => {
+    gateAssertions(() => {
+      expect({ code: sync4.code, warned: warned(sync4) }).toEqual({ code: 0, warned: true });
+    });
+  });
+
+  markedGateTest("part7: write next --json carries stateFlags", () => {
+    const chapters = (() => {
+      try { return JSON.parse(jsonRun.stdout) as Array<{ chapterNumber: number; stateFlags?: unknown[] }>; } catch { return []; }
+    })();
+    gateAssertions(() => {
+      expect({ flags: (Array.isArray(chapters) ? chapters : []).find((c) => c.chapterNumber === 4)?.stateFlags?.length ?? 0 }).toEqual({ flags: 1 });
+    });
   });
 });
