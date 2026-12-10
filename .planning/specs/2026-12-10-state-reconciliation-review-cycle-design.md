@@ -38,3 +38,5 @@ Branch placement: wave 1 and wave 2 are engine fixes on `claude/token-usage-engi
 - **W1-Q4 (yes):** the "still needs state reconciliation" error names the chapter and the exact `inkos write sync <book> <n>` command; one sync then clears the block (flagged if needed).
 - **W1-Q5 (yes):** one override key for the state validator on all three paths, matching the other override keys' naming, listed by `inkos config show-models`.
 - **W1-Q6 (yes):** clean stop: wave 1 ends when its gate is green and both branches are merged; the operator then runs further chapters (book is now at chapter 17) and compares with `agg.py`; wave 2 planning waits for those numbers.
+- **W1-Q7 (yes):** `inkos review <book> --resolve <chapter>` removes that chapter's state-flag observations; a clean re-sync also clears them.
+- **W1-Q8 (operator):** "12-14 was same as 1-11, 15+16 got tweaked models (fable for review, sonnet for reviser)". So no chapter has run on the token-usage branches yet; the measurement after wave 1 is the first. Chapters 15+ used a different model mix, so the comparison must hold the model config fixed or name the difference.
