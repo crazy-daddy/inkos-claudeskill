@@ -292,9 +292,9 @@ Steps:
 
 Steps:
 
-- [ ] Write `state-flag-warning.test.ts`: `stateFlagWarning("tide", 4, 1)` equals the exact string; `warnStateFlags("tide", [{ chapterNumber: 3 }, { chapterNumber: 4, stateFlags: [{}] }])` writes exactly one line, the chapter 4 one (spy `process.stderr.write`). Run; FAIL; implement; PASS.
-- [ ] Add the write tool field and call `warnStateFlags` after each command's result, in text and `--json` mode alike (stderr does not touch the JSON on stdout): write next and auto with `results`, rewrite with `[result]`, revise with `[{ chapterNumber, stateFlags }]`, sync with `result.flaggedChapters ?? []`. Exit codes unchanged (0).
-- [ ] Engine check; commit (`feat(cli): warn on stderr after a flagged save`).
+- [x] Write `state-flag-warning.test.ts`: `stateFlagWarning("tide", 4, 1)` equals the exact string; `warnStateFlags("tide", [{ chapterNumber: 3 }, { chapterNumber: 4, stateFlags: [{}] }])` writes exactly one line, the chapter 4 one (spy `process.stderr.write`). Run; FAIL; implement; PASS.
+- [x] Add the write tool field and call `warnStateFlags` after each command's result, in text and `--json` mode alike (stderr does not touch the JSON on stdout): write next and auto with `results`, rewrite with `[result]`, revise with `[{ chapterNumber, stateFlags }]`, sync with `result.flaggedChapters ?? []`. Exit codes unchanged (0).
+- [x] Engine check; commit (`feat(cli): warn on stderr after a flagged save`).
 
 ### Task 12: cc branch: usage limit stops, parts 3 cc and 7 green
 
@@ -309,11 +309,11 @@ Steps:
 
 Steps:
 
-- [ ] `git merge --no-ff origin/claude/token-usage-engine`; `pnpm check`; expect it to fail only on the XPASS of the part 7 tests (the warnings now print) and nothing else. Graduate the three part 7 tests. Planted: remove the `warnStateFlags` call in `write.ts` next and sync (stderr tests red) and the write tool's `stateFlags` field (`--json` test red). Revert.
-- [ ] Add `"CLAUDE_CODE_USAGE_LIMIT"` to the set (one-line cc edit). Add a plain `it("a usage limit on the lean correction's validation throws")` in the cc gate file: spy `validate` so the first call resolves with one correction and the second rejects with `code: "CLAUDE_CODE_USAGE_LIMIT"`; `writeNextChapter` rejects with that code and chapter 4 is not in the index.
-- [ ] `part3 cc: usage limit from the validator throws` XPASS; graduate. Planted: empty the set again (red). Revert.
-- [ ] `pnpm check`; expect PASS with no marked gate test left on either branch (`grep -rn markedGateTest packages/*/src/__tests__/*.ts` finds only the helper definitions). Commit (`feat(cc): a Claude Code usage limit during state validation stops the run`).
-- [ ] Push both branches. Write the wave result; every gate part (1–8) green.
+- [x] `git merge --no-ff origin/claude/token-usage-engine`; `pnpm check`; expect it to fail only on the XPASS of the part 7 tests (the warnings now print) and nothing else. Graduate the three part 7 tests. Planted: remove the `warnStateFlags` call in `write.ts` next and sync (stderr tests red) and the write tool's `stateFlags` field (`--json` test red). Revert.
+- [x] Add `"CLAUDE_CODE_USAGE_LIMIT"` to the set (one-line cc edit). Add a plain `it("a usage limit on the lean correction's validation throws")` in the cc gate file: spy `validate` so the first call resolves with one correction and the second rejects with `code: "CLAUDE_CODE_USAGE_LIMIT"`; `writeNextChapter` rejects with that code and chapter 4 is not in the index.
+- [x] `part3 cc: usage limit from the validator throws` XPASS; graduate. Planted: empty the set again (red). Revert.
+- [x] `pnpm check`; expect PASS with no marked gate test left on either branch (`grep -rn markedGateTest packages/*/src/__tests__/*.ts` finds only the helper definitions). Commit (`feat(cc): a Claude Code usage limit during state validation stops the run`).
+- [x] Push both branches. Write the wave result; every gate part (1–8) green.
 
 ## Later waves
 
