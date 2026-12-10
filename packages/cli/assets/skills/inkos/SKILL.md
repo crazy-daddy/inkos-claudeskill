@@ -22,7 +22,7 @@ InkOS writes books through its own pipeline: planner, writer, state settlement a
 | all chapters up to chapter N | `inkos auto <book-id> <N>` |
 | the next chapter, with guidance | `inkos write next <book-id> --context "<guidance>"` |
 | a new book | see "Starting a book from a brief and inspirations" below |
-| a revision of a chapter | `inkos revise <book-id> <chapter> --brief "<brief>"`; without `--mode` the open issues pick spot-fix or rework, or pass `--mode <spot-fix, polish, rewrite, rework or anti-detect>` |
+| a revision of a chapter | `inkos revise <book-id> <chapter> --mode spot-fix --brief "<brief>"` for a passage; pass `--mode <spot-fix, polish, rewrite, rework or anti-detect>`. Without `--mode` the open issues pick spot-fix (all local) or rework (one structural), otherwise rewrite (the whole chapter) |
 | the review notes | `inkos review <book-id>` |
 | progress | `inkos status <book-id> --chapters` |
 | a short story | `inkos short run --direction "<direction>" --lang en` |
