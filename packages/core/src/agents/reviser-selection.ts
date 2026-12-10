@@ -22,7 +22,7 @@ export class ReviserRangeSelector extends BaseAgent {
       description: "Select the smallest non-overlapping inclusive source line ranges needed for the requested local changes. Include every line that states or depends on the fact you change. Do not submit prose or select unrelated passages.",
       parameters: Type.Object({ ranges: Type.Array(TextEditRangeSchema, { minItems: 1 }) }, { additionalProperties: false }),
       validate: (result) => { textRangeEditContract(originalChapter, result.ranges); return result; },
-    }, { maxTokens: Math.min(maxTokens, 4096), professionalGuidance: false });
+    }, { maxTokens: Math.min(maxTokens, 4096, this.ctx.client.defaults.maxTokens), professionalGuidance: false });
     return { ranges: plan.result.ranges, usage: plan.usage };
   }
 }

@@ -69,7 +69,14 @@ describe("reReviewContext", () => {
   ] } as ContextPackage;
 
   it("puts the memo goal in the memo entry", () => {
-    expect(reReviewContext(pkg, "Keep the light.").selectedContext.map((e) => e.excerpt)).toEqual(["goal=Keep the light.", "# Rules"]);
+    expect(reReviewContext(pkg, { goal: "Keep the light.", body: "## Plan\nStorm." }).selectedContext.map((e) => e.excerpt))
+      .toEqual(["goal=Keep the light. | ## Plan\nStorm.", "# Rules"]);
+  });
+
+  it("adds the memo when an author request replaced it", () => {
+    const withoutMemo = { ...pkg, selectedContext: pkg.selectedContext.slice(1) } as ContextPackage;
+    const entries = reReviewContext(withoutMemo, { goal: "Keep the light." }).selectedContext;
+    expect(entries.map((e) => [e.source, e.excerpt])).toEqual([["story/book_rules.md", "# Rules"], ["runtime/chapter_memo", "goal=Keep the light."]]);
   });
 
   it("leaves the context alone without a memo goal", () => {

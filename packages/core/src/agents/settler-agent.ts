@@ -10,5 +10,7 @@ export class SettlerAgent extends BaseAgent {
   }
 
   /** `submitStructured` for the settlement result tool, under this agent's model. */
-  readonly submitSettlement: StructuredSubmit = (messages, resultTool, options) => this.submitStructured(messages, resultTool, options);
+  readonly submitSettlement: StructuredSubmit = (messages, resultTool, options) => this.submitStructured(messages, resultTool,
+    // The caller's cap comes from the writer's client: keep it within this role's client too.
+    options?.maxTokens === undefined ? options : { ...options, maxTokens: Math.min(options.maxTokens, this.ctx.client.defaults.maxTokens) });
 }
