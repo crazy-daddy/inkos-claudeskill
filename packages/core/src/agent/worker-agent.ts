@@ -28,6 +28,7 @@ import { toPiApi } from "../llm/api-format.js";
 import { recordExecutionEvidence } from "../harness/execution-evidence.js";
 import {decodeStructuredFields} from './structured-arguments.js';
 import { preserveToolArgumentTypes, toolArgumentIssues } from "./tool-arguments.js";
+import { recordTokenUsage } from "../utils/token-usage-meter.js";
 
 export interface WorkerAgentOptions {
   readonly requireToolAfterTruncation?:boolean;
@@ -299,16 +300,18 @@ export async function runWorkerAgent(
         code: (final as AssistantMessage & { errorCode?: string }).errorCode ?? "WORKER_MODEL_ERROR",
       });
     }
+    const usage = {
+      promptTokens: piPromptTokens(final.usage),
+      completionTokens: final.usage.output,
+      totalTokens: final.usage.totalTokens,
+    };
+    recordTokenUsage(usage);
     return {
       content: final.content
         .filter((part): part is Extract<(typeof final.content)[number], { type: "text" }> => part.type === "text")
         .map((part) => part.text)
         .join(""),
-      usage: {
-        promptTokens: piPromptTokens(final.usage),
-        completionTokens: final.usage.output,
-        totalTokens: final.usage.totalTokens,
-      },
+      usage,
     };
   } finally {
     options.signal?.removeEventListener("abort", abortAgent);
@@ -328,6 +331,8 @@ export async function runWorkerAgentTool<TParameters extends TSchema>(
   options: WorkerAgentOptions & { readonly inputImages?: readonly ImageContent[] } = {},
 ): Promise<Static<TParameters>> {
   options.signal?.throwIfAborted();
+  const callerOnUsage = options.onUsage;
+  options = { ...options, onUsage: (usage) => { recordTokenUsage(usage); callerOnUsage?.(usage); } };
   if (!client._piModel) {
     throw new Error("Structured worker tools require a resolved Pi model");
   }

@@ -6,6 +6,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import {readPinnedParentCanon} from "../harness/parent-canon.js";
 import {renderChapterDocument,chapterDocumentBody} from '../utils/chapter-document.js';
 import {changedSourceRegion} from '../utils/source-text.js';
+import {withTokenUsageMeter,type TokenUsageMeter} from '../utils/token-usage-meter.js';
 import {chapterReviewContentHash} from '../utils/chapter-review-hash.js';
 import {createBuiltInWorkProfileRegistry} from "../harness/builtin-profiles.js";
 import type { LLMClient, OnStreamProgress } from "../llm/provider.js";
@@ -191,6 +192,8 @@ export interface ReviseResult {
   readonly lengthTelemetry?: LengthTelemetry;
   /** Flags of a revise whose state stayed disputed; present only when non-empty. */
   readonly stateFlags?: ReadonlyArray<Observation>;
+  /** Usage of every model call this revise made (absent when nothing needed revising). */
+  readonly tokenUsage?: TokenUsageSummary;
 }
 
 export interface ImportChaptersInput {
@@ -931,6 +934,10 @@ export class PipelineRunner {
 
   /** Revise the latest (or specified) chapter from user direction and review observations. */
   async reviseDraft(bookId: string, chapterNumber?: number, mode: ReviseMode = DEFAULT_REVISE_MODE, externalContext?: string, editScope?:{readonly targetText?:string}): Promise<ReviseResult> {
+    return withTokenUsageMeter(usageMeter => this._reviseDraftMetered(usageMeter, bookId, chapterNumber, mode, externalContext, editScope));
+  }
+
+  private async _reviseDraftMetered(usageMeter: TokenUsageMeter, bookId: string, chapterNumber: number | undefined, mode: ReviseMode, externalContext?: string, editScope?:{readonly targetText?:string}): Promise<ReviseResult> {
     const releaseLock = await this.state.acquireBookLock(bookId);
     try {
     const sourceBefore = await captureWorkSourceState(this.config.projectRoot, bookId);
@@ -1097,8 +1104,12 @@ export class PipelineRunner {
         chapterNumber: targetChapter,
         language,
         auditOptions: {
-
           contextPackage: reviseControlInput.contextPackage,
+          // The re-review runs before the revision is saved, so the saved
+          // revisions cannot give it the pre-edit text: pass it here.
+          revision: revisionForReview(content, revisedContent, reviseOutput.changedRanges),
+          priorFindings: preRevision.observations.filter(observation => observation.assessment === "issue"
+            && observation.category !== "execution" && observation.category !== "scope"),
         },
       });
       const postRevisionObservations = [
@@ -1121,6 +1132,8 @@ export class PipelineRunner {
       });
 
       const remainingObservations = postRevisionObservations;
+      // Every model call of this revise: review, reviser, settle, state validation, re-review.
+      const reviseUsage = usageMeter.current();
 
       // Save revised chapter file
       this.logStage(stageLanguage, {
@@ -1149,6 +1162,7 @@ export class PipelineRunner {
             updatedAt: new Date().toISOString(),
             observations: [...postRevisionObservations],
             provenance: "edited" as const,
+            revisionTokenUsage: PipelineRunner.addUsage(ch.revisionTokenUsage ?? { promptTokens: 0, completionTokens: 0, totalTokens: 0 }, reviseUsage),
             pendingStateProjection: isLatestChapter && settledRevision.runtimeStateApplied ? undefined : {
               status:"degraded" as const, missingStages:["state-projection" as const], lastAppliedChapter:baselineChapter,
               code:!isLatestChapter ? "STATE_PROJECTION_SOURCE_CHANGED" : stateValidation.failureCode ?? "STATE_PROJECTION_UNRESOLVED",
@@ -1218,6 +1232,7 @@ export class PipelineRunner {
         lengthTelemetry,
         ...(chapterLengthDelivery(revisedCount,lengthSpec)?{delivery:chapterLengthDelivery(revisedCount,lengthSpec)}:{}),
         ...(stateFlags.length > 0 ? { stateFlags } : {}),
+        tokenUsage: reviseUsage,
       };
     } finally {
       await releaseLock();
@@ -1337,12 +1352,13 @@ export class PipelineRunner {
     const chapterNumber = await this.state.getNextChapterNumber(bookId);
     const paddedChapter = String(chapterNumber).padStart(4, "0");
     const sourceBefore = await captureWorkSourceState(this.config.projectRoot, bookId);
-    const result = await this._executeNextChapterLocked(
+    const result = await withTokenUsageMeter(usageMeter => this._executeNextChapterLocked(
       bookId,
+      usageMeter,
       wordCount,
       temperatureOverride,
       externalContext,
-    );
+    ));
     const chapterFile = (await readdir(join(bookDir, "chapters")))
       .find((file) => file.startsWith(`${paddedChapter}_`) && file.endsWith(".md"));
     if (!chapterFile) {
@@ -1357,6 +1373,7 @@ export class PipelineRunner {
 
   private async _executeNextChapterLocked(
     bookId: string,
+    usageMeter: TokenUsageMeter,
     wordCount?: number,
     temperatureOverride?: number,
     externalContext?: string,
@@ -1418,8 +1435,8 @@ export class PipelineRunner {
     this.throwIfOperationAborted();
     const writerCount = countChapterLength(output.content, lengthSpec.countingMode);
 
-    // Token usage accumulator
-    let totalUsage: TokenUsageSummary = output.tokenUsage ?? { promptTokens: 0, completionTokens: 0, totalTokens: 0 };
+    // The writer's usage; the chapter's saved record reads usageMeter instead.
+    const totalUsage: TokenUsageSummary = output.tokenUsage ?? { promptTokens: 0, completionTokens: 0, totalTokens: 0 };
     this.logStage(stageLanguage, { zh: "生成章节审查观察", en: "collecting chapter review observations" });
     const reviewResult = await reviewChapterDraft({
       book: { genre: book.genre },
@@ -1433,7 +1450,6 @@ export class PipelineRunner {
       assertNotEmpty: (content) => this.assertChapterContentNotEmpty(content, chapterNumber, "draft generation"),
       addUsage: PipelineRunner.addUsage,
     });
-    totalUsage = reviewResult.totalUsage;
     let finalContent = reviewResult.content;
     let finalWordCount = reviewResult.wordCount;
     let auditResult = reviewResult.review;
@@ -1507,6 +1523,9 @@ export class PipelineRunner {
       code:truthValidation.validation.failureCode ?? "STATE_PROJECTION_UNRESOLVED",
     };
     if (truthValidation.stateFlags.length > 0) this.throwIfOperationAborted();
+    // Every model call of this chapter (planner, writer, settler, reviewer, state
+    // validation and its corrections), not only those that pass their usage on.
+    const chapterUsage = usageMeter.current();
     await persistChapterArtifacts({
       pendingStateProjection, chapterNumber,
       chapterTitle: persistenceOutput.title,
@@ -1514,7 +1533,7 @@ export class PipelineRunner {
       finalWordCount,
       lengthTelemetry,
       lengthSpec,
-      tokenUsage: totalUsage,
+      tokenUsage: chapterUsage,
       loadChapterIndex: () => this.state.loadChapterIndex(bookId),
       saveChapter: (index) => writer.saveChapter(bookDir, persistenceOutput, pipelineLang, index),
       markBookActiveIfNeeded: () => this.markBookActiveIfNeeded(bookId),
@@ -1550,7 +1569,7 @@ export class PipelineRunner {
       review: auditResult,
       lengthTelemetry,
       ...(chapterLengthDelivery(finalWordCount,lengthSpec)?{delivery:chapterLengthDelivery(finalWordCount,lengthSpec)}:{}),
-      tokenUsage: totalUsage,
+      tokenUsage: chapterUsage,
       ...(writeInput.contextTrace ? { contextTrace: writeInput.contextTrace } : {}),
       ...(truthValidation.stateFlags.length > 0 ? { stateFlags: truthValidation.stateFlags } : {}),
     };
@@ -2081,6 +2100,7 @@ export class PipelineRunner {
       temperature?: number;
       priorFindings?: readonly Observation[];
       contextPackage: ContextPackage;
+      revision?: { readonly before: string; readonly changedRanges?: ReadonlyArray<{ readonly before: string; readonly after: string }> };
     };
   }): Promise<AuditResult> {
     const contextPackage = await this.withPreviousChapterContext(
@@ -2097,6 +2117,7 @@ export class PipelineRunner {
         language: params.language,
         contextPackage,
         priorFindings: params.auditOptions.priorFindings,
+        ...(params.auditOptions.revision ? { revision: params.auditOptions.revision } : {}),
         ...(params.auditOptions.temperature === undefined ? {} : { temperature: params.auditOptions.temperature }),
       },
     );
@@ -2248,4 +2269,26 @@ export class PipelineRunner {
     const contentStart = lines.findIndex((l, i) => i > 0 && l.trim().length > 0);
     return contentStart >= 0 ? lines.slice(contentStart).join("\n") : raw;
   }
+}
+
+/**
+ * The pre-edit text for a re-review. Changed passages are passed alone only
+ * when replacing them in order turns the pre-edit text into the revised text,
+ * so the review's "everything else is unchanged" note is checked here.
+ */
+export function revisionForReview(
+  before: string,
+  after: string,
+  changedRanges?: ReadonlyArray<{ readonly before: string; readonly after: string }>,
+): { readonly before: string; readonly changedRanges?: ReadonlyArray<{ readonly before: string; readonly after: string }> } {
+  if (!changedRanges?.length) return { before };
+  let rebuilt = "";
+  let rest = before;
+  for (const range of changedRanges) {
+    const at = range.before === "" ? -1 : rest.indexOf(range.before);
+    if (at < 0) return { before };
+    rebuilt += rest.slice(0, at) + range.after;
+    rest = rest.slice(at + range.before.length);
+  }
+  return rebuilt + rest === after ? { before, changedRanges } : { before };
 }
