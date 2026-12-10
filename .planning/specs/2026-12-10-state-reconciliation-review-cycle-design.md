@@ -71,7 +71,7 @@ Branch placement: wave 1 and wave 2 are engine fixes on `claude/token-usage-engi
 Operator answers (2026-12-10 05:12–05:16 UTC):
 
 - **W1-Q1 (yes):** every path that today ends with the chapter's records discarded (new chapter save, revise, `write sync`) applies the last validated projection instead and flags the validator's open corrections. A validator error (`unavailableStateValidation`) also applies the projection, with the whole chapter flagged "not validated". Usage limits and aborts still surface and stop the run.
-- **W1-Q2:** flags are stored with the chapter, record identity resolved at save time from the exact target list the validator saw (subject, predicate, validFromChapter for facts; hookId for hooks); a correction about a missing record is a chapter-level note. Operator asked whether a similar command exists: it does (`inkos review [book]` shows persisted chapter observations; `inkos status --chapters` too). Proposed: flags are observations with their own code, so both commands show them; clearing is the open part (round 2).
+- **W1-Q2:** flags are stored with the chapter, record identity resolved at save time from the exact target list the validator saw (subject, predicate, validFromChapter for facts; hookId for hooks); a correction about a missing record is a chapter-level note. Operator asked whether a similar command exists: it does (`inkos review [book]` shows persisted chapter observations; `inkos status --chapters` too). Flags are observations, so both commands show them (Design 2, 6).
 - **W1-Q3 (yes):** exit code 0 after a flagged save; warning on stderr; flags in `--json` output.
 - **W1-Q4 (yes):** the "still needs state reconciliation" error names the chapter and the exact `inkos write sync <book> <n>` command; one sync then clears the block (flagged if needed).
 - **W1-Q5 (yes):** one override key for the state validator on all three paths, matching the other override keys' naming, listed by `inkos config show-models`.
@@ -113,7 +113,7 @@ How it is carried out (my calls unless marked):
 
 ### Wave 1 (frozen at approval)
 
-Trace settled 2026-12-10: 8 of 34 design sentences had no mechanism (over the 1-in-5 "too early" line); worked in under the recommended option "go on, cut two kinds" (older-chapter revise keeps today's behaviour; legacy mode out), pending the operator's choice.
+Trace settled 2026-12-10: 8 of 34 design sentences had no mechanism (over the 1-in-5 "too early" line); worked in under the recommended option "go on, cut two kinds" (older-chapter revise keeps today's behaviour; legacy mode out); the operator chose it 05:36 UTC.
 
 Parts 1–5 and 8 run through what exists today: `PipelineRunner.writeNextChapter` / `reviseDraft` / `write sync` on a small synthetic book with stub agents, in a new flow test modelled on `projection-replay.flow.test.ts` (which already saves a pending chapter and asserts the GAP throw). No existing test drives `writeNextChapter` through a stubbed reconciliation sequence, so this harness is the first gate code written. Part 6 runs through the CLI command `inkos review`, whose `--resolve` option is built here. Part 7 runs on the cc branch through `claude-code.flow.test.ts` (fake `claude`), the only CLI harness that runs `write next` and captures stderr; the engine branch has none.
 
