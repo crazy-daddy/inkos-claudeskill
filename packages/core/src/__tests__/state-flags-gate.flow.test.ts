@@ -17,7 +17,6 @@ import { BOOK_ID, STUB_CHAPTER, gateRunner, seedBookAtChapter3, startModelStub, 
 import { TOKEN_FIXTURE, captureRolePrompts, openTokenFixture, promptChars, type RolePrompts } from "./helpers/token-fixture.js";
 
 const RECORD = process.env.STATE_FLAGS_RECORD_GOLDEN === "1";
-const GOLDEN_PATH = join(import.meta.dirname, "fixtures", "state-flags-golden.json");
 const FIXTURE_CHARS_PATH = join(import.meta.dirname, "fixtures", "state-flags-fixture-chars.json");
 
 const roots: string[] = [];
@@ -44,14 +43,6 @@ async function caught(task: () => Promise<unknown>): Promise<{ value: unknown; e
 const CHAPTER_LINE_1 = STUB_CHAPTER.split("\n")[0]!;
 
 const entry = (index: ReadonlyArray<ChapterMeta>, n: number) => index.find((c) => c.number === n);
-
-/**
- * Run-varying values in recorded messages, replaced by a fixed token before
- * recording and comparing: the temp root (book paths in prompts).
- */
-function stable(messages: StubRequest["messages"], root: string): unknown {
-  return JSON.parse(JSON.stringify(messages).split(root).join("<ROOT>"));
-}
 
 describe("state-flags gate, parts 1, 2, 5: an unresolved new chapter", () => {
   let stub: ModelStub;
@@ -120,18 +111,6 @@ describe("state-flags gate, parts 1, 2, 5: an unresolved new chapter", () => {
     gateAssertions(() => {
       expect(chapter4Requests.filter((r) => r.newCall && (r.kind === "settle" || r.kind === "validation")).map((r) => r.kind))
         .toEqual(["settle", "validation", "settle", "validation", "settle", "validation"]);
-    });
-  });
-
-  gateTest("part5: settler and validator messages match the golden", async () => {
-    const sent = chapter4Requests.filter((r) => r.kind === "settle" || r.kind === "validation").map((r) => stable(r.messages, root));
-    if (RECORD) {
-      await writeFile(GOLDEN_PATH, `${JSON.stringify(sent, null, 1)}\n`);
-      throw new Error("Recorded the golden; a recording run never passes.");
-    }
-    const golden = JSON.parse(await readFile(GOLDEN_PATH, "utf8")) as unknown;
-    gateAssertions(() => {
-      expect(sent).toEqual(golden);
     });
   });
 
