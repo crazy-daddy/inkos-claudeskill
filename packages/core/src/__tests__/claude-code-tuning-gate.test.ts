@@ -203,4 +203,20 @@ describe("effort settings (plan Tasks 15-16)", () => {
     const argv = await claudeCodeArgv({ auditor: { effort: "high" }, writer: { model: "sonnet" } }, ["planner", "auditor", "writer"], { effort: "low" });
     expect(argv.map((args) => argValue(args, "--effort"))).toEqual(["low", "high", "low"]);
   }, 60_000);
+
+  it("an effort-only settler override keeps the writer override's model", async () => {
+    const [settler] = await claudeCodeArgv({ settler: { effort: "low" }, writer: "sonnet" }, ["settler"]);
+    expect({ model: argValue(settler ?? [], "--model"), effort: argValue(settler ?? [], "--effort") }).toEqual({ model: "sonnet", effort: "low" });
+  }, 60_000);
+
+  it("llm.effort on an HTTP project warns once", () => {
+    const warnings: string[] = [];
+    const client = createLLMClient({ service: "custom", provider: "openai", configSource: "studio", model: "fixture", apiKey: "fixture",
+      baseUrl: "http://127.0.0.1:1/v1", apiFormat: "chat", stream: false, thinkingBudget: 0 });
+    const runner = new PipelineRunner({ projectRoot: "/nonexistent", client, model: "fixture", logger: quietLogger(warnings),
+      defaultLLMConfig: { provider: "openai", model: "fixture", effort: "low" } as LLMConfig });
+    runner.createAgentContext("writer");
+    runner.createAgentContext("auditor");
+    expect(warnings).toEqual(["effort is ignored on HTTP providers (llm)"]);
+  });
 });

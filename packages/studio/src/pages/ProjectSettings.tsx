@@ -389,7 +389,12 @@ export function ProjectSettings({ nav, theme, t }: { nav: Nav; theme: Theme; t: 
               for (const r of overrideRows) {
                 const agent = r.agent.trim();
                 const model = r.model.trim();
-                if (!agent || !model) continue;
+                if (!agent) continue;
+                // An effort-only override (no model) keeps its effort.
+                if (!model) {
+                  if (r.rest && typeof r.rest.effort === "string") overrides[agent] = { ...r.rest };
+                  continue;
+                }
                 overrides[agent] = r.rest && Object.keys(r.rest).length > 0 ? { ...r.rest, model } : model;
               }
               await putApi("/project/model-overrides", { overrides });

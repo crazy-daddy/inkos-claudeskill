@@ -407,6 +407,10 @@ export class PipelineRunner {
   private readonly effortWarned = new Set<string>();
 
   private resolveOverride(agentName: string): { model: string; client: LLMClient } {
+    if (this.config.defaultLLMConfig?.effort && this.config.client.provider !== "claude-code" && !this.effortWarned.has("llm")) {
+      this.effortWarned.add("llm");
+      this.config.logger?.warn("effort is ignored on HTTP providers (llm)");
+    }
     const override = this.overrideFor(agentName);
     const resolved = this.overrideClient(override);
     const effort = override && typeof override !== "string" ? override.effort : undefined;
@@ -426,7 +430,12 @@ export class PipelineRunner {
     const override = this.config.modelOverrides?.[agentName]
       ?? (agentName === "state-validator" ? this.config.modelOverrides?.["stateValidator"] : undefined)
       ?? (fallback ? this.config.modelOverrides?.[fallback] : undefined);
-    return override && isStaleClaudeCodeAlias(override, this.config.client.provider) ? undefined : override;
+    if (!override || isStaleClaudeCodeAlias(override, this.config.client.provider)) return undefined;
+    // An effort-only settler/reviser-selection override keeps the model its fallback role would give it.
+    if (typeof override === "string" || override.model || !fallback) return override;
+    const parent = this.config.modelOverrides?.[fallback];
+    if (!parent || isStaleClaudeCodeAlias(parent, this.config.client.provider)) return override;
+    return typeof parent === "string" ? { ...override, model: parent } : { ...parent, effort: override.effort };
   }
 
   private overrideClient(override: string | AgentLLMOverride | undefined): { model: string; client: LLMClient } {
