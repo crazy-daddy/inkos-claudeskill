@@ -1,6 +1,6 @@
 # State reconciliation and review-cycle fixes: design
 
-_Status: written 2026-12-10; facts, trace, boundary and counter-spec checks settled; awaiting operator approval._
+_Status: **APPROVED** by the operator 2026-12-10 06:19 UTC ("approved"). Gate wording frozen. Next: harness:plan for wave 1 only; waves 2–3 are planned after the operator's chapter 18–22 measurement._
 
 Research input: `.planning/research/2026-12-09-book-run-findings/` (state reconciliation draft spec and review-cycle handoff). Builds on the token-usage branches `claude/token-usage-engine` (a32b40c) and `claude/token-usage-cc` (6866266).
 
