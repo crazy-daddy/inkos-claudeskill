@@ -9,6 +9,7 @@ import {chapterDocumentBody} from '../utils/chapter-document.js';
 import {changedSourceRegion} from '../utils/source-text.js';
 import {chapterReviewContentHash} from '../utils/chapter-review-hash.js';
 import {RE_REVIEW_PROMPT,RE_REVIEW_PROMPT_ZH} from '../pipeline/re-review.js';
+import {reviewOutputCap} from '../llm/claude-code/output-caps.js';
 
 export interface AuditResult {
   readonly observations: ReadonlyArray<Observation>;
@@ -132,7 +133,7 @@ export class ContinuityAuditor extends BaseAgent {
           ? "Submit evidence-backed observations only."
           : "只提交有证据的审稿观察。",
       },
-      { temperature: options.temperature, maxTokens: Math.min(4096, this.ctx.client.defaults.maxTokens),categoryRequired:!!comparison,requiredChecks,
+      { temperature: options.temperature, maxTokens: Math.min(reviewOutputCap(this.ctx.client.provider), this.ctx.client.defaults.maxTokens),categoryRequired:!!comparison,requiredChecks,
         validateObservations:observations=>{
           for(const finding of observations){
             if(requiredChecks.has(finding.code) && (finding.category==='scope'||finding.category==='execution'||

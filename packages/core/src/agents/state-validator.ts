@@ -1,4 +1,5 @@
 import { RecordedInputs } from "../agent/recorded-inputs.js";
+import { validatorOutputCap } from "../llm/claude-code/output-caps.js";
 import { BaseAgent } from "./base.js";
 import { type Static } from "@sinclair/typebox";
 import { StateCorrectionToolSchema, StateValidationToolSchema, StateProjectionReviewToolSchema } from "./state-validation-tool.js";
@@ -194,7 +195,7 @@ ${chapterContent}`;
             return result;
           },
         },
-        {maxTokens: Math.min(8192, this.ctx.client.defaults.maxTokens),professionalGuidance:false},
+        {maxTokens: Math.min(validatorOutputCap(this.ctx.client.provider), this.ctx.client.defaults.maxTokens),professionalGuidance:false},
       );
       return {
         observations: result.reportMarkdown.trim() ? [{code:result.reconciliationRequired ? "state-reconciliation" : "state-projection-review",category:'execution',assessment:result.reconciliationRequired?'issue':'observation',summary:result.reportMarkdown.trim(),evidence:[]}] : [],
@@ -252,7 +253,7 @@ ${chapterContent}`;
         corrections = recorded.select(result.correctionIds, 'STATE_CORRECTION_RECEIPT_UNKNOWN');
         return result;
       },
-    },{maxTokens:Math.min(8192,this.ctx.client.defaults.maxTokens),professionalGuidance:false});
+    },{maxTokens:Math.min(validatorOutputCap(this.ctx.client.provider),this.ctx.client.defaults.maxTokens),professionalGuidance:false});
     return projectionResult(corrections,notes,result.observations);
   }
 
