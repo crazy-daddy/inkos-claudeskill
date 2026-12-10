@@ -31,15 +31,17 @@ describe("config set-model state-validator", () => {
   });
 
   it("accepts the settler and reviser-selection keys; show-models shows the settler following the writer", () => {
-    const settler = run(["config", "set-model", "reviser-selection", "rx"]);
+    const selection = run(["config", "set-model", "reviser-selection", "rx"]);
+    const settler = run(["config", "set-model", "settler", "sx"]);
+    run(["config", "remove-model", "settler"]);
     run(["config", "set-model", "writer", "wx"]);
     const shown = run(["config", "show-models"]).stdout.split("\n");
     expect({
-      code: settler.code,
+      codes: [selection.code, settler.code],
       selection: shown.some((line) => line.includes("reviser-selection → rx")),
       follows: shown.some((line) => line.includes("settler → as writer")),
       notDefault: !(shown.find((line) => line.startsWith("Using default:")) ?? "").includes("settler"),
-    }).toEqual({ code: 0, selection: true, follows: true, notDefault: true });
+    }).toEqual({ codes: [0, 0], selection: true, follows: true, notDefault: true });
   });
 
   it("show-models prints an override's effort", async () => {

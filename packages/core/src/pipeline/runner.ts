@@ -1052,7 +1052,8 @@ export class PipelineRunner {
           chapterNumber: targetChapter,
           wordCount: countChapterLength(content, countingMode),
           changed: false,
-          observations: [],
+          // Observations only: nothing to revise, but report what the review found.
+          observations: preRevision.observations,
           reviewedContentHash:preRevision.reviewedContentHash,
           ...(delivery?{delivery}:{}),
         };
@@ -1153,7 +1154,8 @@ export class PipelineRunner {
         language,
         auditOptions: {
           // The re-review checks against the chapter's own memo goal, not the revise brief.
-          contextPackage: reReviewContext(reviseControlInput.contextPackage, (await loadPersistedPlan(bookDir, targetChapter))?.memo.goal),
+          // An unreadable plan file only loses the memo here; the revise is already done.
+          contextPackage: reReviewContext(reviseControlInput.contextPackage, (await loadPersistedPlan(bookDir, targetChapter).catch(() => null))?.memo),
           alreadySeen: alreadySeenFindings(chapterMeta.observations, preRevision.observations, currentReviewHash),
           revisionRequest: revisionIntent,
           // The re-review runs before the revision is saved, so the saved
@@ -2159,6 +2161,8 @@ export class PipelineRunner {
       revision?: { readonly before: string; readonly changedRanges?: ReadonlyArray<{ readonly before: string; readonly after: string }> };
       alreadySeen?: readonly Observation[];
       revisionRequest?: string;
+      /** A re-review over the whole chapter instead of the changed passages. */
+      wholeChapter?: boolean;
     };
   }): Promise<AuditResult> {
     const contextPackage = await this.withPreviousChapterContext(
@@ -2178,6 +2182,7 @@ export class PipelineRunner {
         ...(params.auditOptions.revision ? { revision: params.auditOptions.revision } : {}),
         ...(params.auditOptions.alreadySeen?.length ? { alreadySeen: params.auditOptions.alreadySeen } : {}),
         ...(params.auditOptions.revisionRequest ? { revisionRequest: params.auditOptions.revisionRequest } : {}),
+        ...(params.auditOptions.wholeChapter ? { wholeChapter: true } : {}),
         ...(params.auditOptions.temperature === undefined ? {} : { temperature: params.auditOptions.temperature }),
       },
     );
