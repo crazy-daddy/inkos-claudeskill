@@ -27,3 +27,14 @@ Shared by all: wave 1 is a lean unblock that changes token usage as little as po
 **Operator picked A** (2026-12-10 05:07 UTC): "A - when the suspect canon facts are cleanly flagged it should be possible to rewrite them "by hand" to get everything clean again. While I want to avoid "hand edits" outside the engine, here it's an acceptable one-off"
 
 Branch placement: wave 1 and wave 2 are engine fixes on `claude/token-usage-engine`, merged into `claude/token-usage-cc` (merge, never cherry-pick). Wave 3: `--effort`, claude-code output caps and skill text are cc-only; the rest is engine.
+
+## Design (in progress)
+
+### Wave 1: lean unblock (operator answers, 2026-12-10 05:12 UTC)
+
+- **W1-Q1 (yes):** every path that today ends with the chapter's records discarded (new chapter save, revise, `write sync`) applies the last validated projection instead and flags the validator's open corrections. A validator error (`unavailableStateValidation`) also applies the projection, with the whole chapter flagged "not validated". Usage limits and aborts still surface and stop the run.
+- **W1-Q2:** flags are stored with the chapter, record identity resolved at save time from the exact target list the validator saw (subject, predicate, validFromChapter for facts; hookId for hooks); a correction about a missing record is a chapter-level note. Operator asked whether a similar command exists: it does (`inkos review [book]` shows persisted chapter observations; `inkos status --chapters` too). Proposed: flags are observations with their own code, so both commands show them; clearing is the open part (round 2).
+- **W1-Q3 (yes):** exit code 0 after a flagged save; warning on stderr; flags in `--json` output.
+- **W1-Q4 (yes):** the "still needs state reconciliation" error names the chapter and the exact `inkos write sync <book> <n>` command; one sync then clears the block (flagged if needed).
+- **W1-Q5 (yes):** one override key for the state validator on all three paths, matching the other override keys' naming, listed by `inkos config show-models`.
+- **W1-Q6 (yes):** clean stop: wave 1 ends when its gate is green and both branches are merged; the operator then runs further chapters (book is now at chapter 17) and compares with `agg.py`; wave 2 planning waits for those numbers.
