@@ -80,3 +80,23 @@ it('recovers an unprojected middle chapter and its descendants from the last sou
     expect(await repair(3)).toEqual({rebuiltChapters:[3],reusedChapters:[]});
   } finally {await rm(root,{recursive:true,force:true});}
 });
+
+it('a sync replay replaces a chapter\'s old state notes with its new ones, and the follow-up review keeps them',async()=>{
+  const {seedBookAtChapter3,startModelStub,gateRunner,BOOK_ID}=await import('./helpers/state-flag-book.js');
+  const root=await mkdtemp(join(tmpdir(),'inkos-replay-notes-'));
+  const stub=await startModelStub();
+  try{
+    const {state}=await seedBookAtChapter3(root,{pendingChapter4:true});
+    const runner=gateRunner(root,stub);
+    stub.scriptValidations([[{targetId:'fact-0',severity:'note'}]]);
+    await runner.resyncChapterStateAndAudit(BOOK_ID,4);
+    stub.scriptValidations([[{targetId:'fact-0',severity:'note'}]]);
+    await runner.resyncChapterStateAndAudit(BOOK_ID,4);
+    const entry4=(await state.loadChapterIndex(BOOK_ID)).find(c=>c.number===4)!;
+    expect(entry4.observations.filter(o=>o.code==='state-projection-review').map(o=>o.summary))
+      .toEqual(['Gate reason 2: the record contradicts line 1.']);
+  }finally{
+    await stub.close();
+    await rm(root,{recursive:true,force:true});
+  }
+},120_000);

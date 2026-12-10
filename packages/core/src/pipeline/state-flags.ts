@@ -16,6 +16,14 @@ export const STATE_RECORD_DISPUTED = "STATE_RECORD_DISPUTED";
 const STATE_VALIDATION_UNAVAILABLE = "state-validation-unavailable";
 const CORRECTION_PREFIX = "state-reconciliation:";
 
+/** A note-level state correction, saved with the chapter (spec wave 2, severity). */
+export const STATE_NOTE_CODE = "state-projection-review";
+
+/** The validator's notes: scoped `state-projection-review` observations. */
+export function stateNotes(observations: ReadonlyArray<Observation>): Observation[] {
+  return observations.filter((o) => o.code === STATE_NOTE_CODE && o.scope !== undefined);
+}
+
 /** Codes of the observations that flag a chapter's state records. */
 export const STATE_FLAG_CODES: ReadonlySet<string> = new Set([STATE_RECORD_DISPUTED, STATE_VALIDATION_UNAVAILABLE]);
 
@@ -88,14 +96,28 @@ export function savedStateObservations(
   ];
 }
 
-/** The chapter with its old state flags replaced by `flags`; other observations keep their order. */
-export function mergeStateFlags(meta: ChapterMeta, flags: ReadonlyArray<Observation>): ChapterMeta {
-  return { ...meta, observations: [...meta.observations.filter((o) => !STATE_FLAG_CODES.has(o.code)), ...flags] };
+/**
+ * The chapter with its old state flags replaced by `flags`, and, when `notes`
+ * is given, its old state notes replaced by `notes`; other observations keep
+ * their order.
+ */
+export function mergeStateFlags(meta: ChapterMeta, flags: ReadonlyArray<Observation>, notes?: ReadonlyArray<Observation>): ChapterMeta {
+  const oldNote = (o: Observation) => notes !== undefined && stateNotes([o]).length > 0;
+  return { ...meta, observations: [...meta.observations.filter((o) => !STATE_FLAG_CODES.has(o.code) && !oldNote(o)), ...flags, ...(notes ?? [])] };
 }
 
-/** A review's new observations, with the chapter's earlier state flags kept (a review does not clear them). */
+/** A review's new observations, with the chapter's earlier state flags and notes kept (a review does not clear them). */
 export function keepStateFlags(previous: ReadonlyArray<Observation>, next: ReadonlyArray<Observation>): Observation[] {
-  return [...next.filter((o) => !STATE_FLAG_CODES.has(o.code)), ...previous.filter((o) => STATE_FLAG_CODES.has(o.code))];
+  const isState = (o: Observation) => STATE_FLAG_CODES.has(o.code) || stateNotes([o]).length > 0;
+  return [...next.filter((o) => !isState(o)), ...previous.filter(isState)];
+}
+
+/** The previous chapter's notes as a settler block: known loose ends; "" without notes. */
+export function looseEndsBlock(entry: ChapterMeta | undefined, language: "zh" | "en"): string {
+  const notes = stateNotes(entry?.observations ?? []);
+  if (!entry || notes.length === 0) return "";
+  const heading = language === "en" ? `## Known loose ends from chapter ${entry.number}` : `## 第${entry.number}章遗留的小出入`;
+  return [heading, ...notes.map((note) => `- ${note.scope}: ${note.summary}`)].join("\n");
 }
 
 /** The STATE_PROJECTION_GAP message: the chapter and the exact command that clears it. */

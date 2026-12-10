@@ -1,4 +1,5 @@
 import { Type } from "@sinclair/typebox";
+import { SEVERITY_LINE } from "./correction-severity.js";
 
 export const StateValidationToolSchema = Type.Object({
   reconciliationRequired: Type.Boolean({
@@ -10,6 +11,7 @@ export const StateValidationToolSchema = Type.Object({
 export const StateCorrectionToolSchema = Type.Object({
   targetId: Type.String({description:"An exact proposed record ID, or missing-state-fact / missing-hook for a necessary missing entry."}),
   reason: Type.String({minLength:1}),
+  severity: Type.Optional(Type.Union([Type.Literal("blocking"), Type.Literal("note")], { description: SEVERITY_LINE })),
   sourceRefs: Type.Array(Type.Object({
     sourceId: Type.Literal('chapter'),
     startLine: Type.Integer({minimum:1}),

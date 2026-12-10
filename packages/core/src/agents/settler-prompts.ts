@@ -27,6 +27,8 @@ export function buildSettlerUserPrompt(params: {
   readonly governedControlBlock: string;
   readonly validationFeedback?: string;
   readonly language?: "zh" | "en";
+  /** The previous chapter's notes (`looseEndsBlock`), after the control block. */
+  readonly knownLooseEnds?: string;
 }): string {
   const isEnglish = params.language === "en";
   const heading = (en: string, zh: string) => isEnglish ? en : zh;
@@ -39,7 +41,7 @@ export function buildSettlerUserPrompt(params: {
 ${params.validationFeedback ? block(heading("Reconciliation observations", "状态对账观察"), params.validationFeedback) : ""}
 ## ${heading("Chapter body", "本章正文")}
 ${params.content}
-${controlBlock}
+${controlBlock}${params.knownLooseEnds ? `\n${params.knownLooseEnds}\n` : ""}
 ${block(heading("Selected authority and long-range evidence", "已选权威与长程证据"), params.selectedEvidenceBlock ?? "")}`;
 }
 

@@ -1,3 +1,5 @@
+import { SEVERITY_LINE } from "../agents/correction-severity.js";
+import { buildStateReconciliationFeedback } from "../pipeline/chapter-state-recovery.js";
 import { describe, expect, it } from "vitest";
 import { validateRuntimeState } from "../state/state-validator.js";
 import { createServer } from "node:http";
@@ -135,7 +137,7 @@ describe("StateValidatorAgent projection input (E2)", () => {
   const previous = { currentState: { chapter: 4, facts: [A, B, C] }, hooks: { hooks: [hook("H1", "one"), hook("H2", "two")] } };
   const proposed = { currentState: { chapter: 5, facts: [A, B, { ...C, validUntilChapter: 4 }, D] }, hooks: { hooks: [hook("H1", "one"), hook("H2", "two, advanced")] } };
 
-  async function runValidation(correctionTarget?: string) {
+  async function runValidation(correctionTarget?: string, severity?: "blocking" | "note") {
     const requests: Array<{ messages: Array<{ role: string; content: string }> }> = [];
     const server = createServer(async (req, res) => {
       const chunks: Buffer[] = [];
@@ -146,7 +148,7 @@ describe("StateValidatorAgent projection input (E2)", () => {
       const receipts = body.messages.filter((m: { role: string }) => m.role === "tool")
         .map((m: { content: string }) => JSON.parse(m.content)).filter((m: { correctionId?: unknown }) => typeof m.correctionId === "number");
       const calls = correctionTarget && requests.length === 1
-        ? [call("record_state_correction", { targetId: correctionTarget, reason: "The chapter changes it.", sourceRefs: [{ sourceId: "chapter", startLine: 1, endLine: 1 }] })]
+        ? [call("record_state_correction", { targetId: correctionTarget, reason: "The chapter changes it.", ...(severity ? { severity } : {}), sourceRefs: [{ sourceId: "chapter", startLine: 1, endLine: 1 }] })]
         : [call("submit_state_validation", { correctionIds: receipts.map((r: { correctionId: number }) => r.correctionId), observations: "" })];
       res.writeHead(200, { "Content-Type": "application/json" });
       res.end(JSON.stringify({ choices: [{ finish_reason: "tool_calls", message: { tool_calls: calls } }] }));
@@ -189,5 +191,31 @@ describe("StateValidatorAgent projection input (E2)", () => {
   it("validator system prompt explains unchangedActive", async () => {
     const { system } = await runValidation();
     expect(system).toContain("unchangedActive lists current facts the projection did not change; a correction may target one of them by id when the chapter changes it.");
+  });
+
+  it("a note-only submission is consistent and saved as one scoped state-projection-review", async () => {
+    const { result } = await runValidation("fact-3", "note");
+    expect({ consistent: result.consistent, reconciliationRequired: result.reconciliationRequired }).toEqual({ consistent: true, reconciliationRequired: false });
+    expect(result.observations.map(o => ({ code: o.code, assessment: o.assessment, scope: o.scope, summary: o.summary })))
+      .toEqual([{ code: "state-projection-review", assessment: "observation", scope: "key / owner / from chapter 5", summary: "The chapter changes it." }]);
+  });
+
+  it("a correction with no severity is blocking (back-compat)", async () => {
+    const { result } = await runValidation("fact-3");
+    expect({ consistent: result.consistent, codes: result.observations.map(o => o.code) }).toEqual({ consistent: false, codes: ["state-reconciliation:fact-3"] });
+  });
+
+  it("validator system prompt states the severity line", async () => {
+    const { system } = await runValidation();
+    expect(system).toContain(SEVERITY_LINE);
+  });
+});
+
+describe("buildStateReconciliationFeedback with notes", () => {
+  it("omits notes from the repair feedback", () => {
+    const note = { code: "state-projection-review", category: "execution" as const, assessment: "observation" as const, scope: "door / lock / from chapter 4", summary: "A small slip.", evidence: [] };
+    const blocking = { code: "state-reconciliation:fact-0", category: "execution" as const, assessment: "issue" as const, summary: "The lamp is lit.", evidence: [] };
+    const feedback = buildStateReconciliationFeedback([blocking, note], "en");
+    expect({ blocking: feedback.includes("The lamp is lit."), note: feedback.includes("A small slip.") }).toEqual({ blocking: true, note: false });
   });
 });

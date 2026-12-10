@@ -4,14 +4,15 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, beforeAll, describe, expect } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { ValidationResult } from "../agents/state-validator.js";
+import type { ChapterMeta } from "../models/chapter.js";
 import type { Observation } from "../models/observation.js";
 import { stateFlagsFrom } from "../pipeline/state-flags.js";
 import { loadRuntimeStateSnapshot } from "../state/runtime-state-store.js";
 import type { RuntimeStateSnapshot } from "../state/state-reducer.js";
 import { gateAssertions, gateTest, markedGateTest } from "./helpers/gate.js";
-import { BOOK_ID, gateRunner, seedBookAtChapter3, startModelStub, type ModelStub, type StubRequest } from "./helpers/state-flag-book.js";
+import { BOOK_ID, gateRunner, seedBookAtChapter3, startModelStub, stateFlags, type ModelStub, type StubRequest } from "./helpers/state-flag-book.js";
 
 const roots: string[] = [];
 async function tempRoot(): Promise<string> {
@@ -213,5 +214,106 @@ describe("state rework gate, part 2.7: a repair leaves uncorrected records alone
     gateAssertions(() => {
       expect(JSON.stringify(bApplied)).toBe(JSON.stringify(bFirst));
     });
+  });
+});
+
+describe("state rework gate, part 2.1: a note after a repair", () => {
+  // Spec: "Given a first validation with a blocking correction on record A, the
+  // repair fixes A, and the second validation raises only a note on record B:
+  // the chapter is applied with no `STATE_RECORD_DISPUTED`, one
+  // `state-projection-review` observation naming B, and B's note appears in
+  // chapter n+1's settle prompt. Planted: severity ignored → repair loop."
+  let stub: ModelStub;
+  let entry4: ChapterMeta | undefined;
+  let settle5: string;
+
+  beforeAll(async () => {
+    stub = await startModelStub();
+    const root = await tempRoot();
+    const { state } = await seedBookAtChapter3(root);
+    // A third settle and validation (the full retry) are scripted so that, with
+    // severity ignored, the note keeps coming back and the chapter is flagged.
+    stub.scriptSettles([{ facts: [A, B] }, { facts: [A2], keepPreissued: [2] }, { facts: [A2, B] }]);
+    stub.scriptValidations([
+      [{ targetId: "fact-0", severity: "blocking" }], [{ subject: "tower", severity: "note" }], [{ subject: "tower", severity: "note" }],
+    ]);
+    await gateRunner(root, stub).writeNextChapter(BOOK_ID);
+    entry4 = (await state.loadChapterIndex(BOOK_ID)).find((c) => c.number === 4);
+    stub.scriptSettles([]);
+    stub.scriptValidations([]);
+    const before5 = stub.requests.length;
+    await gateRunner(root, stub).writeNextChapter(BOOK_ID);
+    settle5 = messageText(firstSettleRequest(stub, before5));
+  }, 120_000);
+
+  afterAll(async () => {
+    await stub?.close();
+  });
+
+  gateTest("w2p1: no flag", () => {
+    gateAssertions(() => {
+      expect(stateFlags(entry4)).toEqual([]);
+    });
+  });
+
+  gateTest("w2p1: one note names B", () => {
+    gateAssertions(() => {
+      expect(entry4?.observations.filter((o) => o.code === "state-projection-review").map((o) => o.scope)).toEqual(["tower / door / from chapter 4"]);
+    });
+  });
+
+  gateTest("w2p1: note in chapter 5 settle", () => {
+    gateAssertions(() => {
+      expect(settle5.includes("Gate reason 2: the record contradicts line 1.")).toBe(true);
+    });
+  });
+});
+
+describe("state rework gate, part 2.2: a note-only projection", () => {
+  // Spec: "Given a projection whose only correction is a note, no repair call is
+  // made (settle calls = 1). Planted: notes treated as blocking."
+  let stub: ModelStub;
+
+  beforeAll(async () => {
+    stub = await startModelStub();
+    const root = await tempRoot();
+    await seedBookAtChapter3(root);
+    stub.scriptValidations([[{ targetId: "fact-0", severity: "note" }]]);
+    await gateRunner(root, stub).writeNextChapter(BOOK_ID);
+  }, 120_000);
+
+  afterAll(async () => {
+    await stub?.close();
+  });
+
+  gateTest("w2p2: one settle call", () => {
+    gateAssertions(() => {
+      expect({ settleCalls: stub.requests.filter((r) => r.kind === "settle" && r.newCall).length }).toEqual({ settleCalls: 1 });
+    });
+  });
+});
+
+describe("a note on the first validation (no repair)", () => {
+  // Review focus 2: the note is saved on the chapter although the validation is consistent.
+  let stub: ModelStub;
+  let notes: Array<string | undefined>;
+
+  beforeAll(async () => {
+    stub = await startModelStub();
+    const root = await tempRoot();
+    const { state } = await seedBookAtChapter3(root);
+    stub.settleFacts(["lamp"]);
+    stub.scriptValidations([[{ targetId: "fact-0", severity: "note" }]]);
+    await gateRunner(root, stub).writeNextChapter(BOOK_ID);
+    notes = ((await state.loadChapterIndex(BOOK_ID)).find((c) => c.number === 4)?.observations ?? [])
+      .filter((o) => o.code === "state-projection-review").map((o) => o.scope);
+  }, 120_000);
+
+  afterAll(async () => {
+    await stub?.close();
+  });
+
+  it("saves the note with its record", () => {
+    expect(notes).toEqual(["lamp / state / from chapter 4"]);
   });
 });

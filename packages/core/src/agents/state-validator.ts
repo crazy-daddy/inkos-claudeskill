@@ -7,6 +7,8 @@ import { numberReviewSource, resolveObservationSources } from '../models/observa
 import type { RuntimeStateSnapshot } from '../state/state-reducer.js';
 import { isActiveFact } from '../state/state-projections.js';
 import { isDeepStrictEqual } from 'node:util';
+import { SEVERITY_LINE } from './correction-severity.js';
+import { correctionIdentity, identityLabel } from '../pipeline/record-identity.js';
 
 type ProjectionStates = Pick<RuntimeStateSnapshot,'currentState'|'hooks'>;
 
@@ -39,6 +41,14 @@ function promptTargets(targets:ReturnType<typeof projectionTargets>) {
       return {id:target.id,subject:fact.subject,predicate:fact.predicate,object:fact.object};
     }),
   };
+}
+
+/** A note-level correction, saved as a scoped `state-projection-review` observation (it starts no repair). */
+function stateNoteFrom(correction:Observation):Observation {
+  const identity=correctionIdentity(correction);
+  return {code:'state-projection-review',category:'execution',assessment:'observation',
+    scope:identity===undefined||typeof identity==='string'?'chapter':identityLabel(identity),
+    summary:correction.summary,evidence:[],...(correction.sourceRefs?{sourceRefs:correction.sourceRefs}:{})};
 }
 
 export interface ValidationResult {
@@ -155,6 +165,7 @@ ${chapterContent}`;
     // remain inputs to content review, not requirements to alter its projection.
     const sources=new Map([['chapter',chapterContent]]);
     const recorded = new RecordedInputs<Observation>();
+    const notes = new WeakSet<Observation>();
     let corrections!: Observation[];
     const record = (correction: Static<typeof StateCorrectionToolSchema>) => {
       const target = targets.find(item => item.id === correction.targetId);
@@ -168,11 +179,13 @@ ${chapterContent}`;
         summary:correction.reason,evidence:[],sourceRefs:correction.sourceRefs,
       }],sources)[0]!;
       const sourceRefs=[{sourceId:`projection:${correction.targetId}`,quote:JSON.stringify(target??{id:correction.targetId})},...observation.sourceRefs];
-      const correctionId=recorded.record({...observation,sourceRefs});
+      const entry={...observation,sourceRefs};
+      if(correction.severity==='note')notes.add(entry);
+      const correctionId=recorded.record(entry);
       return {correctionId,sourceRefs};
     };
     const {result}=await this.submitStructured([
-      {role:'system',content:`Validate the proposed factual projection, not story craft. Each target has an exact proposed record (after) and its corresponding baseline (before), if any. unchangedActive lists current facts the projection did not change; a correction may target one of them by id when the chapter changes it. Historical state facts remain stored with validUntilChapter; their absence from the active-state display does not mean they were deleted. Baseline facts are established context and do not need to be repeated in this chapter. Check the proposed records against this chapter, including any updates it requires but the proposal omitted. A correction must name the actual affected proposed record and cite source evidence. Compatible paraphrases, internal identifier naming and desired future plot events do not require correction. Do not assume an intention has already happened or been communicated. If earlier source text is unavailable, do not claim it lacks an established fact. Source contradictions or uncertainty that cannot be repaired in the projection go in observations. Record each necessary correction with record_state_correction. Read back the resolved chapter passages and finish with the receipt numbers to keep. Omit withdrawn corrections. Return an empty selection when all proposed facts are accurate. ${language==='en'?'Respond in English.':'用中文回答。'}`},
+      {role:'system',content:`Validate the proposed factual projection, not story craft. Each target has an exact proposed record (after) and its corresponding baseline (before), if any. unchangedActive lists current facts the projection did not change; a correction may target one of them by id when the chapter changes it. Historical state facts remain stored with validUntilChapter; their absence from the active-state display does not mean they were deleted. Baseline facts are established context and do not need to be repeated in this chapter. Check the proposed records against this chapter, including any updates it requires but the proposal omitted. A correction must name the actual affected proposed record and cite source evidence. Compatible paraphrases, internal identifier naming and desired future plot events do not require correction. Do not assume an intention has already happened or been communicated. If earlier source text is unavailable, do not claim it lacks an established fact. Source contradictions or uncertainty that cannot be repaired in the projection go in observations. Record each necessary correction with record_state_correction. Read back the resolved chapter passages and finish with the receipt numbers to keep. Omit withdrawn corrections. Return an empty selection when all proposed facts are accurate. ${SEVERITY_LINE} ${language==='en'?'Respond in English.':'用中文回答。'}`},
       {role:'user',content:JSON.stringify({chapter:proposed.currentState.chapter,...promptTargets(targets),
         sources:[...sources].map(([sourceId,text])=>({sourceId,numberedLines:numberReviewSource(text)})),
       })},
@@ -190,10 +203,11 @@ ${chapterContent}`;
         return result;
       },
     },{maxTokens:Math.min(8192,this.ctx.client.defaults.maxTokens),professionalGuidance:false});
-    const observations:Observation[]=[...corrections,...(result.observations.trim()?[{
+    const blocking=corrections.filter(correction=>!notes.has(correction));
+    const observations:Observation[]=[...blocking,...corrections.filter(correction=>notes.has(correction)).map(stateNoteFrom),...(result.observations.trim()?[{
       code:'state-projection-review',category:'execution' as const,assessment:'observation' as const,summary:result.observations,evidence:[],
     }]:[])];
-    return {observations,consistent:corrections.length===0,reconciliationRequired:corrections.length>0};
+    return {observations,consistent:blocking.length===0,reconciliationRequired:blocking.length>0};
   }
 
   private buildAuthorityContextBlock(authorityContext?: StateValidationAuthorityContext): string {

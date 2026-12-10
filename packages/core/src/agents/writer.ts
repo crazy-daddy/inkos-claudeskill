@@ -47,6 +47,8 @@ export interface WriteChapterInput {
   readonly temperatureOverride?: number;
   readonly candidateDraft?: {readonly title?:string;readonly content:string};
   readonly onCandidate?: (draft:{title:string;content:string})=>Promise<void>;
+  /** The previous chapter's state notes (`looseEndsBlock`); reaches this chapter's settle only. */
+  readonly knownLooseEnds?: string;
 }
 
 export interface SettleChapterStateInput {
@@ -235,6 +237,7 @@ export class WriterAgent extends BaseAgent {
       contextPackage: input.contextPackage,
       validationFeedback: undefined,
       baselineSnapshot: runtimeSnapshot,
+      knownLooseEnds: input.knownLooseEnds,
     });
     const settlement = settleResult.settlement;
     const settleUsage = settleResult.usage;
@@ -365,6 +368,7 @@ export class WriterAgent extends BaseAgent {
     readonly validationFeedback?: string;
     readonly baselineSnapshot: RuntimeStateSnapshot;
     readonly allowNewHooks?: boolean;
+    readonly knownLooseEnds?: string;
   }): Promise<{
     settlement: {
       readonly postSettlement: string;
@@ -393,6 +397,7 @@ export class WriterAgent extends BaseAgent {
       governedControlBlock,
       validationFeedback: params.validationFeedback,
       language: resolvedLang,
+      knownLooseEnds: params.knownLooseEnds,
     }) + baseline.text;
     const knownHookIds = new Set(params.baselineSnapshot.hooks.hooks.map((hook) => hook.hookId));
     const settlement = createSettlementTools(knownHookIds, params.allowNewHooks ?? true, baseline.baselineFacts);

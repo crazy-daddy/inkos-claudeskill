@@ -7,7 +7,7 @@ import type { WriteChapterOutput } from "../agents/writer.js";
 import type { CurrentStateFact, HookRecord } from "../models/runtime-state.js";
 import type { Observation } from "../models/observation.js";
 import type { RuntimeStateSnapshot } from "../state/state-reducer.js";
-import { keepStateFlags, mergeStateFlags, savedStateObservations, stateFlagsFrom, stateGapMessage } from "../pipeline/state-flags.js";
+import { keepStateFlags, looseEndsBlock, mergeStateFlags, savedStateObservations, stateFlagsFrom, stateGapMessage } from "../pipeline/state-flags.js";
 import type { ChapterMeta } from "../models/chapter.js";
 import { validateChapterTruthPersistence } from "../pipeline/chapter-truth-validation.js";
 import { isStateValidationStopError } from "../pipeline/state-validation-stop.js";
@@ -240,5 +240,26 @@ describe("mergeStateFlags, keepStateFlags, stateGapMessage", () => {
 
   it("stateGapMessage names the chapter and the sync command", () => {
     expect(stateGapMessage("tide", 4)).toBe("Chapter 4 was saved without its story records. Run: inkos write sync tide 4");
+  });
+});
+
+describe("state notes", () => {
+  const note: Observation = { code: "state-projection-review", category: "execution", assessment: "observation", scope: "door / lock / from chapter 4", summary: "A small slip.", evidence: [] };
+  const unscoped: Observation = { code: "state-projection-review", category: "execution", assessment: "observation", summary: "Uncertain.", evidence: [] };
+  const meta = (observations: Observation[]): ChapterMeta => ({ number: 4, title: "T", wordCount: 1, createdAt: "", updatedAt: "", observations } as unknown as ChapterMeta);
+
+  it("looseEndsBlock lists scoped notes only, in both languages, and is empty without notes", () => {
+    expect(looseEndsBlock(meta([note, unscoped]), "en")).toBe("## Known loose ends from chapter 4\n- door / lock / from chapter 4: A small slip.");
+    expect(looseEndsBlock(meta([note]), "zh")).toBe("## 第4章遗留的小出入\n- door / lock / from chapter 4: A small slip.");
+    expect(looseEndsBlock(meta([unscoped]), "en")).toBe("");
+    expect(looseEndsBlock(undefined, "en")).toBe("");
+  });
+
+  it("a review keeps the chapter's notes; a merge with notes replaces them", () => {
+    const review2: Observation = { code: "continuity", category: "quality", assessment: "observation", summary: "New.", evidence: [] };
+    expect(keepStateFlags([note], [review2]).map((o) => o.code)).toEqual(["continuity", "state-projection-review"]);
+    const fresh = { ...note, summary: "Newer." };
+    expect(mergeStateFlags(meta([note, review2]), [], [fresh]).observations.map((o) => o.summary)).toEqual(["New.", "Newer."]);
+    expect(mergeStateFlags(meta([note]), []).observations).toEqual([note]);
   });
 });

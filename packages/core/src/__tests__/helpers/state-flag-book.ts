@@ -60,7 +60,25 @@ export interface ModelStub {
 
 export interface ScriptedFact { readonly subject: string; readonly predicate?: string; readonly object?: string }
 export interface ScriptedSettle { readonly facts: ReadonlyArray<ScriptedFact>; readonly keepPreissued?: ReadonlyArray<number> }
-export interface ScriptedCorrection { readonly targetId: string; readonly severity?: "blocking" | "note" }
+/**
+ * A scripted correction names a target id, or (`subject`) the target whose
+ * proposed record has that subject in the request's target list, so it does
+ * not depend on the order of the proposed list.
+ */
+export type ScriptedCorrection = ({ readonly targetId: string } | { readonly subject: string }) & { readonly severity?: "blocking" | "note" };
+
+/** The id of the request's validation target whose proposed record has `subject`. */
+function targetIdFor(body: Body, subject: string): string {
+  for (const message of body.messages) {
+    if (message.role !== "user" || typeof message.content !== "string") continue;
+    try {
+      const parsed = JSON.parse(message.content) as { targets?: Array<{ id: string; after?: { subject?: string } }> };
+      const found = parsed.targets?.find((t) => t.after?.subject === subject);
+      if (found) return found.id;
+    } catch { /* not a JSON user message: no targets in it */ }
+  }
+  throw new Error(`No validation target with subject ${subject}`);
+}
 
 const KINDS: Record<string, StubKind> = {
   submit_chapter_memo: "memo",
@@ -181,7 +199,7 @@ export async function startModelStub(): Promise<ModelStub> {
           calls = scripted.map((correction) => {
             reasonCount += 1;
             return call("record_state_correction", {
-              targetId: correction.targetId, reason: `Gate reason ${reasonCount}: the record contradicts line 1.`,
+              targetId: "targetId" in correction ? correction.targetId : targetIdFor(body, correction.subject), reason: `Gate reason ${reasonCount}: the record contradicts line 1.`,
               ...(correction.severity ? { severity: correction.severity } : {}),
               sourceRefs: [{ sourceId: "chapter", startLine: 1, endLine: 1 }],
             });
