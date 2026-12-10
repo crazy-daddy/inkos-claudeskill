@@ -28,7 +28,8 @@ Naming: "spec wave 2/3" are the spec's; this plan builds them as **build wave A*
 
 ## Rulings
 
-<none yet>
+- 2026-12-10 11:23 UTC, operator, Question 1 (wave 1 gate part 5 golden): "A - yes its purpose is done": retire it in Task 1.
+- 2026-12-10 11:23 UTC, operator ran the effort check (Opus, same prompt): low 97 output tokens (0 thinking), high 124 (16 thinking), ratio 1.28, below the agreed 1.5. `claude --help` names `--effort <level>` but lists no levels. Effort decision pending (rerun with a harder prompt, or drop).
 
 ## Before the tasks
 
