@@ -44,7 +44,7 @@ async function caps(provider: "claude-code" | "openai"): Promise<{ auditor: numb
 describe("review cycle gate, part 3.6: output caps on claude-code", () => {
   // Spec: "On claude-code the auditor and validator calls carry `maxTokens` 16384;
   // on HTTP they are unchanged."
-  markedGateTest("w3p6: claude-code caps", async () => {
+  gateTest("w3p6: claude-code caps", async () => {
     const seen = await caps("claude-code");
     gateAssertions(() => {
       expect(seen).toEqual({ auditor: 16384, validator: 16384 });
@@ -61,7 +61,7 @@ describe("review cycle gate, part 3.6: output caps on claude-code", () => {
 
 describe("review cycle gate, part 3.3: audit claim", () => {
   // Spec: "... `pnpm check`'s semantic audit passes with the `repairScope` entry removed."
-  markedGateTest("w3p3: audit without repairScope", async () => {
+  gateTest("w3p3: audit without repairScope", async () => {
     const audit = spawnSync(process.execPath, [join(REPO, "scripts", "check.mjs"), "audit"], { cwd: REPO, encoding: "utf8", timeout: 120_000 });
     const entries = await readFile(join(REPO, "scripts", "audit-semantic-patterns.mjs"), "utf8");
     const seen = { exit: audit.status, listed: entries.includes('["repairScope",') };
@@ -73,7 +73,7 @@ describe("review cycle gate, part 3.3: audit claim", () => {
 
 describe("review cycle gate, part 3.7: bundled skill", () => {
   // Spec: "Small items: ... the long-writing skill and bundled skill contain the new sections."
-  markedGateTest("w3p7: bundled skill", async () => {
+  gateTest("w3p7: bundled skill", async () => {
     const files = [join(REPO, "packages", "cli", "assets", "skills", "inkos", "SKILL.md"), join(REPO, ".claude", "skills", "inkos", "SKILL.md")];
     const seen = await Promise.all(files.map(async (file) => (await readFile(file, "utf8")).includes("## Revise briefs")));
     gateAssertions(() => {

@@ -22,7 +22,7 @@ InkOS writes books through its own pipeline: planner, writer, state settlement a
 | all chapters up to chapter N | `inkos auto <book-id> <N>` |
 | the next chapter, with guidance | `inkos write next <book-id> --context "<guidance>"` |
 | a new book | see "Starting a book from a brief and inspirations" below |
-| a revision of a chapter | `inkos revise <book-id> <chapter> --mode <spot-fix, polish, rewrite, rework or anti-detect>` |
+| a revision of a chapter | `inkos revise <book-id> <chapter> --brief "<brief>"`; without `--mode` the open issues pick spot-fix or rework, or pass `--mode <spot-fix, polish, rewrite, rework or anti-detect>` |
 | the review notes | `inkos review <book-id>` |
 | progress | `inkos status <book-id> --chapters` |
 | a short story | `inkos short run --direction "<direction>" --lang en` |
@@ -51,6 +51,10 @@ Leave out `<book-id>` when the project has one book. Add `--json` when you need 
 - Every command that used Claude ends with a line starting `Claude Code usage:` (on stderr when you passed `--json`). Pass it on to the user.
 - If a command fails with `CLAUDE_CODE_USAGE_LIMIT`, stop and tell the user; do not retry. If it fails with `CLAUDE_CODE_NOT_SUBSCRIPTION`, tell the user to remove the API key it names; never work around it.
 - Never claim a chapter was written unless the command's output says so.
+
+## Revise briefs
+
+Name the passage, the fact to change and what must stay. Prefer spot-fix for issues marked local; use rework for structural ones.
 
 ## Never
 
