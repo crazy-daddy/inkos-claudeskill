@@ -8,19 +8,20 @@ Naming: "spec wave 1" is the spec's unblock. This plan builds it in two **build 
 
 ## For the operator
 
-### Wave 2 planned (2026-12-10)
+### Wave 2 built (2026-12-10), the last build wave
 
-- **This wave builds:** the rest of the unblock. First the safety fix: a usage limit or an abort during any state check stops the run instead of saving the chapter "not validated". Then a validator error saves the chapter applied and flagged; `revise` and `write sync` apply and flag like `write next`; the "still needs reconciliation" error names the chapter and the exact `inkos write sync` command; `inkos review <book> --resolve <n>` clears flags after your hand fix; one `state-validator` model key on all paths; a stderr warning (and `stateFlags` in `--json`) after every flagged save. Ends with the engine branch merged into the cc branch and both checks green.
-- **Left after it:** nothing: this is the last build wave of the unblock. After it, the cc branch is safe for your chapters 18–22 measurement.
-- **Changed since the last entry:**
-  - Your ruling (text check in part 1) is in Rulings.
-  - You fixed chapter 16 by hand and chapter 17 ran clean, so the block message and the sync unblock won't show on your book now; they stay for future cases.
-- **Goal gate:** this wave turns the 5 remaining parts green (3, 4, 6, 7, 8) and writes part 6, the only one not yet code. Part 6, "prints `2`": checked as the plain output line `Chapter 4: removed 2 state flag(s).` (`--json` gives `{"chapter": 4, "removed": 2}`). No other part differs from the spec's wording.
-- **Deviations:**
-  - The spec exports `isAbortLike` from `agent-session.ts`. Importing that large module into the pipeline would make an import cycle, so the 3-line check moves to a new `utils/abort.ts` that `agent-session.ts` imports. The stop check (`isStateValidationStopError`) sits in its own small file for the same reason. Behaviour is the same; goal check: aborts and usage limits still stop on every path.
-  - The `write sync` result gets a list `flaggedChapters` (chapter number plus its flags) because one sync can replay several chapters. `--json` still carries `stateFlags` per chapter, as the spec asks.
-- **Questions:** none.
-- **Next:** start `harness:build` with this plan's path.
+- **Works now:** on the cc branch, `write next`, `--count`, `auto`, `revise` and `write sync` no longer stop at a chapter whose records the validator keeps disputing: the records are applied, each disputed one is flagged, and stderr prints `Chapter <n>: <k> story record(s) disputed by the validator; records applied. See: inkos review <book> · clear after fixing: inkos review <book> --resolve <n>` (exit 0; `--json` carries `stateFlags`). `inkos review <book>` lists flags with the record (subject / predicate / from chapter). `inkos review <book> --resolve <n>` clears them after your hand fix and accepts your edits to the story files. A chapter still saved "pending" makes `write next` say exactly which `inkos write sync <book> <n>` to run. A usage limit or an abort during any state check now stops the run instead of saving the chapter. One model key, `state-validator`, covers every validator call (`inkos config set-model state-validator …`; the old `stateValidator` key still works).
+- **Goal gate:** 8 of 8 parts green on both branches, no marker left. Part 6 checks "prints `2`" as the line `Chapter 4: removed 2 state flag(s).`. One gap: part 5's fixture test (runs only with the fixture set) is red on the cc branch, as it already was before this wave, see Decide 1.
+- **Decide:**
+  1. Part 5's fixture check on cc compares against counts recorded on the engine branch; cc's planner prompt is shorter (your planner-brief dedup), 114060 instead of 153609 chars, both before and after this wave. Recommended: record cc's own counts in a cc-only file, so the fixture check means "unchanged by this wave" on both branches. Or: leave it and run the cc fixture check knowing planner differs.
+  2. A disputed revise of an **older** chapter (not the latest) also prints the "records applied" warning, though live state is not touched until `write sync`. Recommended: for that case print "Run: inkos write sync <book> <n>" instead (small CLI wording change, next round). Or: keep the current text.
+- **Approve:** nothing.
+- **Confirm:**
+  - `write sync` results name the flagged chapters in a list `flaggedChapters` (present only when one is flagged), because one sync can replay several chapters. Planned as always present; made optional to leave an existing replay test untouched.
+  - A test-stub fix: the gate's fake reviewer cited the chapter under the wrong source name, so the "flags survive sync's review" check could never have passed. Fixed in the stub; no assertion changed.
+- **Blocked:** nothing.
+- **Review:** final review found no code problem; two record gaps (now written below) and four small CLI notes (one fixed, the rest under Open). 4 mechanisms checked, all 4 found by the review itself.
+- **Next:** measure chapters 18–22 on the cc branch (all-Opus); merge the usage-line fix branch into cc first if you want it in the run. Spec waves 2–3 get planned after the measurement, after answering Decide.
 
 ## Rulings
 
@@ -314,6 +315,60 @@ Steps:
 - [x] `part3 cc: usage limit from the validator throws` XPASS; graduate. Planted: empty the set again (red). Revert.
 - [x] `pnpm check`; expect PASS with no marked gate test left on either branch (`grep -rn markedGateTest packages/*/src/__tests__/*.ts` finds only the helper definitions). Commit (`feat(cc): a Claude Code usage limit during state validation stops the run`).
 - [x] Push both branches. Write the wave result; every gate part (1–8) green.
+
+## Wave 2 result
+
+Engine `claude/token-usage-engine` 284a216..b09aaae; cc `claude/token-usage-cc` merges a6b3cd3, 21f3282 and commit 2ea9c97. Checks: engine build+typecheck+test+test:flows green at 661d2e6 with `INKOS_TOKEN_FIXTURE` (only the CLI message fix b09aaae came after; its gate file re-run green); cc `pnpm check` green at 2ea9c97 without the fixture.
+
+**Names**
+- `packages/core/src/utils/abort.ts`: `isAbortLike(error: unknown): boolean` (moved from agent-session.ts).
+- `packages/core/src/pipeline/state-validation-stop.ts`: `STATE_VALIDATION_STOP_CODES: ReadonlySet<string>` (empty on engine; `{"CLAUDE_CODE_USAGE_LIMIT"}` on cc), `isStateValidationStopError(error: unknown): boolean`.
+- `packages/core/src/pipeline/state-flags.ts` adds `mergeStateFlags(meta: ChapterMeta, flags: ReadonlyArray<Observation>): ChapterMeta`, `keepStateFlags(previous: ReadonlyArray<Observation>, next: ReadonlyArray<Observation>): Observation[]`, `stateGapMessage(bookId: string, chapter: number): string`.
+- `packages/core/src/pipeline/chapter-projection-replay.ts`: `export interface FlaggedChapter { readonly chapterNumber: number; readonly stateFlags: ReadonlyArray<Observation> }`; `project` may return `RuntimeStateProjection & { readonly stateFlags?: ReadonlyArray<Observation> }`; result `{ rebuiltChapters; reusedChapters; flaggedChapters?: FlaggedChapter[] }` (present only when non-empty, absent on the reuse path).
+- `runner.ts`: `RebuiltChapterState.flaggedChapters?: ReadonlyArray<FlaggedChapter>`; `ReviseResult.stateFlags?: ReadonlyArray<Observation>`; `resolveOverride("state-validator")` falls back to `modelOverrides["stateValidator"]`.
+- `chapter-state-recovery.ts` (private): `validateRevision(params, output): Promise<{ validation; validatorFailed }>`, `validateRevisionOnce(params, output)`.
+- `packages/core/src/pipeline/state-flag-resolve.ts`: `resolveStateFlags(projectRoot: string, bookId: string, chapterNumber: number): Promise<number>` (exported from core index; throws `CHAPTER_NOT_FOUND`, `BOOK_BUSY` from the lock).
+- `packages/cli/src/state-flag-warning.ts`: `stateFlagWarning(bookId: string, chapterNumber: number, count: number): string`, `warnStateFlags(bookId, chapters: ReadonlyArray<{ chapterNumber; stateFlags?: ReadonlyArray<unknown> }>): void`.
+- Tool data: write tool chapter entries and revise tool data add `stateFlags` when present; resync tool data adds `flaggedChapters` when present. CLI: `inkos review <book> --resolve <n>` (`--json`: `{"chapter": n, "removed": k}`); listing prints `  <code>: <summary> (<scope>)`; `KNOWN_AGENTS` has `state-validator`.
+- Tests: `packages/cli/src/__tests__/helpers/gate.ts` (copy of core's), `state-flags-resolve-gate.flow.test.ts`, `state-validator-key.flow.test.ts`, `state-flag-warning.test.ts`; core `state-flag-resolve.test.ts`.
+
+**Graduations** (marker removed only after the planted violation made the test red in its zone)
+- Task 6: `part3: schema error applies with one unavailable flag` (planted: `preserveCanonicalRuntimeState` back at the first-validation catch); `part3: abort during validation throws` (planted: the plan's "drop the stop rethrow" alone does NOT reach it, because the new `throwIfOperationAborted()` before a flagged save also stops it; red only with both taken away).
+- Task 7: both `part4a` tests (planted: `preserveCanonicalRuntimeState` at the revise apply line).
+- Task 8: five `part4b` tests (planted: today's sync throw makes 4 of 5 red; old gap message makes the block test red). The plan's extra planted "drop `state-validation` from the replay filter" does not reach `part4b: the old raw observations are gone`: sync's review afterwards rewrites the target chapter's observations anyway. The filter still matters for replayed chapters before the target.
+- Task 9: three `part6` tests (planted: `--resolve` removing every observation turns the resolve and "only auditor" tests red; dropping the scope print turns the listing test red).
+- Task 10: `part8: revise path` (planted: `"stateValidator"` key on the revise path).
+- Task 12 (cc): three `part7` tests (planted: no `warnStateFlags` in write next/sync, no `stateFlags` in the write tool); `part3 cc` (planted: empty stop set).
+
+**Found**
+- Part 5's fixture test (`state-flags-fixture-chars.json`) holds engine-branch counts; on cc the planner prompt is 114060 chars (153609 on engine), red with the fixture before and after this wave (cc base 1e39228 checked). Operator Decide 1.
+- `claude-code-usage-ledger.test.ts` "a killed silent run…" is timing-sensitive (243 < 250 ms once under load in a fixture run); passes alone.
+
+**Mechanisms**
+- Gate setup repair (found by the review as unlisted, labelled rule): `helpers/state-flag-book.ts` stub review cites `chapter-<n>` (the auditor's source id) instead of `chapter`; with `chapter` every recorded review observation was rejected (`REVIEW_SOURCE_RANGE_INVALID`), so build wave 1's recorded red for `part4b: flags survive sync's review` (`reviewed: false`) was partly a setup failure. No assertion or case changed; input wider.
+- `flaggedChapters` optional instead of always present (keeps `projection-replay.flow.test.ts`'s exact-shape assertion untouched).
+- `FlaggedChapter` interface (names the plan's inline type).
+- Warn log "State validation error for revised chapter <n>: …" on a revise validator error.
+- Plain tests added beyond the plan's list: Task 6 unit tests over the first, lean and full validations; `the old stateValidator key still works alone, and state-validator wins over it`; the cc lean-correction usage-limit test.
+- `review --resolve` failure prints "Failed to resolve state flags: …" (review minor, b09aaae).
+
+**Fallout:** 1 file edited only to follow a moved name (`agent/agent-session.ts`, import of `isAbortLike`); `git diff --name-only b1c89da...b09aaae` lists all touched files.
+
+**Open**
+- Older-chapter revise prints "records applied" though live state waits for `write sync` (operator Decide 2).
+- `config show-models` lists `state-validator` as default when only the legacy `stateValidator` key is set, though runs use the legacy model.
+- `status --chapters` prints a flag's code and summary but not its scope (only `review` prints the record).
+
+## Result
+
+Result: done
+Goal gate: green on both branches (no marker left); planted violation: fails as expected for every graduated test (see Graduations). Exception: part 5's fixture test on cc, red before and after this wave because its stored counts come from the engine branch (Decide 1).
+Checks: engine `pnpm build && pnpm typecheck && pnpm test && pnpm test:flows`: passed (661d2e6, fixture set); cc `pnpm check`: passed (2ea9c97, no fixture).
+Fallbacks fired: row 5 (busy lock) held as assumed; none fired.
+Blocks: none
+Deviations from the plan: `flaggedChapters` optional (keeps an existing test unchanged); part 3 abort planted violation needs both stops removed.
+Review: final review, verdict after records written: see re-review below; rejected findings: none.
+Needs the operator: Decide 1 (cc fixture counts), Decide 2 (older-chapter revise warning wording).
 
 ## Later waves
 

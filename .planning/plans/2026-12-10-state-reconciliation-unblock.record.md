@@ -251,3 +251,20 @@ Build wave 1 built 2026-12-10 (thread "Build state reconciliation unblock round 
 - Held: the part 1 assertion change (Mechanisms, first item) is a change to a frozen gate assertion; review labelled it critical. It needs the operator's answer (Decide 1). No other block.
 - Deferred major: stop errors in `validateRetry` (Found), owned by stub (b).
 - Gate parts 1, 2 and 5 green; 3, 4, 7 and 8 (revise) marked, red in their zones; part 6 is built in build wave 2.
+
+## Replaced 2026-12-10 (build wave 2 end)
+
+### Wave 2 planned (2026-12-10)
+
+- **This wave builds:** the rest of the unblock. First the safety fix: a usage limit or an abort during any state check stops the run instead of saving the chapter "not validated". Then a validator error saves the chapter applied and flagged; `revise` and `write sync` apply and flag like `write next`; the "still needs reconciliation" error names the chapter and the exact `inkos write sync` command; `inkos review <book> --resolve <n>` clears flags after your hand fix; one `state-validator` model key on all paths; a stderr warning (and `stateFlags` in `--json`) after every flagged save. Ends with the engine branch merged into the cc branch and both checks green.
+- **Left after it:** nothing: this is the last build wave of the unblock. After it, the cc branch is safe for your chapters 18–22 measurement.
+- **Changed since the last entry:**
+  - Your ruling (text check in part 1) is in Rulings.
+  - You fixed chapter 16 by hand and chapter 17 ran clean, so the block message and the sync unblock won't show on your book now; they stay for future cases.
+- **Goal gate:** this wave turns the 5 remaining parts green (3, 4, 6, 7, 8) and writes part 6, the only one not yet code. Part 6, "prints `2`": checked as the plain output line `Chapter 4: removed 2 state flag(s).` (`--json` gives `{"chapter": 4, "removed": 2}`). No other part differs from the spec's wording.
+- **Deviations:**
+  - The spec exports `isAbortLike` from `agent-session.ts`. Importing that large module into the pipeline would make an import cycle, so the 3-line check moves to a new `utils/abort.ts` that `agent-session.ts` imports. The stop check (`isStateValidationStopError`) sits in its own small file for the same reason. Behaviour is the same; goal check: aborts and usage limits still stop on every path.
+  - The `write sync` result gets a list `flaggedChapters` (chapter number plus its flags) because one sync can replay several chapters. `--json` still carries `stateFlags` per chapter, as the spec asks.
+- **Questions:** none.
+- **Next:** start `harness:build` with this plan's path.
+
