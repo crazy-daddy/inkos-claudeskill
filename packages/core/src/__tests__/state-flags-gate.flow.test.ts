@@ -3,12 +3,17 @@
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, beforeAll, describe, expect } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, vi } from "vitest";
 import type { ChapterMeta } from "../models/chapter.js";
+import { ReviserAgent } from "../agents/reviser.js";
+import { StateValidatorAgent } from "../agents/state-validator.js";
+import { withExecutionEvidence } from "../harness/execution-evidence.js";
+import { loadWorkManifest } from "../harness/work-store.js";
+import type { PipelineRunner } from "../pipeline/runner.js";
 import { loadRuntimeStateSnapshot } from "../state/runtime-state-store.js";
 import type { RuntimeStateSnapshot } from "../state/state-reducer.js";
 import { gateAssertions, gateTest, markedGateTest } from "./helpers/gate.js";
-import { BOOK_ID, gateRunner, seedBookAtChapter3, startModelStub, stateFlags, type ModelStub, type StubRequest } from "./helpers/state-flag-book.js";
+import { BOOK_ID, STUB_CHAPTER, gateRunner, seedBookAtChapter3, startModelStub, stateFlags, type ModelStub, type StubRequest } from "./helpers/state-flag-book.js";
 import { TOKEN_FIXTURE, captureRolePrompts, openTokenFixture, promptChars, type RolePrompts } from "./helpers/token-fixture.js";
 
 const RECORD = process.env.STATE_FLAGS_RECORD_GOLDEN === "1";
@@ -35,6 +40,9 @@ async function caught(task: () => Promise<unknown>): Promise<{ value: unknown; e
   }
 }
 
+/** Line 1 of the stub chapter, as the validator's cited lines 1–1 resolve. */
+const CHAPTER_LINE_1 = STUB_CHAPTER.split("\n")[0]!;
+
 const entry = (index: ReadonlyArray<ChapterMeta>, n: number) => index.find((c) => c.number === n);
 
 /**
@@ -53,7 +61,7 @@ describe("state-flags gate, parts 1, 2, 5: an unresolved new chapter", () => {
   let live: RuntimeStateSnapshot;
   let chapter4Requests: StubRequest[];
   let e5Error: string | null;
-  let index: ChapterMeta[];
+  let index: ReadonlyArray<ChapterMeta>;
   let chapter5Requests: StubRequest[];
 
   beforeAll(async () => {
@@ -93,10 +101,12 @@ describe("state-flags gate, parts 1, 2, 5: an unresolved new chapter", () => {
 
   markedGateTest("part1: one flag names the full retry's fact-0", () => {
     gateAssertions(() => {
+      // Stored sourceRefs hold the cited lines as their resolved text (models/observation.ts:14 keeps
+      // only sourceId and quote), so the cited lines 1–1 are compared as line 1's text.
       expect(stateFlags(entry4).map((f) => ({
         scope: f.scope, summary: f.summary,
-        cited: f.sourceRefs?.filter((r) => r.sourceId === "chapter").map((r) => [r.startLine, r.endLine]),
-      }))).toEqual([{ scope: "bell / state / from chapter 4", summary: "Gate reason 3: the record contradicts line 1.", cited: [[1, 1]] }]);
+        cited: f.sourceRefs?.filter((r) => r.sourceId === "chapter").map((r) => r.quote),
+      }))).toEqual([{ scope: "bell / state / from chapter 4", summary: "Gate reason 3: the record contradicts line 1.", cited: [CHAPTER_LINE_1] }]);
     });
   });
 
@@ -144,7 +154,7 @@ describe("state-flags gate, parts 1, 2, 5: an unresolved new chapter", () => {
 
 describe("state-flags gate, part 2: a count-2 run", () => {
   let stub: ModelStub;
-  let index2: ChapterMeta[];
+  let index2: ReadonlyArray<ChapterMeta>;
 
   beforeAll(async () => {
     stub = await startModelStub();
@@ -162,6 +172,117 @@ describe("state-flags gate, part 2: a count-2 run", () => {
   markedGateTest("part2: a count-2 run saves 4 and 5, 4 flagged", () => {
     gateAssertions(() => {
       expect({ saved: index2.map((c) => c.number), flagged4: stateFlags(entry(index2, 4)).length }).toEqual({ saved: [1, 2, 3, 4, 5], flagged4: 1 });
+    });
+  });
+});
+
+/** A spot-fix revise of the stub chapter: the reviser changes its last line (as longform-harness.flow.test.ts does). */
+async function reviseLastLine(root: string, runner: PipelineRunner, chapter: number): Promise<unknown> {
+  const last = STUB_CHAPTER.split("\n").at(-1)!;
+  const after = "Below, the harbour bell rang three times.";
+  vi.spyOn(ReviserAgent.prototype, "reviseChapter").mockImplementation(async (_bookDir, content) =>
+    ({ revisedContent: content.replace(last, after), wordCount: 42, changedRanges: [{ before: last, after }] }));
+  const work = await loadWorkManifest(root, BOOK_ID);
+  const request = "Change the last line.";
+  return withExecutionEvidence(() => {}, () => runner.reviseDraft(BOOK_ID, chapter, "spot-fix", request), undefined, work, request, work);
+}
+
+const codedError = (code: string) => Object.assign(new Error(`Gate validator error ${code}`), { code });
+
+describe("state-flags gate, part 3 (engine): validator errors", () => {
+  let stub: ModelStub;
+  let schema: { lastApplied: number; unavailable: number };
+  let outcome: { rejected: boolean };
+
+  beforeAll(async () => {
+    stub = await startModelStub();
+    // A: the first validation throws a schema error.
+    const rootA = await tempRoot();
+    const a = await seedBookAtChapter3(rootA);
+    const spyA = vi.spyOn(StateValidatorAgent.prototype, "validate").mockRejectedValueOnce(codedError("WORKER_SCHEMA_INVALID"));
+    await caught(() => gateRunner(rootA, stub).writeNextChapter(BOOK_ID));
+    spyA.mockRestore();
+    schema = {
+      lastApplied: (await loadRuntimeStateSnapshot(a.bookDir)).manifest.lastAppliedChapter,
+      unavailable: stateFlags(entry(await a.state.loadChapterIndex(BOOK_ID), 4), "state-validation-unavailable").length,
+    };
+    // B: the operation is aborted during validation.
+    const rootB = await tempRoot();
+    await seedBookAtChapter3(rootB);
+    const controller = new AbortController();
+    const spyB = vi.spyOn(StateValidatorAgent.prototype, "validate").mockImplementationOnce(async () => {
+      controller.abort();
+      throw controller.signal.reason;
+    });
+    const runner = gateRunner(rootB, stub);
+    const b = await caught(() => runner.runWithAgentContext({ signal: controller.signal }, () => runner.writeNextChapter(BOOK_ID)));
+    spyB.mockRestore();
+    outcome = { rejected: b.error !== null };
+  }, 120_000);
+
+  afterAll(async () => {
+    await stub?.close();
+  });
+
+  markedGateTest("part3: schema error applies with one unavailable flag", () => {
+    gateAssertions(() => {
+      expect(schema).toEqual({ lastApplied: 4, unavailable: 1 });
+    });
+  });
+
+  markedGateTest("part3: abort during validation throws", () => {
+    gateAssertions(() => {
+      expect({ rejected: outcome.rejected }).toEqual({ rejected: true });
+    });
+  });
+});
+
+describe("state-flags gate, part 8: one validator key", () => {
+  const validationModels = (requests: ReadonlyArray<StubRequest>) => [...new Set(requests.filter((r) => r.kind === "validation").map((r) => r.model))];
+  let write: string[];
+  let sync: string[];
+  let revise: string[];
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  beforeAll(async () => {
+    const stub = await startModelStub();
+    try {
+      const root = await tempRoot();
+      await seedBookAtChapter3(root);
+      const runner = gateRunner(root, stub, { "state-validator": { model: "validator-x" } });
+      let start = stub.requests.length;
+      await caught(() => runner.writeNextChapter(BOOK_ID));
+      write = validationModels(stub.requests.slice(start));
+      start = stub.requests.length;
+      await caught(() => runner.resyncChapterStateAndAudit(BOOK_ID, 3));
+      sync = validationModels(stub.requests.slice(start));
+      start = stub.requests.length;
+      await caught(() => reviseLastLine(root, runner, 4));
+      vi.restoreAllMocks();
+      revise = validationModels(stub.requests.slice(start));
+    } finally {
+      await stub.close();
+    }
+  }, 120_000);
+
+  gateTest("part8: write path", () => {
+    gateAssertions(() => {
+      expect(write).toEqual(["validator-x"]);
+    });
+  });
+
+  gateTest("part8: sync path", () => {
+    gateAssertions(() => {
+      expect(sync).toEqual(["validator-x"]);
+    });
+  });
+
+  markedGateTest("part8: revise path", () => {
+    gateAssertions(() => {
+      expect(revise).toEqual(["validator-x"]);
     });
   });
 });
