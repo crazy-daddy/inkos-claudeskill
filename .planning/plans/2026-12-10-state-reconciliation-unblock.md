@@ -101,7 +101,10 @@ Engine gate file: `packages/core/src/__tests__/state-flags-gate.flow.test.ts` (T
 
 - Spec wording: "Given chapter 4 has one `STATE_RECORD_DISPUTED`, one `state-validation-unavailable` and one auditor observation, `inkos review <book> --resolve 4` exits 0, prints `2`, and leaves only the auditor observation; `inkos review <book>` before it lists both state flags with the record's scope. Planted: `--resolve` removing all observations fails it."
 - Runs through: built here: `inkos review --resolve`, written test-first by Task 9 (`packages/cli/src/__tests__/state-flags-resolve-gate.flow.test.ts`, three tests).
-- Fails today with: written by Task 9.
+- Fails today with (Task 9):
+  - `part6: --resolve exits 0 and prints 2`: `expected { code: 1, printed: false } to deeply equal { code: +0, printed: true }`
+  - `part6: only the auditor observation is left`: `expected [ 'STATE_RECORD_DISPUTED', …(2) ] to deeply equal [ 'continuity' ]`
+  - `part6: the listing shows both flags with the record's scope`: `expected { disputed: false, unavailable: true } to deeply equal { disputed: true, unavailable: true }`
 - Planted violation: `--resolve` removing every observation of the chapter.
 - Differs from the spec wording: "prints `2`" is checked as the plain output line `Chapter 4: removed 2 state flag(s).`
 
@@ -248,15 +251,15 @@ Steps:
 
 Steps:
 
-- [ ] Write gate part 6 first. Setup: `run(["init"])`; seed with core exports (`saveWorkManifest(createWorkManifest({ id: "tide", … }))`, `StateManager.saveBookConfig`, `saveChapterIndex` with chapter 4 holding a `STATE_RECORD_DISPUTED` flag with `scope: "lamp / state / from chapter 4"`, a `state-validation-unavailable` flag and a `continuity` observation, `syncWorkSourceArtifacts({ accept: true })`); `listing = run(["review", "tide"])`, `resolved = run(["review", "tide", "--resolve", "4"])` (capture code, stdout; a non-zero exit is a value, not a throw), then the index. Spec: "`inkos review <book> --resolve 4` exits 0, prints `2`, and leaves only the auditor observation; `inkos review <book>` before it lists both state flags with the record's scope."
+- [x] Write gate part 6 first. Setup: `run(["init"])`; seed with core exports (`saveWorkManifest(createWorkManifest({ id: "tide", … }))`, `StateManager.saveBookConfig`, `saveChapterIndex` with chapter 4 holding a `STATE_RECORD_DISPUTED` flag with `scope: "lamp / state / from chapter 4"`, a `state-validation-unavailable` flag and a `continuity` observation, `syncWorkSourceArtifacts({ accept: true })`); `listing = run(["review", "tide"])`, `resolved = run(["review", "tide", "--resolve", "4"])` (capture code, stdout; a non-zero exit is a value, not a throw), then the index. Spec: "`inkos review <book> --resolve 4` exits 0, prints `2`, and leaves only the auditor observation; `inkos review <book>` before it lists both state flags with the record's scope."
   - `markedGateTest("part6: --resolve exits 0 and prints 2")`: `expect({ code: resolved.code, printed: resolved.stdout.includes("Chapter 4: removed 2 state flag(s).") }).toEqual({ code: 0, printed: true })`
   - `markedGateTest("part6: only the auditor observation is left")`: `expect(entry4.observations.map(o => o.code)).toEqual(["continuity"])`
   - `markedGateTest("part6: the listing shows both flags with the record's scope")`: `expect({ disputed: lines.some(l => l.includes("STATE_RECORD_DISPUTED") && l.includes("lamp / state / from chapter 4")), unavailable: lines.some(l => l.includes("state-validation-unavailable")) }).toEqual({ disputed: true, unavailable: true })`
-- [ ] Build the CLI and run `pnpm --filter @actalk/inkos exec vitest run src/__tests__/state-flags-resolve-gate.flow.test.ts`; expect all three XFAIL (unknown option; scope not printed). Write "Fails today with" lines under part 6.
-- [ ] Write `state-flag-resolve.test.ts`: on `seedBookAtChapter3`, put two flags and one `continuity` on chapter 3, append a line to `story/current_state.md`; `resolveStateFlags` returns 2; the work manifest's current revision for `source/story/current_state.md` has the file's sha256 checksum. Run; FAIL; implement `state-flag-resolve.ts` and the export; PASS.
-- [ ] Implement `review.ts`. Rebuild; the three part 6 tests XPASS; graduate. Planted: `--resolve` removing every observation (the "only the auditor" test red). Revert.
-- [ ] Add a plain `it("--resolve fails while the book is busy")`: hold `acquireBookLock("tide")` in the test process, run `--resolve 4`: `expect({ code, unchanged }).toEqual({ code: 1, unchanged: true })`; release. Row 5 if it exits 0.
-- [ ] Engine check; commit (`feat(cli): review --resolve clears a chapter's state flags`).
+- [x] Build the CLI and run `pnpm --filter @actalk/inkos exec vitest run src/__tests__/state-flags-resolve-gate.flow.test.ts`; expect all three XFAIL (unknown option; scope not printed). Write "Fails today with" lines under part 6.
+- [x] Write `state-flag-resolve.test.ts`: on `seedBookAtChapter3`, put two flags and one `continuity` on chapter 3, append a line to `story/current_state.md`; `resolveStateFlags` returns 2; the work manifest's current revision for `source/story/current_state.md` has the file's sha256 checksum. Run; FAIL; implement `state-flag-resolve.ts` and the export; PASS.
+- [x] Implement `review.ts`. Rebuild; the three part 6 tests XPASS; graduate. Planted: `--resolve` removing every observation (the "only the auditor" test red). Revert.
+- [x] Add a plain `it("--resolve fails while the book is busy")`: hold `acquireBookLock("tide")` in the test process, run `--resolve 4`: `expect({ code, unchanged }).toEqual({ code: 1, unchanged: true })`; release. Row 5 if it exits 0.
+- [x] Engine check; commit (`feat(cli): review --resolve clears a chapter's state flags`).
 
 ### Task 10: One validator key
 
