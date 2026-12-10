@@ -27,6 +27,7 @@ Naming: "spec wave 2/3" are the spec's; this plan builds them as **build wave A*
 
 ## Rulings
 
+- 2026-12-10 12:50 UTC, operator, Wave A Decide 1: "Raise limits (0.67 / 0.42)": token-usage gate part 1 projector limit 0.67, validator 0.42; wave 1 part 5 "fixture prompt chars unchanged" retired (engine 9f370dc; its cc-only counts file removed in the cc merge 3a8c901).
 - 2026-12-10 11:23 UTC, operator, Question 1 (wave 1 gate part 5 golden): "A - yes its purpose is done": retire it in Task 1.
 - 2026-12-10 11:23 UTC, operator ran the effort check (Opus, same prompt): low 97 output tokens (0 thinking), high 124 (16 thinking), ratio 1.28, below the agreed 1.5. `claude --help` names `--effort <level>` but lists no levels. Effort decision pending (rerun with a harder prompt, or drop).
 - 2026-12-10 11:25 UTC, rerun with a multi-step arithmetic prompt: low 565 output tokens (553 thinking), high 783 (771 thinking), ratio 1.39; same answer. Operator: "roughly 1.5": effort is kept, Tasks 15–16 and gate part 3.4 are built. Levels (help lists none): `low`, `medium`, `high`, `max`.
@@ -355,9 +356,9 @@ Engine gate files: `packages/core/src/__tests__/state-rework-gate.flow.test.ts` 
 **Depends on:** Tasks 1–7
 **Files:** cc branch merge; `packages/core/fixtures/state-flags-fixture-chars.cc.json` only if Ruling Q1 kept part 5.
 
-- [ ] `git merge origin/claude/token-usage-engine` on `claude/token-usage-cc` (never cherry-pick); resolve conflicts keeping both sides' behaviour. (Done locally as d3275d0, not pushed: see Blocks.)
-- [ ] Run `pnpm check`; then with the fixture (`INKOS_TOKEN_FIXTURE=/mnt/project-files/token-usage/book-snapshot.tgz`, proxy vars unset) the token-usage gates; expect green.
-- [ ] Push; write "Wave A result".
+- [x] `git merge origin/claude/token-usage-engine` on `claude/token-usage-cc` (never cherry-pick); resolve conflicts keeping both sides' behaviour. (3a8c901, after the ruling; pushed.)
+- [x] Run `pnpm check`; then with the fixture (`INKOS_TOKEN_FIXTURE=/mnt/project-files/token-usage/book-snapshot.tgz`, proxy vars unset) the token-usage gates; expect green.
+- [x] Push; write "Wave A result".
 
 ### Build wave B (spec wave 3)
 
@@ -471,7 +472,7 @@ none: both build waves are written.
 
 ## Blocks
 
-- **Task 8 (2026-12-10), blocked.** The merge into cc (local d3275d0, not pushed) passes `pnpm check` without the fixture, but with `INKOS_TOKEN_FIXTURE` three frozen fixture checks are red: token-usage gate part 1 `projector prompt within 60% of today`: `expected 176198 to be less than or equal to 172405` (limit 0.65; now 0.664) and `validator prompt within 40% of today`: `expected 77884 to be less than or equal to 77882` (limit 0.41; now 0.410); wave 1 gate part 5 `fixture prompt chars unchanged`: projector 176198 vs recorded 165990. Cause: Task 6's sweep block (~10.2k chars of facts the snapshot chapter names, already present in the baseline JSON) and Task 3's `SEVERITY_LINE` in the validator system prompt. Tried: compact one-line format (projector 175214, still over); ids only (166359, within, but changes gate 2.5's frozen assertion on fact values). Both fixes change a frozen gate: operator Decide 1. Unblocks: a ruling; then merge, `pnpm check` with the fixture, push cc, Task 9.
+- **Task 8 (2026-12-10), blocked, then unblocked by the 12:50 UTC ruling (cc 3a8c901, `pnpm check` with the fixture green).** The merge into cc (local d3275d0, not pushed) passes `pnpm check` without the fixture, but with `INKOS_TOKEN_FIXTURE` three frozen fixture checks are red: token-usage gate part 1 `projector prompt within 60% of today`: `expected 176198 to be less than or equal to 172405` (limit 0.65; now 0.664) and `validator prompt within 40% of today`: `expected 77884 to be less than or equal to 77882` (limit 0.41; now 0.410); wave 1 gate part 5 `fixture prompt chars unchanged`: projector 176198 vs recorded 165990. Cause: Task 6's sweep block (~10.2k chars of facts the snapshot chapter names, already present in the baseline JSON) and Task 3's `SEVERITY_LINE` in the validator system prompt. Tried: compact one-line format (projector 175214, still over); ids only (166359, within, but changes gate 2.5's frozen assertion on fact values). Both fixes change a frozen gate: operator Decide 1. Unblocks: a ruling; then merge, `pnpm check` with the fixture, push cc, Task 9.
 
 ## Wave A result
 
