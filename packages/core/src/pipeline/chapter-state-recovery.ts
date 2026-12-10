@@ -19,6 +19,7 @@ import { isDeepStrictEqual } from "node:util";
 import { loadRuntimeStateSnapshotAtChapter } from "../state/runtime-state-store.js";
 import { isActiveFact } from "../state/state-projections.js";
 import { changedSourceRegion } from "../utils/source-text.js";
+import { isStateValidationStopError } from "./state-validation-stop.js";
 
 export interface SettlementRetryParams {
   readonly writer: Pick<WriterAgent, "settleChapterState" | "settleCorrectionState">;
@@ -152,6 +153,7 @@ async function validateRetry(
       withStateProjectionContext(params.authorityContext,params.previousProjection,retryOutput.runtimeStateSnapshot),
     );
   } catch (error) {
+    if (isStateValidationStopError(error)) throw error;
     const validation = unavailableStateValidation(error);
     return { validatorFailed: true, result: { kind: "unresolved", output: retryOutput, validation, observations: validation.observations } };
   }
@@ -347,7 +349,9 @@ async function leanRevisionSettle(params: RevisionSettleParams): Promise<Revisio
     params.logger?.warn(`Lean correction failed for chapter ${params.chapterNumber}: ${String(error)}`);
     return undefined;
   }
-  const validation = await validateRevision(params, output);
+  const { validation, validatorFailed } = await validateRevision(params, output);
+  // A validator error on the lean output applies it flagged, with no full settle (no extra calls).
+  if (validatorFailed) return { output, validation, recovery: "unresolved" };
   return validation.consistent && !validation.reconciliationRequired ? { output, validation } : undefined;
 }
 
@@ -363,7 +367,8 @@ async function fullRevisionSettle(params: RevisionSettleParams): Promise<Revisio
     chapterIntent: params.controlInput.chapterIntent,
     contextPackage: params.controlInput.contextPackage,
   });
-  const validation = await validateRevision(params, output);
+  const { validation, validatorFailed } = await validateRevision(params, output);
+  if (validatorFailed) return { output, validation, recovery: "unresolved" };
   if (validation.consistent && !validation.reconciliationRequired) return { output, validation };
   const recovery = await reconcileChapterStateAfterReview({
     writer: params.writer,
@@ -387,7 +392,21 @@ async function fullRevisionSettle(params: RevisionSettleParams): Promise<Revisio
   return { output: recovery.output, validation: recovery.validation, recovery: recovery.kind };
 }
 
-function validateRevision(params: RevisionSettleParams, output: WriteChapterOutput): Promise<ValidationResult> {
+/** A stop error rethrows; any other validator error is an unavailable validation. */
+async function validateRevision(
+  params: RevisionSettleParams,
+  output: WriteChapterOutput,
+): Promise<{ readonly validation: ValidationResult; readonly validatorFailed: boolean }> {
+  try {
+    return { validation: await validateRevisionOnce(params, output), validatorFailed: false };
+  } catch (error) {
+    if (isStateValidationStopError(error)) throw error;
+    params.logger?.warn(`State validation error for revised chapter ${params.chapterNumber}: ${String(error)}`);
+    return { validation: unavailableStateValidation(error), validatorFailed: true };
+  }
+}
+
+function validateRevisionOnce(params: RevisionSettleParams, output: WriteChapterOutput): Promise<ValidationResult> {
   return params.validator.validate(
     params.revisedContent,
     params.chapterNumber,

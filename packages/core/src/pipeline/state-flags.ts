@@ -6,6 +6,7 @@
 import type { ValidationResult } from "../agents/state-validator.js";
 import { projectionTargets } from "../agents/state-validator.js";
 import type { WriteChapterOutput } from "../agents/writer.js";
+import type { ChapterMeta } from "../models/chapter.js";
 import type { Observation } from "../models/observation.js";
 import type { RuntimeStateSnapshot } from "../state/state-reducer.js";
 import type { LengthLanguage } from "../utils/length-metrics.js";
@@ -88,4 +89,19 @@ export function savedStateObservations(
       && o.code !== "state-validation" && o.code !== STATE_VALIDATION_UNAVAILABLE),
     ...stateFlags,
   ];
+}
+
+/** The chapter with its old state flags replaced by `flags`; other observations keep their order. */
+export function mergeStateFlags(meta: ChapterMeta, flags: ReadonlyArray<Observation>): ChapterMeta {
+  return { ...meta, observations: [...meta.observations.filter((o) => !STATE_FLAG_CODES.has(o.code)), ...flags] };
+}
+
+/** A review's new observations, with the chapter's earlier state flags kept (a review does not clear them). */
+export function keepStateFlags(previous: ReadonlyArray<Observation>, next: ReadonlyArray<Observation>): Observation[] {
+  return [...next.filter((o) => !STATE_FLAG_CODES.has(o.code)), ...previous.filter((o) => STATE_FLAG_CODES.has(o.code))];
+}
+
+/** The STATE_PROJECTION_GAP message: the chapter and the exact command that clears it. */
+export function stateGapMessage(bookId: string, chapter: number): string {
+  return `Chapter ${chapter} was saved without its story records. Run: inkos write sync ${bookId} ${chapter}`;
 }

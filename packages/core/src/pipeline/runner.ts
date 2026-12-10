@@ -53,15 +53,17 @@ import {
 } from "../state/state-projections.js";
 import { readFile, readdir, writeFile, mkdir, rm, stat } from "node:fs/promises";
 import { join } from "node:path";
-import { reconcileChapterStateAfterReview, settleRevisedChapter, unresolvedStateObservation } from "./chapter-state-recovery.js";
+import { reconcileChapterStateAfterReview, settleRevisedChapter, unavailableStateValidation, unresolvedStateObservation } from "./chapter-state-recovery.js";
 import { persistChapterArtifacts } from "./chapter-persistence.js";
 import { createWorkManifest, loadWorkManifest, saveWorkManifest } from "../harness/work-store.js";
 import { WorkManifestSchema, type WorkManifest } from "../harness/contracts.js";
 import { syncWorkSourceArtifacts, captureWorkSourceState, changedWorkSourcePaths } from "../harness/source-sync.js";
 import { reviewChapterDraft } from "./chapter-review.js";
 import { firstPendingChapterProjection, projectionRecovery, replayChapterProjections } from "./chapter-projection-replay.js";
-import { preserveCanonicalRuntimeState, validateChapterTruthPersistence } from "./chapter-truth-validation.js";
-import { savedStateObservations } from "./state-flags.js";
+import { validateChapterTruthPersistence } from "./chapter-truth-validation.js";
+import { applyFlaggedProjection, keepStateFlags, savedStateObservations, stateGapMessage } from "./state-flags.js";
+import { isStateValidationStopError } from "./state-validation-stop.js";
+import type { FlaggedChapter } from "./chapter-projection-replay.js";
 import { loadPersistedPlan, relativeToBookDir, savePersistedPlan } from "./persisted-governed-plan.js";
 import { selectBookReferenceContext } from "../references/reference-context.js";
 import type { ActivatedSkillGuidance } from "../agent/skill-tool.js";
@@ -162,6 +164,8 @@ export interface ChapterPipelineResult {
 interface RebuiltChapterState extends ChapterPipelineResult {
   readonly rebuiltChapters: readonly number[];
   readonly reusedChapters: readonly number[];
+  /** Replayed chapters applied with state flags; present only when one was flagged. */
+  readonly flaggedChapters?: ReadonlyArray<FlaggedChapter>;
 }
 
 export interface WriteChaptersOptions {
@@ -186,6 +190,8 @@ export interface ReviseResult {
   readonly changed: boolean;
   readonly observations: ReadonlyArray<Observation>;
   readonly lengthTelemetry?: LengthTelemetry;
+  /** Flags of a revise whose state stayed disputed; present only when non-empty. */
+  readonly stateFlags?: ReadonlyArray<Observation>;
 }
 
 export interface ImportChaptersInput {
@@ -388,7 +394,9 @@ export class PipelineRunner {
 
 
   private resolveOverride(agentName: string): { model: string; client: LLMClient } {
-    const override = this.config.modelOverrides?.[agentName];
+    // "stateValidator" is the revise path's old key; "state-validator" wins when both are set.
+    const override = this.config.modelOverrides?.[agentName]
+      ?? (agentName === "state-validator" ? this.config.modelOverrides?.["stateValidator"] : undefined);
     if (!override || isStaleClaudeCodeAlias(override, this.config.client.provider)) {
       return { model: this.config.model, client: this.config.client };
     }
@@ -905,7 +913,7 @@ export class PipelineRunner {
         ? {
             ...ch,
             updatedAt: new Date().toISOString(),
-            observations: [...result.observations],
+            observations: keepStateFlags(ch.observations, result.observations),
           }
         : ch,
     );
@@ -1006,7 +1014,7 @@ export class PipelineRunner {
         book,
       ));
       const earlierGap = await firstPendingChapterProjection(bookDir, index.filter(ch=>ch.number<targetChapter), await loadRuntimeStateSnapshot(bookDir));
-      if (earlierGap !== undefined) throw Object.assign(new Error("The revision depends on a chapter with unreconciled state."), {
+      if (earlierGap !== undefined) throw Object.assign(new Error(stateGapMessage(bookId, earlierGap)), {
         code:"STATE_PROJECTION_GAP",firstPendingChapter:earlierGap,requestedChapter:targetChapter,recovery:projectionRecovery(bookId,earlierGap),
       });
       const baselineChapter = targetChapter - 1;
@@ -1070,7 +1078,7 @@ export class PipelineRunner {
       const changed = revisedContent !== content;
       const revisedCount = countChapterLength(revisedContent, lengthSpec.countingMode);
       const writer = new WriterAgent(this.agentCtxFor("writer", bookId));
-      const stateValidator = new StateValidatorAgent(this.agentCtxFor("stateValidator", bookId));
+      const stateValidator = new StateValidatorAgent(this.agentCtxFor("state-validator", bookId));
       const settled = await settleRevisedChapter({writer,validator:stateValidator,book,bookDir,chapterNumber:targetChapter,title:chapterMeta.title,
         storedContent:content,revisedContent,mode,changedRanges:reviseOutput.changedRanges,controlInput:reviseControlInput,baselineSnapshot,
         oldState:baselineState,oldHooks:baselineHooks,authorityContext,language,logger:this.config.logger,
@@ -1080,7 +1088,7 @@ export class PipelineRunner {
           reason:'The scope- and length-checked revision is saved but not published. Retry continues its story-state projection and review without regenerating prose while the original source, author request and story authority are unchanged.'}});
         throw error;
       });
-      const settledRevision = settled.recovery === "unresolved" ? await preserveCanonicalRuntimeState({bookDir,language},settled.output) : settled.output;
+      const { output: settledRevision, stateFlags } = settled.recovery === "unresolved" ? applyFlaggedProjection(settled.output, settled.validation, language) : { output: settled.output, stateFlags: [] as Observation[] };
       const stateValidation = settled.validation;
       const postRevision = await this.collectReviewObservations({
         auditor,
@@ -1096,11 +1104,13 @@ export class PipelineRunner {
       });
       const postRevisionObservations = [
         ...postRevision.observations,
-        ...(stateValidation.observations.length > 0
-          ? stateValidation.observations
-          : !stateValidation.consistent || stateValidation.reconciliationRequired
-            ? [unresolvedStateObservation(language)]
-            : []),
+        ...(settled.recovery === "unresolved"
+          ? savedStateObservations(stateValidation, stateFlags, language)
+          : stateValidation.observations.length > 0
+            ? stateValidation.observations
+            : !stateValidation.consistent || stateValidation.reconciliationRequired
+              ? [unresolvedStateObservation(language)]
+              : []),
       ];
       const revisionBaseCount = countChapterLength(content, lengthSpec.countingMode);
       const lengthTelemetry = this.buildLengthTelemetry({
@@ -1125,6 +1135,7 @@ export class PipelineRunner {
       if (!existingFile) {
         throw new Error(`Chapter ${targetChapter} file not found in ${chaptersDir} (expected filename starting with ${paddedNum})`);
       }
+      if (stateFlags.length > 0) this.throwIfOperationAborted();
       if (changed) await archiveChapterVersion(bookDir, targetChapter, content, "revision");
       const reviseLang = book.language;
 
@@ -1207,6 +1218,7 @@ export class PipelineRunner {
         reviewedContentHash:postRevision.reviewedContentHash,
         lengthTelemetry,
         ...(chapterLengthDelivery(revisedCount,lengthSpec)?{delivery:chapterLengthDelivery(revisedCount,lengthSpec)}:{}),
+        ...(stateFlags.length > 0 ? { stateFlags } : {}),
       };
     } finally {
       await releaseLock();
@@ -1359,7 +1371,7 @@ export class PipelineRunner {
     const chapterIndexBeforePersist = await this.state.loadChapterIndex(bookId);
     const gap = await firstPendingChapterProjection(bookDir, chapterIndexBeforePersist, runtimeSnapshot);
     if (gap !== undefined) {
-      throw Object.assign(new Error("An earlier saved chapter still needs state reconciliation before continuing."), {
+      throw Object.assign(new Error(stateGapMessage(bookId, gap)), {
         code:"STATE_PROJECTION_GAP", firstPendingChapter:gap, requestedChapter:chapterNumber, recovery:projectionRecovery(bookId,gap),
       });
     }
@@ -1495,6 +1507,7 @@ export class PipelineRunner {
       status:"degraded", missingStages:["state-projection"], lastAppliedChapter:persistenceOutput.runtimeStateSnapshot.manifest.lastAppliedChapter,
       code:truthValidation.validation.failureCode ?? "STATE_PROJECTION_UNRESOLVED",
     };
+    if (truthValidation.stateFlags.length > 0) this.throwIfOperationAborted();
     await persistChapterArtifacts({
       pendingStateProjection, chapterNumber,
       chapterTitle: persistenceOutput.title,
@@ -1581,17 +1594,25 @@ export class PipelineRunner {
         try {
           let output = await writer.settleChapterState({book,bookDir,chapterNumber:chapter.number,title:chapter.title,content,
             ...control,baselineSnapshot:baseline,allowNewHooks:options.allowNewHooks});
-          const validation = await validator.validate(content,chapter.number,oldState,output.updatedState,oldHooks,output.updatedHooks,
-            book.language,withStateProjectionContext(authority,baseline,output.runtimeStateSnapshot));
-          if (!validation.consistent || validation.reconciliationRequired) {
+          let stateFlags: Observation[] = [];
+          let validation: ValidationResult | undefined;
+          try {
+            validation = await validator.validate(content,chapter.number,oldState,output.updatedState,oldHooks,output.updatedHooks,
+              book.language,withStateProjectionContext(authority,baseline,output.runtimeStateSnapshot));
+          } catch (error) {
+            if (isStateValidationStopError(error)) throw error;
+            ({ output, stateFlags } = applyFlaggedProjection(output, unavailableStateValidation(error), book.language));
+          }
+          if (validation && (!validation.consistent || validation.reconciliationRequired)) {
             const recovery = await reconcileChapterStateAfterReview({writer,validator,book,bookDir,chapterNumber:chapter.number,
               failedDelta:output.runtimeStateDelta,title:chapter.title,content,reducedControlInput:control,allowNewHooks:options.allowNewHooks,oldState,oldHooks,
               originalValidation:validation,authorityContext:authority,previousProjection:baseline,language:book.language,logger:this.config.logger});
-            if (recovery.kind !== "reconciled") throw Object.assign(new Error("The chapter projection could not be reconciled."),{
-              code:recovery.validation.failureCode ?? "STATE_PROJECTION_UNRESOLVED",observations:recovery.observations});
-            output = recovery.output;
+            ({ output, stateFlags } = recovery.kind === "reconciled"
+              ? { output: recovery.output, stateFlags: [] }
+              : applyFlaggedProjection(recovery.output, recovery.validation, book.language));
           }
-          return {snapshot:output.runtimeStateSnapshot,currentStateMarkdown:output.updatedState,hooksMarkdown:output.updatedHooks,chapterSummariesMarkdown:output.updatedChapterSummaries};
+          return {snapshot:output.runtimeStateSnapshot,currentStateMarkdown:output.updatedState,hooksMarkdown:output.updatedHooks,chapterSummariesMarkdown:output.updatedChapterSummaries,
+            ...(stateFlags.length > 0 ? { stateFlags } : {})};
         } catch (cause) {
           this.throwIfOperationAborted();
           const code = cause instanceof Error && "code" in cause && typeof cause.code==="string" ? cause.code : "STATE_PROJECTION_REPLAY_FAILED";

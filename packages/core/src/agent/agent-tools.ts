@@ -3122,6 +3122,7 @@ export function createResyncChapterStateTool(
       return textResult(summary, {
         kind: "chapter_state_resynced",
         rebuiltChapters:rebuilt, reusedChapters:reused, auditedChapter:result.audit.chapterNumber,
+        ...(result.chapter.flaggedChapters ? { flaggedChapters: result.chapter.flaggedChapters } : {}),
         workId: bookId,
         bookId,
         chapterNumber: result.chapter.chapterNumber,

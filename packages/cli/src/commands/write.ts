@@ -10,6 +10,7 @@ import {
 import { readdir, stat, unlink } from "node:fs/promises";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
+import { warnStateFlags } from "../state-flag-warning.js";
 import { loadConfig, buildPipelineConfig, findProjectRoot, resolveContext, resolveBookId, log, logError, resolveCliProfileSkills } from "../utils.js";
 import {
   formatNotifyBatchWriteBody,
@@ -80,9 +81,11 @@ writeCommand
           readonly title: string;
           readonly wordCount: number;
           readonly observations: ReadonlyArray<Observation>;
+          readonly stateFlags?: ReadonlyArray<Observation>;
         }>;
       } | undefined;
       const results = [...(actionData?.chapters ?? [])];
+      warnStateFlags(bookId, results);
 
       if (!opts.json) {
         for (const result of results) {
@@ -246,9 +249,11 @@ writeCommand
           readonly title: string;
           readonly wordCount: number;
           readonly observations: ReadonlyArray<Observation>;
+          readonly stateFlags?: ReadonlyArray<Observation>;
         }>;
       } | undefined)?.chapters?.[0];
       if (!result) throw new Error("Rewrite action completed without a chapter artifact.");
+      warnStateFlags(bookId, [result]);
       const language = resolveCliLanguage(book.language);
 
       if (opts.json) {
@@ -329,7 +334,9 @@ writeCommand
       const result = action.data as {
         readonly chapterNumber: number;
         readonly observations: ReadonlyArray<Observation>;
+        readonly flaggedChapters?: ReadonlyArray<{ readonly chapterNumber: number; readonly stateFlags: ReadonlyArray<Observation> }>;
       };
+      warnStateFlags(bookId, result.flaggedChapters ?? []);
       const chapterMeta = (await state.loadChapterIndex(bookId)).find((item) => item.number === result.chapterNumber);
       if (!chapterMeta) throw new Error(`Resync action completed without chapter ${result.chapterNumber}.`);
 

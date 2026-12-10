@@ -10,6 +10,7 @@ import { reconcileChapterStateAfterReview, unavailableStateValidation } from "./
 import { loadRuntimeStateSnapshot } from "../state/runtime-state-store.js";
 import type { Observation } from "../models/observation.js";
 import { applyFlaggedProjection } from "./state-flags.js";
+import { isStateValidationStopError } from "./state-validation-stop.js";
 import {
   renderChapterSummariesProjection,
   renderCurrentStateProjection,
@@ -59,12 +60,11 @@ export async function validateChapterTruthPersistence(params: {
       withStateProjectionContext(params.authorityContext,params.previousTruth.snapshot,persistenceOutput.runtimeStateSnapshot),
     );
   } catch (error) {
+    if (isStateValidationStopError(error)) throw error;
     params.logger?.warn(`State validation error for chapter ${params.chapterNumber}: ${String(error)}`);
-    return {
-      validation: unavailableStateValidation(error),
-      persistenceOutput: await preserveCanonicalRuntimeState(params, persistenceOutput),
-      stateFlags,
-    };
+    const unavailable = unavailableStateValidation(error);
+    const flagged = applyFlaggedProjection(persistenceOutput, unavailable, params.language);
+    return { validation: unavailable, persistenceOutput: flagged.output, stateFlags: flagged.stateFlags };
   }
 
   if (validation.observations.length > 0) {

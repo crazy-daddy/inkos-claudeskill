@@ -1,11 +1,19 @@
-import { describe, expect, it, vi } from "vitest";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterAll, describe, expect, it, vi } from "vitest";
 import type { ValidationResult } from "../agents/state-validator.js";
 import type { WriteChapterOutput } from "../agents/writer.js";
 import type { CurrentStateFact, HookRecord } from "../models/runtime-state.js";
 import type { Observation } from "../models/observation.js";
 import type { RuntimeStateSnapshot } from "../state/state-reducer.js";
-import { savedStateObservations, stateFlagsFrom } from "../pipeline/state-flags.js";
+import { keepStateFlags, mergeStateFlags, savedStateObservations, stateFlagsFrom, stateGapMessage } from "../pipeline/state-flags.js";
+import type { ChapterMeta } from "../models/chapter.js";
 import { validateChapterTruthPersistence } from "../pipeline/chapter-truth-validation.js";
+import { isStateValidationStopError } from "../pipeline/state-validation-stop.js";
+import { settleRevisedChapter, type RevisionSettleParams } from "../pipeline/chapter-state-recovery.js";
+import { loadRuntimeStateSnapshotAtChapter } from "../state/runtime-state-store.js";
+import { seedBookAtChapter3 } from "./helpers/state-flag-book.js";
 
 const fact = (subject: string, predicate: string, validFromChapter: number): CurrentStateFact =>
   ({ subject, predicate, object: "set", validFromChapter, validUntilChapter: null, sourceChapter: validFromChapter });
@@ -120,5 +128,110 @@ describe("validateChapterTruthPersistence with state flags", () => {
     const result = await run(validate, vi.fn(), corrected);
     expect({ flags: result.stateFlags, observations: result.validation.observations, output: result.persistenceOutput })
       .toEqual({ flags: [], observations: [review], output: corrected });
+  });
+  const codedError = (code: string) => Object.assign(new Error(`validator ${code}`), { code });
+  const abort = () => new DOMException("stop", "AbortError");
+
+  it("applies and flags unavailable when the first validation throws a schema error", async () => {
+    const validate = vi.fn().mockRejectedValueOnce(codedError("WORKER_SCHEMA_INVALID"));
+    const r = await run(validate, vi.fn(), output([B]));
+    expect({ applied: r.persistenceOutput.runtimeStateApplied, flags: r.stateFlags.map((f) => f.code) })
+      .toEqual({ applied: true, flags: ["state-validation-unavailable"] });
+  });
+
+  it("rethrows an abort on the first validation", async () => {
+    const error = abort();
+    const validate = vi.fn().mockRejectedValueOnce(error);
+    await expect(run(validate, vi.fn(), output([B]))).rejects.toBe(error);
+  });
+
+  it("rethrows an abort on the lean correction's validation, with no full settle", async () => {
+    const error = abort();
+    const validate = vi.fn()
+      .mockResolvedValueOnce(unresolved([correction("fact-0", "The lamp is out.")]))
+      .mockRejectedValueOnce(error);
+    const settle = vi.fn();
+    await expect(run(validate, settle, output([B]))).rejects.toBe(error);
+    expect(settle).not.toHaveBeenCalled();
+  });
+
+  it("rethrows an abort on the full retry's validation", async () => {
+    const error = abort();
+    const validate = vi.fn()
+      .mockResolvedValueOnce(unresolved([correction("fact-0", "The lamp is out.")]))
+      .mockResolvedValueOnce(unresolved([correction("fact-0", "The door is open.")]))
+      .mockRejectedValueOnce(error);
+    await expect(run(validate, vi.fn(async () => output([A])), output([B]))).rejects.toBe(error);
+  });
+});
+
+describe("isStateValidationStopError", () => {
+  it("is true for an abort and false for a schema error or a string", () => {
+    const coded = Object.assign(new Error("schema"), { code: "WORKER_SCHEMA_INVALID" });
+    expect([isStateValidationStopError(new DOMException("stop", "AbortError")), isStateValidationStopError(coded), isStateValidationStopError("text")])
+      .toEqual([true, false, false]);
+  });
+});
+
+describe("settleRevisedChapter with a validator error", () => {
+  const roots: string[] = [];
+  afterAll(async () => { await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true }))); });
+
+  async function revise(validate: ReturnType<typeof vi.fn>) {
+    const root = await mkdtemp(join(tmpdir(), "inkos-state-flags-revise-"));
+    roots.push(root);
+    const { bookDir } = await seedBookAtChapter3(root);
+    const baselineSnapshot = await loadRuntimeStateSnapshotAtChapter({ bookDir, chapterNumber: 2, language: "en" });
+    const lean = { ...(await loadRuntimeStateSnapshotAtChapter({ bookDir, chapterNumber: 3, language: "en" })) };
+    const leanOutput = {
+      chapterNumber: 3, title: "Watch", content: "The keeper watched the harbor.", wordCount: 5, postSettlement: "",
+      runtimeStateDelta: { chapter: 3, factOps: { upsert: [], expire: [] }, hookOps: { upsert: [], mention: [], resolve: [], defer: [] }, newHookCandidates: [] },
+      runtimeStateSnapshot: lean, updatedState: "state", updatedHooks: "hooks", updatedChapterSummaries: "", runtimeStateApplied: true,
+    } as unknown as WriteChapterOutput;
+    const settleChapterState = vi.fn();
+    const params: RevisionSettleParams = {
+      writer: { settleChapterState, settleCorrectionState: vi.fn(async () => leanOutput) } as never,
+      validator: { validate } as never,
+      book: { language: "en" } as never, bookDir, chapterNumber: 3, title: "Watch",
+      storedContent: "The keeper watched the harbour.", revisedContent: "The keeper watched the harbor.", mode: "spot-fix",
+      changedRanges: [{ before: "harbour", after: "harbor" }],
+      controlInput: { chapterIntent: "intent", contextPackage: { chapter: 3, selectedContext: [] } },
+      baselineSnapshot, oldState: "old", oldHooks: "hooks", language: "en",
+    };
+    return { params, settleChapterState };
+  }
+
+  it("applies the lean output flagged unavailable, with no full settle", async () => {
+    const run = await revise(vi.fn().mockRejectedValueOnce(Object.assign(new Error("schema"), { code: "WORKER_SCHEMA_INVALID" })));
+    const r = await settleRevisedChapter(run.params);
+    expect({ recovery: r.recovery, code: r.validation.observations[0]?.code, fullSettles: run.settleChapterState.mock.calls.length })
+      .toEqual({ recovery: "unresolved", code: "state-validation-unavailable", fullSettles: 0 });
+  });
+
+  it("rethrows an abort on the lean validation", async () => {
+    const error = new DOMException("stop", "AbortError");
+    const run = await revise(vi.fn().mockRejectedValueOnce(error));
+    await expect(settleRevisedChapter(run.params)).rejects.toBe(error);
+  });
+});
+
+describe("mergeStateFlags, keepStateFlags, stateGapMessage", () => {
+  const continuity: Observation = { code: "continuity", summary: "A slip.", evidence: [] };
+  const pacing: Observation = { code: "pacing", summary: "Slow.", evidence: [] };
+  const oldFlag: Observation = { code: "STATE_RECORD_DISPUTED", category: "execution", assessment: "issue", scope: "old", summary: "Old.", evidence: [] };
+  const newFlag: Observation = { code: "STATE_RECORD_DISPUTED", category: "execution", assessment: "issue", scope: "new", summary: "New.", evidence: [] };
+  const unavailable: Observation = { code: "state-validation-unavailable", category: "execution", assessment: "unavailable", summary: "Down.", evidence: [] };
+
+  it("mergeStateFlags replaces the old flags and keeps the other observations in order", () => {
+    const meta = { number: 4, observations: [continuity, oldFlag, pacing, unavailable] } as unknown as ChapterMeta;
+    expect(mergeStateFlags(meta, [newFlag]).observations).toEqual([continuity, pacing, newFlag]);
+  });
+
+  it("keepStateFlags keeps a review's new list plus the old flags, dropping old non-flag observations", () => {
+    expect(keepStateFlags([continuity, oldFlag, unavailable], [pacing])).toEqual([pacing, oldFlag, unavailable]);
+  });
+
+  it("stateGapMessage names the chapter and the sync command", () => {
+    expect(stateGapMessage("tide", 4)).toBe("Chapter 4 was saved without its story records. Run: inkos write sync tide 4");
   });
 });

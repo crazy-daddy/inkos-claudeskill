@@ -242,6 +242,7 @@ export function createWriteChaptersTool(
             wordCount: result.wordCount,
             observations: result.review.observations,
             ...(result.pendingStateProjection ? {pendingStateProjection:result.pendingStateProjection} : {}),
+            ...(result.stateFlags ? { stateFlags: result.stateFlags } : {}),
             ...(result.contextTrace ? { contextTrace: result.contextTrace } : {}),
           })),
         });
@@ -313,6 +314,7 @@ export function createReviseChapterTool(
             observations: result.observations,
             reviewedChapters:result.reviewedContentHash?[{chapterNumber:result.chapterNumber,contentHash:result.reviewedContentHash}]:[],
             ...(result.delivery?{delivery:result.delivery}:{}),
+            ...(result.stateFlags ? { stateFlags: result.stateFlags } : {}),
             skillIds: skills.map((skill) => skill.skill.id),
           },
         );
