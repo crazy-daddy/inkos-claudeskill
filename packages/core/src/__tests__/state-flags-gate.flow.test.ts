@@ -193,6 +193,7 @@ describe("state-flags gate, part 3 (engine): validator errors", () => {
   let stub: ModelStub;
   let schema: { lastApplied: number; unavailable: number };
   let outcome: { rejected: boolean };
+  let isReason = false;
 
   beforeAll(async () => {
     stub = await startModelStub();
@@ -215,25 +216,32 @@ describe("state-flags gate, part 3 (engine): validator errors", () => {
       throw controller.signal.reason;
     });
     const runner = gateRunner(rootB, stub);
-    const b = await caught(() => runner.runWithAgentContext({ signal: controller.signal }, () => runner.writeNextChapter(BOOK_ID)));
+    let rejection: unknown;
+    const b = await caught(() => runner.runWithAgentContext({ signal: controller.signal }, () => runner.writeNextChapter(BOOK_ID))
+      .catch((error: unknown) => { rejection = error; throw error; }));
     spyB.mockRestore();
     outcome = { rejected: b.error !== null };
+    isReason = rejection !== undefined && rejection === controller.signal.reason;
   }, 120_000);
 
   afterAll(async () => {
     await stub?.close();
   });
 
-  markedGateTest("part3: schema error applies with one unavailable flag", () => {
+  gateTest("part3: schema error applies with one unavailable flag", () => {
     gateAssertions(() => {
       expect(schema).toEqual({ lastApplied: 4, unavailable: 1 });
     });
   });
 
-  markedGateTest("part3: abort during validation throws", () => {
+  gateTest("part3: abort during validation throws", () => {
     gateAssertions(() => {
       expect({ rejected: outcome.rejected }).toEqual({ rejected: true });
     });
+  });
+
+  it("part3: the abort surfaces as the signal's reason", () => {
+    expect(isReason).toBe(true);
   });
 });
 

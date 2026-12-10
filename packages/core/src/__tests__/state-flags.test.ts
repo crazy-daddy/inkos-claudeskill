@@ -6,6 +6,7 @@ import type { Observation } from "../models/observation.js";
 import type { RuntimeStateSnapshot } from "../state/state-reducer.js";
 import { savedStateObservations, stateFlagsFrom } from "../pipeline/state-flags.js";
 import { validateChapterTruthPersistence } from "../pipeline/chapter-truth-validation.js";
+import { isStateValidationStopError } from "../pipeline/state-validation-stop.js";
 
 const fact = (subject: string, predicate: string, validFromChapter: number): CurrentStateFact =>
   ({ subject, predicate, object: "set", validFromChapter, validUntilChapter: null, sourceChapter: validFromChapter });
@@ -120,5 +121,47 @@ describe("validateChapterTruthPersistence with state flags", () => {
     const result = await run(validate, vi.fn(), corrected);
     expect({ flags: result.stateFlags, observations: result.validation.observations, output: result.persistenceOutput })
       .toEqual({ flags: [], observations: [review], output: corrected });
+  });
+  const codedError = (code: string) => Object.assign(new Error(`validator ${code}`), { code });
+  const abort = () => new DOMException("stop", "AbortError");
+
+  it("applies and flags unavailable when the first validation throws a schema error", async () => {
+    const validate = vi.fn().mockRejectedValueOnce(codedError("WORKER_SCHEMA_INVALID"));
+    const r = await run(validate, vi.fn(), output([B]));
+    expect({ applied: r.persistenceOutput.runtimeStateApplied, flags: r.stateFlags.map((f) => f.code) })
+      .toEqual({ applied: true, flags: ["state-validation-unavailable"] });
+  });
+
+  it("rethrows an abort on the first validation", async () => {
+    const error = abort();
+    const validate = vi.fn().mockRejectedValueOnce(error);
+    await expect(run(validate, vi.fn(), output([B]))).rejects.toBe(error);
+  });
+
+  it("rethrows an abort on the lean correction's validation, with no full settle", async () => {
+    const error = abort();
+    const validate = vi.fn()
+      .mockResolvedValueOnce(unresolved([correction("fact-0", "The lamp is out.")]))
+      .mockRejectedValueOnce(error);
+    const settle = vi.fn();
+    await expect(run(validate, settle, output([B]))).rejects.toBe(error);
+    expect(settle).not.toHaveBeenCalled();
+  });
+
+  it("rethrows an abort on the full retry's validation", async () => {
+    const error = abort();
+    const validate = vi.fn()
+      .mockResolvedValueOnce(unresolved([correction("fact-0", "The lamp is out.")]))
+      .mockResolvedValueOnce(unresolved([correction("fact-0", "The door is open.")]))
+      .mockRejectedValueOnce(error);
+    await expect(run(validate, vi.fn(async () => output([A])), output([B]))).rejects.toBe(error);
+  });
+});
+
+describe("isStateValidationStopError", () => {
+  it("is true for an abort and false for a schema error or a string", () => {
+    const coded = Object.assign(new Error("schema"), { code: "WORKER_SCHEMA_INVALID" });
+    expect([isStateValidationStopError(new DOMException("stop", "AbortError")), isStateValidationStopError(coded), isStateValidationStopError("text")])
+      .toEqual([true, false, false]);
   });
 });

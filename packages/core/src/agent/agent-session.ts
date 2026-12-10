@@ -80,6 +80,7 @@ import { guardedPiNonStreaming, guardedPiStream } from "./pi-stream.js";
 import { splitTextByEstimatedTokens } from "../llm/semantic-input.js";
 import { estimateTextTokens } from "../llm/provider.js";
 import { recoverInterruptedActionResults } from "./interrupted-request.js";
+import { isAbortLike } from "../utils/abort.js";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -795,11 +796,6 @@ function agentContextBudget(model: Model<Api>): number {
   const reservedOutput = agentOutputBudget(model);
   const transportOverhead = Math.max(2048, Math.floor(contextWindow * 0.05));
   return Math.max(2000, contextWindow - reservedOutput - transportOverhead);
-}
-
-function isAbortLike(error: unknown): boolean {
-  if (!(error instanceof Error)) return false;
-  return error.name === "AbortError";
 }
 
 /**

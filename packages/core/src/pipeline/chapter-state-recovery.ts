@@ -19,6 +19,7 @@ import { isDeepStrictEqual } from "node:util";
 import { loadRuntimeStateSnapshotAtChapter } from "../state/runtime-state-store.js";
 import { isActiveFact } from "../state/state-projections.js";
 import { changedSourceRegion } from "../utils/source-text.js";
+import { isStateValidationStopError } from "./state-validation-stop.js";
 
 export interface SettlementRetryParams {
   readonly writer: Pick<WriterAgent, "settleChapterState" | "settleCorrectionState">;
@@ -152,6 +153,7 @@ async function validateRetry(
       withStateProjectionContext(params.authorityContext,params.previousProjection,retryOutput.runtimeStateSnapshot),
     );
   } catch (error) {
+    if (isStateValidationStopError(error)) throw error;
     const validation = unavailableStateValidation(error);
     return { validatorFailed: true, result: { kind: "unresolved", output: retryOutput, validation, observations: validation.observations } };
   }

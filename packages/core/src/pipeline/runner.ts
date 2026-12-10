@@ -1494,6 +1494,7 @@ export class PipelineRunner {
       status:"degraded", missingStages:["state-projection"], lastAppliedChapter:persistenceOutput.runtimeStateSnapshot.manifest.lastAppliedChapter,
       code:truthValidation.validation.failureCode ?? "STATE_PROJECTION_UNRESOLVED",
     };
+    if (truthValidation.stateFlags.length > 0) this.throwIfOperationAborted();
     await persistChapterArtifacts({
       pendingStateProjection, chapterNumber,
       chapterTitle: persistenceOutput.title,
