@@ -65,6 +65,7 @@ import { applyFlaggedProjection, keepStateFlags, looseEndsBlock, savedStateObser
 import { isStateValidationStopError } from "./state-validation-stop.js";
 import type { FlaggedChapter } from "./chapter-projection-replay.js";
 import { loadPersistedPlan, relativeToBookDir, savePersistedPlan } from "./persisted-governed-plan.js";
+import { alreadySeenFindings, reReviewContext } from "./re-review.js";
 import { selectBookReferenceContext } from "../references/reference-context.js";
 import type { ActivatedSkillGuidance } from "../agent/skill-tool.js";
 import { loadAvailableAgentSkills, mergeActivatedSkillGuidance } from "../skills/index.js";
@@ -1104,7 +1105,10 @@ export class PipelineRunner {
         chapterNumber: targetChapter,
         language,
         auditOptions: {
-          contextPackage: reviseControlInput.contextPackage,
+          // The re-review checks against the chapter's own memo goal, not the revise brief.
+          contextPackage: reReviewContext(reviseControlInput.contextPackage, (await loadPersistedPlan(bookDir, targetChapter))?.memo.goal),
+          alreadySeen: alreadySeenFindings(chapterMeta.observations, preRevision.observations, currentReviewHash),
+          revisionRequest: revisionIntent,
           // The re-review runs before the revision is saved, so the saved
           // revisions cannot give it the pre-edit text: pass it here.
           revision: revisionForReview(content, revisedContent, reviseOutput.changedRanges),
@@ -2106,6 +2110,8 @@ export class PipelineRunner {
       priorFindings?: readonly Observation[];
       contextPackage: ContextPackage;
       revision?: { readonly before: string; readonly changedRanges?: ReadonlyArray<{ readonly before: string; readonly after: string }> };
+      alreadySeen?: readonly Observation[];
+      revisionRequest?: string;
     };
   }): Promise<AuditResult> {
     const contextPackage = await this.withPreviousChapterContext(
@@ -2123,6 +2129,8 @@ export class PipelineRunner {
         contextPackage,
         priorFindings: params.auditOptions.priorFindings,
         ...(params.auditOptions.revision ? { revision: params.auditOptions.revision } : {}),
+        ...(params.auditOptions.alreadySeen?.length ? { alreadySeen: params.auditOptions.alreadySeen } : {}),
+        ...(params.auditOptions.revisionRequest ? { revisionRequest: params.auditOptions.revisionRequest } : {}),
         ...(params.auditOptions.temperature === undefined ? {} : { temperature: params.auditOptions.temperature }),
       },
     );

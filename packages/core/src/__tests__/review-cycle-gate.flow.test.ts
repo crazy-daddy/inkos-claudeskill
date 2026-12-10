@@ -109,20 +109,20 @@ describe("review cycle gate, parts 3.1 and 3.2: the re-review after a revise", (
     });
   });
 
-  markedGateTest("w3p1: observation as already seen", () => {
+  gateTest("w3p1: observation as already seen", () => {
     gateAssertions(() => {
       expect(text.includes('"alreadySeen"') && text.includes("GATE-SEEN")).toBe(true);
     });
   });
 
-  markedGateTest("w3p1: memo goal, not the brief", () => {
+  gateTest("w3p1: memo goal, not the brief", () => {
     const memo = memoExcerpt(rr);
     gateAssertions(() => {
       expect({ goal: memo.includes("The keeper keeps the light."), brief: memo.includes("GATE-REVISE-BRIEF") }).toEqual({ goal: true, brief: false });
     });
   });
 
-  markedGateTest("w3p1: no whole-chapter instruction", () => {
+  gateTest("w3p1: no whole-chapter instruction", () => {
     gateAssertions(() => {
       expect({ audit: text.includes("Audit this chapter"), whole: text.includes("whole-chapter") }).toEqual({ audit: false, whole: false });
     });
@@ -134,7 +134,7 @@ describe("review cycle gate, parts 3.1 and 3.2: the re-review after a revise", (
     });
   });
 
-  markedGateTest("w3p2: scope names dependent lines", () => {
+  gateTest("w3p2: scope names dependent lines", () => {
     gateAssertions(() => {
       expect(text.includes("lines that state or depend on")).toBe(true);
     });
