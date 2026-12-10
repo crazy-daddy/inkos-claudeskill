@@ -15,7 +15,7 @@ import {
   createWorkManifest,
   saveWorkManifest,
 } from "@actalk/inkos-core";
-import { gateAssertions, gateTest, markedGateTest } from "./helpers/gate.js";
+import { gateAssertions, gateTest } from "./helpers/gate.js";
 import { argValue, installFakeClaude, readFakeLog, type FakeInvocation, type FakeScriptEntry } from "./helpers/fake-claude.js";
 
 const testDir = dirname(fileURLToPath(import.meta.url));
@@ -590,13 +590,13 @@ describe("state-flags gate, part 7: CLI warning", () => {
     await projectA?.close();
   });
 
-  markedGateTest("part7: write next warns on stderr", () => {
+  gateTest("part7: write next warns on stderr", () => {
     gateAssertions(() => {
       expect({ code: next4.code, warned: warned(next4) }).toEqual({ code: 0, warned: true });
     });
   });
 
-  markedGateTest("part7: write sync warns on stderr", () => {
+  gateTest("part7: write sync warns on stderr", () => {
     gateAssertions(() => {
       expect({ code: sync4.code, warned: warned(sync4) }).toEqual({ code: 0, warned: true });
     });
@@ -622,7 +622,7 @@ describe("state-flags gate, part 7: --json", () => {
     await projectB?.close();
   });
 
-  markedGateTest("part7: write next --json carries stateFlags", () => {
+  gateTest("part7: write next --json carries stateFlags", () => {
     gateAssertions(() => {
       expect({ flags: jsonChapters.find((c) => c.chapterNumber === 4)?.stateFlags?.length ?? 0 }).toEqual({ flags: 1 });
     });
