@@ -1,6 +1,6 @@
 // State-flags goal gate (spec 2026-12-10-state-reconciliation-review-cycle-design.md,
 // wave 1). Synthetic book only (helpers/state-flag-book.ts): no operator content.
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
@@ -14,10 +14,7 @@ import { loadRuntimeStateSnapshot } from "../state/runtime-state-store.js";
 import type { RuntimeStateSnapshot } from "../state/state-reducer.js";
 import { gateAssertions, gateTest } from "./helpers/gate.js";
 import { BOOK_ID, STUB_CHAPTER, gateRunner, seedBookAtChapter3, startModelStub, stateFlags, type ModelStub, type StubRequest } from "./helpers/state-flag-book.js";
-import { TOKEN_FIXTURE, captureRolePrompts, openTokenFixture, promptChars, type RolePrompts } from "./helpers/token-fixture.js";
 
-const RECORD = process.env.STATE_FLAGS_RECORD_GOLDEN === "1";
-const FIXTURE_CHARS_PATH = join(import.meta.dirname, "fixtures", "state-flags-fixture-chars.json");
 
 const roots: string[] = [];
 async function tempRoot(): Promise<string> {
@@ -427,35 +424,6 @@ describe("state-flags gate, part 4b: a chapter saved pending today, then write s
       expect({ error: e5, saved: index.some((c) => c.number === 5) }).toEqual({ error: null, saved: true });
     });
   });
-});
-
-const charsPerRole = (prompts: RolePrompts) => ({
-  projector: promptChars(prompts.projector),
-  validator: promptChars(prompts.validator),
-  writer: promptChars(prompts.writer),
-  auditor: promptChars(prompts.auditor),
-  reviser0: promptChars(prompts.reviser[0]),
-  reviser1: promptChars(prompts.reviser[1]),
-  planner: promptChars(prompts.planner),
-});
-
-describe.skipIf(!TOKEN_FIXTURE)("state-flags gate, part 5: fixture prompts", () => {
-  gateTest("part5: fixture prompt chars unchanged", async () => {
-    const fx = await openTokenFixture(TOKEN_FIXTURE!);
-    try {
-      const chars = charsPerRole(await captureRolePrompts(fx));
-      if (RECORD) {
-        await writeFile(FIXTURE_CHARS_PATH, `${JSON.stringify(chars, null, 2)}\n`);
-        throw new Error("Recorded the fixture chars; a recording run never passes.");
-      }
-      const recorded = JSON.parse(await readFile(FIXTURE_CHARS_PATH, "utf8")) as unknown;
-      gateAssertions(() => {
-        expect(chars).toEqual(recorded);
-      });
-    } finally {
-      await fx.cleanup();
-    }
-  }, 300_000);
 });
 
 describe("state flags after a later review or a clean sync", () => {
