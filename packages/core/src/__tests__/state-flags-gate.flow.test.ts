@@ -3,7 +3,7 @@
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, afterEach, beforeAll, describe, expect, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import type { ChapterMeta } from "../models/chapter.js";
 import { ReviserAgent } from "../agents/reviser.js";
 import { StateValidatorAgent } from "../agents/state-validator.js";
@@ -242,6 +242,7 @@ describe("state-flags gate, part 8: one validator key", () => {
   let write: string[];
   let sync: string[];
   let revise: string[];
+  let writeResult: unknown;
 
   afterEach(() => {
     vi.restoreAllMocks();
@@ -254,7 +255,7 @@ describe("state-flags gate, part 8: one validator key", () => {
       await seedBookAtChapter3(root);
       const runner = gateRunner(root, stub, { "state-validator": { model: "validator-x" } });
       let start = stub.requests.length;
-      await caught(() => runner.writeNextChapter(BOOK_ID));
+      writeResult = (await caught(() => runner.writeNextChapter(BOOK_ID))).value;
       write = validationModels(stub.requests.slice(start));
       start = stub.requests.length;
       await caught(() => runner.resyncChapterStateAndAudit(BOOK_ID, 3));
@@ -278,6 +279,12 @@ describe("state-flags gate, part 8: one validator key", () => {
     gateAssertions(() => {
       expect(sync).toEqual(["validator-x"]);
     });
+  });
+
+  // Review focus 5 (not a gate part): a reconciled chapter's result carries no stateFlags key.
+  it("a clean chapter's result has no stateFlags", () => {
+    expect({ saved: typeof writeResult === "object" && writeResult !== null, hasFlags: typeof writeResult === "object" && writeResult !== null && "stateFlags" in writeResult })
+      .toEqual({ saved: true, hasFlags: false });
   });
 
   markedGateTest("part8: revise path", () => {
