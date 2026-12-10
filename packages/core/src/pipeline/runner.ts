@@ -61,7 +61,7 @@ import { syncWorkSourceArtifacts, captureWorkSourceState, changedWorkSourcePaths
 import { reviewChapterDraft } from "./chapter-review.js";
 import { firstPendingChapterProjection, projectionRecovery, replayChapterProjections } from "./chapter-projection-replay.js";
 import { validateChapterTruthPersistence } from "./chapter-truth-validation.js";
-import { applyFlaggedProjection, keepStateFlags, looseEndsBlock, savedStateObservations, stateGapMessage, stateNotes } from "./state-flags.js";
+import { applyFlaggedProjection, keepStateFlags, looseEndsBlock, savedStateObservations, stateGapMessage, stateNotes, withFirstValidationNotes } from "./state-flags.js";
 import { isStateValidationStopError } from "./state-validation-stop.js";
 import type { FlaggedChapter } from "./chapter-projection-replay.js";
 import { loadPersistedPlan, relativeToBookDir, savePersistedPlan } from "./persisted-governed-plan.js";
@@ -1632,7 +1632,7 @@ export class PipelineRunner {
             ({ output, stateFlags } = recovery.kind === "reconciled"
               ? { output: recovery.output, stateFlags: [] }
               : applyFlaggedProjection(recovery.output, recovery.validation, book.language));
-            validation = recovery.validation;
+            validation = withFirstValidationNotes(validation, recovery.validation);
           }
           return {snapshot:output.runtimeStateSnapshot,currentStateMarkdown:output.updatedState,hooksMarkdown:output.updatedHooks,chapterSummariesMarkdown:output.updatedChapterSummaries,
             ...(stateFlags.length > 0 ? { stateFlags } : {}), stateNotes: stateNotes(validation?.observations ?? [])};

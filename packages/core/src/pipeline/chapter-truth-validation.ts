@@ -9,7 +9,7 @@ import type { LengthLanguage } from "../utils/length-metrics.js";
 import { reconcileChapterStateAfterReview, unavailableStateValidation } from "./chapter-state-recovery.js";
 import { loadRuntimeStateSnapshot } from "../state/runtime-state-store.js";
 import type { Observation } from "../models/observation.js";
-import { applyFlaggedProjection } from "./state-flags.js";
+import { applyFlaggedProjection, withFirstValidationNotes } from "./state-flags.js";
 import { isStateValidationStopError } from "./state-validation-stop.js";
 import {
   renderChapterSummariesProjection,
@@ -104,7 +104,7 @@ export async function validateChapterTruthPersistence(params: {
     } else {
       ({ output: persistenceOutput, stateFlags } = applyFlaggedProjection(recovery.output, recovery.validation, params.language));
     }
-    validation = recovery.validation;
+    validation = withFirstValidationNotes(validation, recovery.validation);
   }
 
   return {
