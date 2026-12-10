@@ -67,6 +67,8 @@ import type { FlaggedChapter } from "./chapter-projection-replay.js";
 import { loadPersistedPlan, relativeToBookDir, savePersistedPlan } from "./persisted-governed-plan.js";
 import { alreadySeenFindings, reReviewContext } from "./re-review.js";
 import { readStoredChapterContent } from "./revise-mode.js";
+import { SettlerAgent } from "../agents/settler-agent.js";
+import { ReviserRangeSelector } from "../agents/reviser-selection.js";
 import { selectBookReferenceContext } from "../references/reference-context.js";
 import type { ActivatedSkillGuidance } from "../agent/skill-tool.js";
 import { loadAvailableAgentSkills, mergeActivatedSkillGuidance } from "../skills/index.js";
@@ -91,6 +93,8 @@ function mergeChapterRevisionInstructions(
   ].join("\n");
 }
 
+/** Override keys that fall back to another role's override when unset. */
+const OVERRIDE_FALLBACKS: Readonly<Record<string, string>> = { settler: "writer", "reviser-selection": "reviser" };
 
 export function buildSpinoffFoundationContext(
   parentCanon: string,
@@ -399,8 +403,11 @@ export class PipelineRunner {
 
   private resolveOverride(agentName: string): { model: string; client: LLMClient } {
     // "stateValidator" is the revise path's old key; "state-validator" wins when both are set.
+    // "settler" falls back to the writer's override, "reviser-selection" to the reviser's.
+    const fallback = OVERRIDE_FALLBACKS[agentName];
     const override = this.config.modelOverrides?.[agentName]
-      ?? (agentName === "state-validator" ? this.config.modelOverrides?.["stateValidator"] : undefined);
+      ?? (agentName === "state-validator" ? this.config.modelOverrides?.["stateValidator"] : undefined)
+      ?? (fallback ? this.config.modelOverrides?.[fallback] : undefined);
     if (!override) {
       return { model: this.config.model, client: this.config.client };
     }
@@ -446,6 +453,16 @@ export class PipelineRunner {
       this.agentClients.set(cacheKey, client);
     }
     return { model: override.model, client };
+  }
+
+  /** A writer whose settle and correction-settle calls run as the "settler" role. */
+  private writerAgent(bookId: string): WriterAgent {
+    return new WriterAgent(this.agentCtxFor("writer", bookId), { settler: new SettlerAgent(this.agentCtxFor("settler", bookId)) });
+  }
+
+  /** A reviser whose spot-fix range selection runs as the "reviser-selection" role. */
+  private reviserAgent(bookId: string): ReviserAgent {
+    return new ReviserAgent(this.agentCtxFor("reviser", bookId), { selector: new ReviserRangeSelector(this.agentCtxFor("reviser-selection", bookId)) });
   }
 
   private agentCtxFor(agent: string, bookId?: string): AgentContext {
@@ -1048,7 +1065,7 @@ export class PipelineRunner {
       const authorityContext = {storyFrame:authorityStoryFrame,bookRules:authorityBookRules,
         chapterSummaries:renderChapterSummariesProjection(baselineSnapshot.chapterSummaries,language)};
 
-      const reviser = new ReviserAgent(this.agentCtxFor("reviser", bookId));
+      const reviser = this.reviserAgent(bookId);
       const revisionCandidate=await chapterRevisionCandidate({projectRoot:this.config.projectRoot,bookId,chapterNumber:targetChapter,
         source:content,authorRequest:currentExecutionAuthorRequest()??revisionIntent,lengthSpec});
       const revisionAuthority=JSON.stringify({version:1,scopeSelectorVersion:2,title:chapterMeta.title,language,baselineSnapshot,authorityContext,
@@ -1090,7 +1107,7 @@ export class PipelineRunner {
       const revisedContent = reviseOutput.revisedContent;
       const changed = revisedContent !== content;
       const revisedCount = countChapterLength(revisedContent, lengthSpec.countingMode);
-      const writer = new WriterAgent(this.agentCtxFor("writer", bookId));
+      const writer = this.writerAgent(bookId);
       const stateValidator = new StateValidatorAgent(this.agentCtxFor("state-validator", bookId));
       const settled = await settleRevisedChapter({writer,validator:stateValidator,book,bookDir,chapterNumber:targetChapter,title:chapterMeta.title,
         storedContent:content,revisedContent,mode,changedRanges:reviseOutput.changedRanges,controlInput:reviseControlInput,baselineSnapshot,
@@ -1429,7 +1446,7 @@ export class PipelineRunner {
       source:JSON.stringify({runtimeSnapshot,authorityStoryFrame,authorityBookRules,styleGuide,genre:book.genre,language:book.language}),
       authorRequest:currentExecutionAuthorRequest()??externalContext??writeInput.chapterIntent,lengthSpec});
     // 1. Write chapter
-    const writer = new WriterAgent(this.agentCtxFor("writer", bookId));
+    const writer = this.writerAgent(bookId);
     this.logStage(stageLanguage, { zh: "撰写章节草稿", en: "writing chapter draft" });
     const output = await writer.writeChapter({
       book,
@@ -1608,7 +1625,7 @@ export class PipelineRunner {
     const targetMeta = index.find(c => c.number === target);
     if (!targetMeta) throw Object.assign(new Error(`Chapter ${target} is absent from the saved book.`),{code:"CHAPTER_NOT_FOUND",chapterNumber:target});
     const first = Math.min(target, firstPending ?? target);
-    const writer = new WriterAgent(this.agentCtxFor("writer", bookId));
+    const writer = this.writerAgent(bookId);
     const validator = new StateValidatorAgent(this.agentCtxFor("state-validator", bookId));
     const [storyFrame, bookRules] = await Promise.all([readStoryFrame(bookDir),readFile(join(bookDir,"story","book_rules.md"),"utf8")]);
     this.logStage(stageLanguage,{zh:`从已保存正文重建第${first}至${latest}章状态`,en:`rebuilding saved chapter projections ${first} through ${latest}`});
@@ -1806,7 +1823,7 @@ export class PipelineRunner {
         zh: `步骤 2：从第 ${startFrom} 章开始顺序回放...`,
         en: `Step 2: Sequential replay from chapter ${startFrom}...`,
       }));
-      const writer = new WriterAgent(this.agentCtxFor("writer", input.bookId));
+      const writer = this.writerAgent(input.bookId);
       const countingMode = resolveLengthCountingMode(book.language);
       let totalWords = 0;
       let importedCount = 0;
@@ -1929,7 +1946,7 @@ export class PipelineRunner {
       return output;
     }
 
-    const writer = new WriterAgent(this.agentCtxFor("writer", bookId));
+    const writer = this.writerAgent(bookId);
     const analyzed = await writer.settleChapterState({
       book,
       bookDir,

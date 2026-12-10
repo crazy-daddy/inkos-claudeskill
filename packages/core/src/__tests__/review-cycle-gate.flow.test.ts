@@ -240,7 +240,7 @@ describe("review cycle gate, part 3.5: settler and reviser-selection keys", () =
   const selection = (r: StubRequest) => r.tool === "submit_chapter_edit_ranges";
   const replacement = (r: StubRequest) => r.tool === "submit_chapter_range_replacements";
 
-  markedGateTest("w3p5: settler key", async () => {
+  gateTest("w3p5: settler key", async () => {
     const requests = await writeWith({ settler: { model: "s" } });
     const seen = { settle: models(requests, settle), draft: models(requests, draft) };
     gateAssertions(() => {
@@ -256,7 +256,7 @@ describe("review cycle gate, part 3.5: settler and reviser-selection keys", () =
     });
   }, 120_000);
 
-  markedGateTest("w3p5: reviser-selection key", async () => {
+  gateTest("w3p5: reviser-selection key", async () => {
     const requests = await reviseWith({ "reviser-selection": { model: "r" } });
     const seen = { selection: models(requests, selection), replacementUsesR: models(requests, replacement).includes("r") };
     gateAssertions(() => {

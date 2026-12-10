@@ -1,4 +1,4 @@
-import { BaseAgent } from "./base.js";
+import { BaseAgent, type AgentContext } from "./base.js";
 import { ReviserAgent } from "./reviser.js";
 import {renderChapterDocument} from '../utils/chapter-document.js';
 import type { BookConfig } from "../models/book.js";
@@ -6,7 +6,8 @@ import type { BookRules } from "../models/book-rules.js";
 import { buildWriterSystemPrompt } from "./writer-prompts.js";
 import { buildSettlementBaseline, buildSettlerSystemPrompt, buildSettlerUserPrompt, buildTouchedFactsBlock } from "./settler-prompts.js";
 import { createSettlementTools, SettlementSelectionSchema, settlementDelta } from "./settler-tool.js";
-import { preissuedChanges, settleCorrection, type CorrectionTrigger } from "./settler-correction.js";
+import { preissuedChanges, settleCorrection, type CorrectionTrigger, type StructuredSubmit } from "./settler-correction.js";
+import type { SettlerAgent } from "./settler-agent.js";
 import { ChapterDraftToolSchema } from "./writer-tool.js";
 import { readBookRules } from "./rules-reader.js";
 import type { ChapterIntent, ChapterMemo, ContextPackage } from "../models/input-governance.js";
@@ -95,6 +96,14 @@ export interface WriteChapterOutput {
 }
 
 export class WriterAgent extends BaseAgent {
+  /** The settle and correction-settle submit ("settler" role); this agent's own when no settler is given. */
+  private readonly submitSettlement: StructuredSubmit;
+
+  constructor(ctx: AgentContext, options?: { readonly settler?: SettlerAgent }) {
+    super(ctx);
+    this.submitSettlement = options?.settler?.submitSettlement ?? ((messages, tool, submitOptions) => this.submitStructured(messages, tool, submitOptions));
+  }
+
   get name(): string {
     return "writer";
   }
@@ -303,7 +312,7 @@ export class WriterAgent extends BaseAgent {
       en: `Phase 2: correcting chapter ${input.chapterNumber}'s runtime state projection`,
     });
     const { settlement, usage } = await settleCorrection({
-      submit: (messages, tool, options) => this.submitStructured(messages, tool, options),
+      submit: this.submitSettlement,
       maxTokens: this.ctx.client.defaults.maxTokens,
       book: input.book,
       bookRules,
@@ -420,7 +429,7 @@ export class WriterAgent extends BaseAgent {
     const knownHookIds = new Set(params.baselineSnapshot.hooks.hooks.map((hook) => hook.hookId));
     const settlement = createSettlementTools(knownHookIds, params.allowNewHooks ?? true, baseline.baselineFacts);
     let changes!: ReturnType<typeof settlement.selectedChanges>;
-    const { result, usage } = await this.submitStructured(
+    const { result, usage } = await this.submitSettlement(
       [
         { role: "system", content: systemPrompt },
         { role: "user", content: userPrompt },
