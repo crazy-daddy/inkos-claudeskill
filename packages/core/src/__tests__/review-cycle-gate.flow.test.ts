@@ -5,8 +5,9 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Value } from "@sinclair/typebox/value";
-import { afterAll, beforeAll, describe, expect } from "vitest";
+import { afterAll, beforeAll, describe, expect, vi } from "vitest";
 import { SourcedReviewIndexToolSchema } from "../agents/review-tool.js";
+import { ContinuityAuditor } from "../agents/continuity.js";
 import { pickReviseMode } from "../pipeline/revise-mode.js";
 import type { ChapterMeta } from "../models/chapter.js";
 import { StateManager } from "../state/manager.js";
@@ -126,6 +127,24 @@ describe("review cycle gate, parts 3.1 and 3.2: the re-review after a revise", (
   gateTest("w3p1: no whole-chapter instruction", () => {
     gateAssertions(() => {
       expect({ audit: text.includes("Audit this chapter"), whole: text.includes("whole-chapter") }).toEqual({ audit: false, whole: false });
+    });
+  });
+
+  gateTest("w3p1: whole-chapter instruction when the caller asks", async () => {
+    // "... unless the caller asked": the same re-review with wholeChapter keeps today's whole-chapter audit prompt.
+    const auditor = new ContinuityAuditor({ client: { provider: "openai", defaults: { maxTokens: 8192 } }, model: "fixture", projectRoot: "/nonexistent" } as never);
+    let first = "";
+    vi.spyOn(auditor as unknown as { submitSourcedReview: (...args: unknown[]) => unknown }, "submitSourcedReview")
+      .mockImplementation(async (messages: unknown) => {
+        first = (messages as Array<{ content: string }>)[0]!.content;
+        return { result: { summary: "ok", observations: [] }, usage: { promptTokens: 0, completionTokens: 0, totalTokens: 0 } };
+      });
+    const revision = { before: STUB_CHAPTER, changedRanges: [{ before: BELL_LINE, after: "Below, the harbour bell rang three times." }] };
+    await auditor.auditChapter("", STUB_CHAPTER.replace(BELL_LINE, "Below, the harbour bell rang three times."), 4, undefined,
+      { language: "en", contextPackage: { chapter: 4, selectedContext: [] }, revision, wholeChapter: true });
+    vi.restoreAllMocks();
+    gateAssertions(() => {
+      expect(first.startsWith("Audit this chapter")).toBe(true);
     });
   });
 

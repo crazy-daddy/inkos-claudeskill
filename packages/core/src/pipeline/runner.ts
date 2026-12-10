@@ -2135,6 +2135,8 @@ export class PipelineRunner {
       revision?: { readonly before: string; readonly changedRanges?: ReadonlyArray<{ readonly before: string; readonly after: string }> };
       alreadySeen?: readonly Observation[];
       revisionRequest?: string;
+      /** A re-review over the whole chapter instead of the changed passages. */
+      wholeChapter?: boolean;
     };
   }): Promise<AuditResult> {
     const contextPackage = await this.withPreviousChapterContext(
@@ -2154,6 +2156,7 @@ export class PipelineRunner {
         ...(params.auditOptions.revision ? { revision: params.auditOptions.revision } : {}),
         ...(params.auditOptions.alreadySeen?.length ? { alreadySeen: params.auditOptions.alreadySeen } : {}),
         ...(params.auditOptions.revisionRequest ? { revisionRequest: params.auditOptions.revisionRequest } : {}),
+        ...(params.auditOptions.wholeChapter ? { wholeChapter: true } : {}),
         ...(params.auditOptions.temperature === undefined ? {} : { temperature: params.auditOptions.temperature }),
       },
     );
