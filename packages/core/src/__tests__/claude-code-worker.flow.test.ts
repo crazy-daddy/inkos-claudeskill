@@ -86,8 +86,8 @@ describe("runClaudeCodeWorkerTool: chapter-length classifier", () => {
       name: TOOL, label: "Length", description: "Length.",
       parameters: Type.Object({ target: Type.Integer(), minimum: Type.Integer(), maximum: Type.Integer(), sourceQuote: Type.String() }),
     }, { onUsage: (usage) => usages.push(usage) });
-    // Ended after the accepted submit: no result line, so usage is the assistant messages' sum.
-    expect(usages).toEqual([{ promptTokens: 100, completionTokens: 20, totalTokens: 120 }]);
+    // Ended after the accepted submit: no result line, so usage is the messages' sum, output from each message_delta.
+    expect(usages).toEqual([{ promptTokens: 100, completionTokens: 50, totalTokens: 150 }]);
   });
 
   it("refuses an invalid submission with the validate() code and accepts the correction", async () => {
@@ -480,8 +480,8 @@ describe("runClaudeCodeWorkerTool: limits", () => {
     await expect(runWorkerAgentTool(client(), "opus", [{ role: "user", content: AUTHOR_REQUEST }], lengthTool(),
       { recoverOutputLimit: true, maxTokens: 500, onUsage: (usage) => usages.push(usage) })).resolves.toMatchObject({ maximum: 12 });
     expect(readFakeLog(logPath).map((invocation) => invocation.maxOutputTokens)).toEqual(["500", "1000"]);
-    // First run: its result line (1000/200); second run ended after the submit: its assistant message (100/20).
-    expect(usages).toEqual([{ promptTokens: 1100, completionTokens: 220, totalTokens: 1320 }]);
+    // First run: its result line (1000/200); second run ended after the submit: its message (100 in, 50 out from message_delta).
+    expect(usages).toEqual([{ promptTokens: 1100, completionTokens: 250, totalTokens: 1350 }]);
 
     logPath = await install([{ responses: [{ text: "x" }], apiError: "max_output_tokens" }, { responses: [submit(VALID)] }]);
     await expect(runWorkerAgentTool(client(), "opus", [{ role: "user", content: "go" }], lengthTool(), { maxTokens: 500 }))

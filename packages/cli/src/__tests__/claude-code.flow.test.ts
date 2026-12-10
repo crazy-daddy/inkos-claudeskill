@@ -328,9 +328,9 @@ describe("claude-code goal gate, parts 1-3: Claude Code writes a chapter, valida
     const counted = log.filter((i) => ["submit_chapter_draft", "submit_runtime_state_delta", "submit_chapter_review"].includes(firstTool(i)));
     gateAssertions(() => {
       expect({ entries: index.length, totalTokens: index[0]?.tokenUsage?.totalTokens ?? null })
-        // Token-usage spec C2: each run ends at its accepted submit, so usage is the assistant messages' sum
-        // (100 + 20 each): draft 2 responses, settlement 1, review 2.
-        .toEqual({ entries: 1, totalTokens: 600 });
+        // Token-usage spec C2: each run ends at its accepted submit, so usage is the messages' sum
+        // (100 in + 50 out from message_delta each): draft 2 responses, settlement 1, review 2.
+        .toEqual({ entries: 1, totalTokens: 750 });
     });
   });
 
@@ -406,8 +406,8 @@ describe("claude-code goal gate, parts 1-3: Claude Code writes a chapter, valida
     const observed = {
       lines: usageLines.length,
       steps: rec?.steps === log.length,
-      // C2: 7 responses over the 5 runs (memo 1, draft 2, settlement 1, review 2, validation 1), 120 each.
-      tokens: rec ? rec.input + rec.output === 840 : false,
+      // C2: 7 responses over the 5 runs (memo 1, draft 2, settlement 1, review 2, validation 1), 150 each.
+      tokens: rec ? rec.input + rec.output === 1050 : false,
       endsWithLine: write.stdout.trimEnd().split("\n").at(-1) === expectedLine,
     };
     gateAssertions(() => {
