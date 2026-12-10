@@ -450,13 +450,13 @@ Engine gate files: `packages/core/src/__tests__/state-rework-gate.flow.test.ts` 
 
 **Interfaces:**
 - Produces: `AgentLLMOverrideSchema` gains `effort: z.enum(["low","medium","high","max"]).optional()`, and `model` becomes optional with a refinement requiring `model` or `effort`; `LLMConfigSchema` gains the same optional `effort`. `resolveOverride` returns the base model when `model` is absent; on a claude-code client it sets `defaults.extra.claudeCodeEffort`; on other providers it logs `effort is ignored on HTTP providers (<agent>)` once per agent. `ClaudeRunInput.effort?: string` → `claudeArgs` adds `"--effort", effort`. show-models prints `effort <level>` beside an override that has one.
-- [ ] Write part 3.4 (spec sentence quoted): fake `claude` argv for auditor contains `["--effort","high"]`, for writer none; HTTP project with the same config: a warning and unchanged request. Expect red; implement; graduate.
-- [ ] Commit.
+- [x] Write part 3.4 (spec sentence quoted): fake `claude` argv for auditor contains `["--effort","high"]`, for writer none; HTTP project with the same config: a warning and unchanged request. Expect red; implement; graduate.
+- [x] Commit.
 
 ### Task 16: Effort on the base `llm` config (cc)
 
 **Depends on:** Task 15
-- [ ] Test: `llm.effort: "low"` → every claude-code step gets `--effort low` unless an override sets its own. Implement in `createClaudeCodeClient` (`defaults.extra.claudeCodeEffort`). Commit.
+- [x] Test: `llm.effort: "low"` → every claude-code step gets `--effort low` unless an override sets its own. Implement in `createClaudeCodeClient` (`defaults.extra.claudeCodeEffort`). Commit.
 
 ### Task 17: cc merge, caps, audit entry, bundled skill
 
@@ -465,11 +465,11 @@ Engine gate files: `packages/core/src/__tests__/state-rework-gate.flow.test.ts` 
 
 **Interfaces:**
 - Produces: `reviewOutputCap(provider: string): number` (claude-code 8192, else 4096; the reviewer doubles it) and `validatorOutputCap(provider: string): number` (claude-code 16384, else 8192), used as `Math.min(cap, client.defaults.maxTokens)` at the three sites.
-- [ ] Merge `origin/claude/token-usage-engine` into cc (never cherry-pick); `pnpm check` green.
-- [ ] Write parts 3.6, 3.3 audit claim, 3.7 bundled-skill claim (spec sentences quoted); expect red; record lines.
-- [ ] Implement caps; remove the `["repairScope", …]` entry with commit message `audit: drop the repairScope entry; review findings carry repairScope again (spec Q20)`, baseline file unchanged; add to both skill files `## Revise briefs`: `Name the passage, the fact to change and what must stay. Prefer spot-fix for issues marked local; use rework for structural ones.`
-- [ ] Graduate; then Tasks 15–16 (if ruled); on Ruling Q1 "re-capture", record the new golden of wave 1 part 5's scenario as a plain test `state-prompts-golden.flow.test.ts` (engine) and merge again.
-- [ ] `pnpm check` and the fixture gates green; push; write "Wave B result".
+- [x] Merge `origin/claude/token-usage-engine` into cc (never cherry-pick); `pnpm check` green.
+- [x] Write parts 3.6, 3.3 audit claim, 3.7 bundled-skill claim (spec sentences quoted); expect red; record lines.
+- [x] Implement caps; remove the `["repairScope", …]` entry with commit message `audit: drop the repairScope entry; review findings carry repairScope again (spec Q20)`, baseline file unchanged; add to both skill files `## Revise briefs`: `Name the passage, the fact to change and what must stay. Prefer spot-fix for issues marked local; use rework for structural ones.`
+- [x] Graduate; then Tasks 15–16 (if ruled); on Ruling Q1 "re-capture", record the new golden of wave 1 part 5's scenario as a plain test `state-prompts-golden.flow.test.ts` (engine) and merge again.
+- [x] `pnpm check` and the fixture gates green; push; write "Wave B result".
 
 ## Later waves
 
@@ -523,3 +523,47 @@ none: both build waves are written.
 - Block Task 8 (Decide 1).
 - Notes are passed to the next chapter only on the write path (plan deviation 2); a sync replay or revise saves them without passing them on.
 - The sync path's carrying of first-validation notes has no flow test (write path does).
+
+## Wave B result
+
+### Names
+
+- `packages/core/src/pipeline/re-review.ts`: `RE_REVIEW_PROMPT`, `RE_REVIEW_PROMPT_ZH`; `reReviewContext(contextPackage: ContextPackage, memoGoal: string | undefined): ContextPackage`; `alreadySeenFindings(indexed: ReadonlyArray<Observation>, reviewed: ReadonlyArray<Observation>, currentHash: string): Observation[]`.
+- `ContinuityAuditor.auditChapter` options gain `alreadySeen?: readonly Observation[]`, `wholeChapter?: boolean`, `revisionRequest?: string`. Runner `collectReviewObservations` auditOptions gain `alreadySeen?`, `revisionRequest?`.
+- `packages/core/src/agents/correction-severity.ts`: `REVIEW_FINDING_CRITERIA`. `review-tool.ts`: optional `repairScope: "local"|"structural"|"unknown"` on `SourcedReviewToolSchema`, `SourcedReviewIndexToolSchema` (and so `ArtifactReviewIndexToolSchema`); `ObservationSchema.repairScope?`.
+- `packages/core/src/pipeline/revise-mode.ts`: `pickReviseMode(observations, currentHash): ReviseMode`; `readStoredChapterContent(bookDir, chapterNumber): Promise<string>`; `reviseModeForChapter(bookDir, index, chapterNumber?): Promise<ReviseMode>`. Core index exports `pickReviseMode`, `reviseModeForChapter`, `chapterReviewContentHash`.
+- `packages/core/src/agents/settler-agent.ts`: `class SettlerAgent` (name `settler`), `submitSettlement: StructuredSubmit`. `new WriterAgent(ctx, {settler?})`.
+- `packages/core/src/agents/reviser-selection.ts`: `class ReviserRangeSelector` (name `reviser-selection`), `selectRanges(messages, originalChapter, maxTokens): Promise<{ranges: SelectedRanges; usage}>`, `type SelectedRanges`. `new ReviserAgent(ctx, {selector?})`.
+- Runner: `OVERRIDE_FALLBACKS` (`settler`→`writer`, `reviser-selection`→`reviser`); `private writerAgent(bookId)`, `private reviserAgent(bookId)`. cc only: `overrideFor(agent)`, `overrideClient(override)`, `effortWarned`.
+- `packages/core/src/utils/control-templates.ts`: `defaultCurrentFocus(language)`, `isTemplateCurrentFocus(text)`.
+- cli `config.ts`: `KNOWN_AGENTS` adds `settler`, `reviser-selection`, `planner`; `ROLE_FALLBACKS`.
+- cc `packages/core/src/llm/claude-code/output-caps.ts`: `reviewOutputCap(provider)`, `validatorOutputCap(provider)`. cc `models/project.ts`: `ClaudeCodeEffortSchema`, `type ClaudeCodeEffort`; `AgentLLMOverrideSchema` (model optional, `effort?`, refine: model, or effort without baseUrl); `LLMConfigSchema.effort?`. cc `llm/claude-code/client.ts`: `withClaudeCodeEffort(client, effort)`, `claudeCodeEffort(extra)`; `ClaudeRunInput.effort?: string`.
+- Gate helper: `ModelStub.reviewFinding(finding | null)`; `StubRequest.toolText`; stub answers `submit_chapter_edit_ranges` (line 7) and fills every offered replacement field. Gate files: engine `review-cycle-gate.flow.test.ts`, cc `claude-code-tuning-gate.test.ts`.
+- Heads: engine `claude/token-usage-engine` 5e9b61c; cc `claude/token-usage-cc` 7a0e476 (both pushed; engine full check and fixture gates green, cc `pnpm check` with fixture green).
+
+### Found
+
+- Plan Task 17 step 1 asked for a green `pnpm check` right after the merge; it cannot be green before the `repairScope` audit entry is removed (that failure is the 3.3 audit claim, red today). All suites were green; only the audit step failed.
+- The scoped re-review's memo check holds for `reviseDraft` called without execution evidence (the CLI path); under execution evidence the memo entry is replaced by the author request entry (unchanged).
+- Fixture ratios after wave B (engine, base 9f370dc → now): projector 0.664→0.663, validator 0.410, writer 0.706, auditor 0.730, reviser 0.697, planner 0.726.
+
+### Mechanisms
+
+- Graduations (planted → XFAIL, removed → XPASS, marker off): w3p1 alreadySeen (runner passes `[]`), memo goal (`reReviewContext` returns its input), no whole-chapter + w3p2 scope names dependent lines (scoped re-review off); w3p3 schema (`repairScope` as `Never`), description (criteria removed), observation-only (all findings start a revise), mode pick (`pickReviseMode` returns the default); w3p5 settler key (writer without settler), reviser-selection key (reviser without selector); w3p7 template focus (`isTemplateCurrentFocus` false), spot-fix sentence (removed), long-writing skill (heading renamed); cc: w3p6 caps (HTTP values), w3p3 audit (entry re-added), w3p7 bundled skill (heading renamed), w3p4 auditor effort (spawn drops `--effort`), w3p4 HTTP (no warning). Unmarked tests fail with their plants: w3p1 issue check (`priorFindings: []`), w3p2 dependent line (chapter source dropped), w3p5 fallbacks (writer/reviser from another role's context), w3p6 HTTP (claude-code caps everywhere).
+- Setup repairs (zones unchanged): 3.1/3.2 one setup, GATE-SEEN recorded by the write's review, GATE-ISSUE (F) a copy as issue citing the bell line, `reviewAnswers("resolve")`; text checks use unescaped `messageText`, the memo entry is parsed from the governed context; 3.7 template focus forces the planner by removing chapter 4's plan and adds `plannerRan: true` to the zone object; 3.3 observation-only catches the revise error; 3.4 catches a failure to build a role's context (today an effort-only override throws there).
+- Stub: `toolText` (the dependent-lines sentence is a tool description); answers for range selection and replacement fields.
+- Scoped first message = `RE_REVIEW_PROMPT` + today's format sentences ("Identify each observation ... An empty observations array is valid."); `RE_REVIEW_PROMPT_ZH`; `revisionRequest` option; `alreadySeenFindings` also takes the fresh review's observations (non-explicit revise).
+- `assessment` description = criteria + today's "Use unavailable when ..." sentence; long-writing SKILL.md review-criteria bullet (wording mine); `inkos review` prints ` [repair: <scope>]`; non-explicit revise feeds only issues to the reviser too.
+- `readStoredChapterContent` (runner's `readChapterContent` delegates); `reviseModeForChapter`; CLI `--mode` help names the pick.
+- Default selector/settler = the agent's own context; settle's `maxTokens` still from the writer's client; unused `TextEditRangeSchema` import removed from reviser.ts.
+- `defaultCurrentFocus` moved to control-templates.ts (StateManager delegates); `source-selection.flow.test.ts:74` expected context drops `story/current_focus.md` (the book's focus is the template; spec Q16) — changed assertion.
+- show-models: `<role> → as <parent>` for a following role, kept out of "Using default"; prints `effort <level>`, `(project model)` for an effort-only override, `(effort <level>)` beside the default model.
+- cc: runner conflict resolution keeps `isStaleClaudeCodeAlias` and the fallback chain; text-transport (chat steps) passes effort too; the audit claim runs `node scripts/check.mjs audit`; caps measured by spying `BaseAgent.prototype.submitStructured`; bundled skill's revise row names `--brief` and the mode pick.
+
+### Fallout
+
+0 files edited only to follow a moved name.
+
+### Open
+
+- Ruling Q1 was "retire", so no re-captured golden (Task 17's last step skipped).
