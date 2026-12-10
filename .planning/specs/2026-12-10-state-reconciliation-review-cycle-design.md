@@ -1,6 +1,6 @@
 # State reconciliation and review-cycle fixes: design
 
-_Status: brainstorm in progress, not approved._
+_Status: written 2026-12-10, pre-approval checks pending, not approved._
 
 Research input: `.planning/research/2026-12-09-book-run-findings/` (state reconciliation draft spec and review-cycle handoff). Builds on the token-usage branches `claude/token-usage-engine` (a32b40c) and `claude/token-usage-cc` (6866266).
 
@@ -16,6 +16,40 @@ Asked "what would tell you this worked? Just the chapter 12+ run getting through
 > Afterwards a more thorough "rework" with the findings in here to help further the savings and enable --effort to finetune individual roles. 
 > So ideally a >2 wave spec with a clean stop after a lean unblock happened
 
+Asked "for the comparison, run 18+ on the baseline's all-Opus setup, or keep the new mix?" (operator, 2026-12-10 05:21 UTC):
+
+> I guess best run them on all opus again first - 2 chapters is too small a comparison-set
+
+Asked Q9 "what blocks" (operator, 2026-12-10 05:21 UTC), answered with the latest block, paraphrased here because the book is private: chapter 17 was refused because chapter 16's records were never applied; the final check rejected the whole projection over two new details (a distance in a hook's note off by a few strides; the order of two clothing items in a record); neither earlier complaint came back; "Each attempt regenerates all the records, and any one slip rejects the lot."
+
+## After the build
+
+**After wave 1 (clean stop).** The operator can run `inkos write next`, `auto`, `--count`, `revise` and `write sync` on their book past any chapter whose records the validator keeps disputing. The chapter's records are applied anyway; each disputed record is flagged with the chapter, the record, the validator's reason and the cited lines. `inkos review <book>` and `inkos status --chapters` show the flags; the operator fixes the records by hand (an accepted one-off) and clears them with `inkos review <book> --resolve <n>`. The one chapter already blocked (16) is cleared by one `inkos write sync`, which the block error now names exactly. Token use per call is unchanged, so the operator's all-Opus chapters 18+ measure the token-usage branches' savings against chapters 1–14.
+
+**After waves 2–3.** Only blocking corrections (Q9 line) trigger a repair; notes are saved and passed to the next settlement. A repair amends the rejected projection by record identity, and its validation reads only what it touched. The settler sweeps facts the chapter touches. `write sync --brief` reaches the settler. Re-reviews after a revise carry the earlier findings and look at the changed region; findings follow written criteria. Each role can have its own model and effort.
+
+**Still impossible.** No automatic sync or unattended runs. The validator never writes canon. Flagged records are not fixed by the engine in wave 1: the operator fixes them by hand or re-syncs.
+
+## Non-goals
+
+- Wave 1 changes no prompt, no tool schema seen by a model, and no number of model calls on the paths it touches (it only changes what happens after the last call).
+- No change to what a fact or hook is, or to the storage format of state files. New fields are optional.
+- No loosening of "the prose is the evidence".
+- No automatic sync on `write next`; no daemon.
+- The validator does not propose replacement records (Q12, "for now").
+- No restructuring of runner.ts beyond the lines named here.
+
+**Failure even if every check passes:** wave 1 shifts token use per chapter (muddies the measurement); a flag cannot be traced to one exact record; a chapter still blocks `write next` after one `write sync`; the operator's book text, names or plot appear in a commit, fixture or PR.
+
+## Constraints
+
+- Upstream-mergeable (claude-code spec rule): new behaviour in new files, small local edits to existing ones.
+- Branches: engine work on `claude/token-usage-engine` (based on upstream Narcooo/inkos 21bc2d2, upstream-worthy only); cc work on `claude/token-usage-cc`, which receives the engine branch by merge, never cherry-pick. Master (5b2523c) gets both at the end.
+- Checks: engine = `pnpm build && pnpm typecheck && pnpm test && pnpm test:flows` (upstream has no `pnpm check`); cc = `pnpm check`. Fixture gates need `INKOS_TOKEN_FIXTURE` and proxy vars unset.
+- No test needs a real `claude` login; tests use stub agents / the fake `claude` binary.
+- Repo is public: no book content anywhere. Fixture: `/mnt/project-files/token-usage/book-snapshot.tgz` (book after chapter 11), outside the repo.
+- Existing coverage to keep green: `state-authority-recovery.test.ts`, `chapter-state-recovery.test.ts`, `longform-harness.flow.test.ts`, `projection-replay.flow.test.ts`, token-usage gate parts 1–3.
+
 ## Approaches
 
 Shared by all: wave 1 is a lean unblock that changes token usage as little as possible, so the token-usage branches' savings can be measured on the operator's chapter 12+ run; clean stop after wave 1. Wave 2 = state rework (severity, identity-keyed corrections, stale-fact sweep, `sync --brief`). Wave 3 = review cycle, `--effort`, override keys, output caps. The approaches differ in what wave 1 does when the lean correction and the full retry both fail (today: records discarded, chapter marked `pendingStateProjection`, `write next` refuses).
@@ -28,9 +62,11 @@ Shared by all: wave 1 is a lean unblock that changes token usage as little as po
 
 Branch placement: wave 1 and wave 2 are engine fixes on `claude/token-usage-engine`, merged into `claude/token-usage-cc` (merge, never cherry-pick). Wave 3: `--effort`, claude-code output caps and skill text are cc-only; the rest is engine.
 
-## Design (in progress)
+## Design
 
-### Wave 1: lean unblock (operator answers, 2026-12-10 05:12 UTC)
+### Wave 1: lean unblock (engine branch)
+
+Operator answers (2026-12-10 05:12–05:16 UTC):
 
 - **W1-Q1 (yes):** every path that today ends with the chapter's records discarded (new chapter save, revise, `write sync`) applies the last validated projection instead and flags the validator's open corrections. A validator error (`unavailableStateValidation`) also applies the projection, with the whole chapter flagged "not validated". Usage limits and aborts still surface and stop the run.
 - **W1-Q2:** flags are stored with the chapter, record identity resolved at save time from the exact target list the validator saw (subject, predicate, validFromChapter for facts; hookId for hooks); a correction about a missing record is a chapter-level note. Operator asked whether a similar command exists: it does (`inkos review [book]` shows persisted chapter observations; `inkos status --chapters` too). Proposed: flags are observations with their own code, so both commands show them; clearing is the open part (round 2).
@@ -40,3 +76,86 @@ Branch placement: wave 1 and wave 2 are engine fixes on `claude/token-usage-engi
 - **W1-Q6 (yes):** clean stop: wave 1 ends when its gate is green and both branches are merged; the operator then runs further chapters (book is now at chapter 17) and compares with `agg.py`; wave 2 planning waits for those numbers.
 - **W1-Q7 (yes):** `inkos review <book> --resolve <chapter>` removes that chapter's state-flag observations; a clean re-sync also clears them.
 - **W1-Q8 (operator):** "12-14 was same as 1-11, 15+16 got tweaked models (fable for review, sonnet for reviser)". So no chapter has run on the token-usage branches yet; the measurement after wave 1 is the first. Chapters 15+ used a different model mix, so the comparison must hold the model config fixed or name the difference.
+
+How it is carried out (my calls unless marked):
+
+1. **Apply instead of discard.** In `pipeline/chapter-truth-validation.ts`, the two calls to `preserveCanonicalRuntimeState` (validator error on the first validation, line ~61; unresolved retry, line ~98) are replaced by a new `applyFlaggedProjection(output, validation, language)` in a new file `pipeline/state-flags.ts`. It returns the output unchanged (`runtimeStateApplied: true`, the proposed `runtimeStateSnapshot`) plus `stateFlags: Observation[]`. The output applied is the last one validated: the full retry's output after an unresolved reconciliation; the first output after a validator error. `runner.ts:~1080` (revise) does the same instead of `preserveCanonicalRuntimeState`. In the sync replay (`runner.ts:~1588`), `recovery.kind !== "reconciled"` no longer throws: it applies `recovery.output` and records the flags for that chapter. `preserveCanonicalRuntimeState` stays exported (upstream callers, tests) but no pipeline path calls it.
+2. **Flags.** `stateFlagsFrom(validation, proposed: RuntimeStateSnapshot)` in `state-flags.ts` turns each validator correction observation (code `state-reconciliation:<targetId>`) into an observation with code `STATE_RECORD_DISPUTED`, `assessment: "issue"`, `scope` = the record identity resolved from `proposed` (`fact-N` → `proposed.currentState.facts[N]` → `subject / predicate / from chapter validFromChapter`; `hook-N` → `proposed.hooks.hooks[N].hookId`), `summary` = the validator's reason, `sourceRefs` = the cited lines as today. `missing-state-fact` / `missing-hook` targets, legacy markdown-mode reports (`state-reconciliation` without a target) and the "unresolved" observation become `STATE_RECORD_DISPUTED` with `scope: "chapter"`. A validator error becomes one `STATE_NOT_VALIDATED` observation with the error message. `state-projection-review` observations (not corrections) stay as they are.
+3. **Saved with the chapter.** The flags replace the raw `state-reconciliation:*` observations in the chapter index entry's `observations` (runner.ts:~1485 already appends the validation's observations; the revise path at ~1139 and the sync replay write the index too). `pendingStateProjection` is no longer set by these paths, so `firstPendingChapterProjection` finds no gap.
+4. **Warnings and exit code.** `write next`, `auto`, `revise` and `write sync` print to stderr after a flagged save: `Chapter <n>: <k> story record(s) disputed by the validator; records applied. See: inkos review <book> · clear after fixing: inkos review <book> --resolve <n>`. Exit code 0. `--json` output carries `stateFlags` per chapter. The pipeline result type gains optional `stateFlags`.
+5. **Block error.** `STATE_PROJECTION_GAP` message becomes `Chapter <gap> was saved without its story records. Run: inkos write sync <book> <gap>` (the error's `recovery` object stays for agent callers). Chapters already saved with `pendingStateProjection` (operator's chapter 16) keep blocking until one sync, which now applies and flags.
+6. **Resolve.** `inkos review <book> --resolve <n>` (packages/cli/src/commands/review.ts) removes observations with code `STATE_RECORD_DISPUTED` or `STATE_NOT_VALIDATED` from chapter n's index entry, keeps all others, prints how many were removed. A sync of chapter n that validates clean also removes them.
+7. **One validator key.** `runner.ts:1070` uses `"state-validator"` like lines 1455 and 1566 (kebab-case like `fanfic-canon-importer`). `inkos config set-model state-validator …` works and `show-models` shows it.
+
+### Wave 2: state rework (engine branch; planned only after the operator's measurement)
+
+- **Severity (Q9, yes, illustrated by the chapter 16 block).** `record_state_correction` gains optional `severity: "blocking" | "note"` (default `blocking` for back-compat). The validator prompt states the line: blocking = a wrong number in a resource ledger; wrong ownership or location of something the plot depends on; a wrong statement of what a character knows; a wrong hook status. Everything else (e.g. a distance off by a few strides in a note, the order of two clothing items) is a note. `consistent` = no blocking correction (`state-validator.ts:~196`). Notes are saved as chapter observations (code `STATE_NOTE`) and given to the next chapter's settlement as known loose ends. The same line defines "issue" in wave 3's review criteria.
+- **Fallback stays A (Q10, OK).** When the repair still has blocking corrections, apply and flag as in wave 1.
+- **Identity-keyed corrections (Q13, yes).** Correction targets carry the record identity (subject, predicate, validFromChapter; hookId); positional ids remain only as display ids within one validation.
+- **Scoped re-validation (Q13, yes).** After a repair, the validator reads only records the repair touched (changed, added, expired) plus each original correction for a settled/not-settled answer. Records it already passed are not re-opened.
+- **Stale-fact sweep (Q11, yes).** The host lists active facts whose subject appears in the chapter text; the settler prompt and `state-projection.md` ask to keep, expire or replace each before submitting. No forced per-fact answer.
+- **`write sync --brief` reaches the settler (Q13, yes).** `_resyncChapterArtifactsLocked` passes the brief into the settle input as operator guidance.
+
+### Wave 3: review cycle and model tuning
+
+- **Re-review (Q14, yes; engine).** After a revise, the re-review gets the previous review's `issue` findings as `requiredChecks` (`agents/continuity.ts:~78`) and its `observation` findings as "already seen, not blocking". New findings are limited to the changed region plus anything that depends on it; whole-chapter scope only when the caller asks (`continuity.ts:~85`). The original chapter memo stays the contract; the revise brief is passed separately.
+- **Finding criteria (Q14, yes; engine).** Review tool description and the review skill define `issue` (contradicts an established fact, the chapter's own text, a book rule or the memo, and a reader would notice) vs `observation`; optional `repairScope: "local" | "structural" | "unknown"`; only `issue` triggers revision; passed checks collapse to one summary line.
+- **Effort (Q15, yes; cc).** Optional `effort` on `AgentLLMOverrideSchema` (`models/project.ts:~80`) and the base `llm` config, threaded through `resolveOverride` (`runner.ts:~387`) to `claudeArgs` in `llm/claude-code/spawn.ts` as `--effort <level>`; ignored with a warning on HTTP providers. First task: check on the operator's machine that `--effort` takes effect under `-p --setting-sources ""`; if not, the effort part is dropped (operator agreed).
+- **Override keys (Q15, yes; engine).** `settler` key for settlement and correction calls, falling back to `writer`; `reviser-selection` key for `submit_chapter_edit_ranges`, falling back to `reviser`. Both listed by `show-models`.
+- **Output caps (Q15, yes; cc).** On the claude-code provider only, raise the auditor cap (`continuity.ts:~96`, today `min(4096, …)`) and the validator caps (`state-validator.ts`, 8192) to 16384; planner stays at 32768.
+- **Small items (Q16, yes to all).** Spot-fix ranges include every line that states or depends on the changed fact (`reviser.ts:~205`, engine); skip `story/current_focus.md` while it equals the shipped template (engine); a count-and-story-clock line in the long-writing skill (engine); revise-brief guidance in the bundled `inkos` skill (cc).
+
+## Goal gate
+
+### Wave 1 (frozen at approval; parts 1–5 run through what exists today: `PipelineRunner` with stub agents as in `state-authority-recovery.test.ts` / `chapter-state-recovery.test.ts`; part 6 runs through the CLI command `inkos review`, whose `--resolve` option is built here)
+
+1. **Unresolved new chapter is applied and flagged.** Given a book at chapter 3 and stub agents where the first validation, the lean correction's validation and the full retry's validation each return one correction on `fact-0` of their proposed list, when `writeNextChapter` saves chapter 4, then: the chapter index entry for 4 has no `pendingStateProjection`; the runtime manifest's `lastAppliedChapter` is 4; the entry has exactly one `STATE_RECORD_DISPUTED` observation whose `scope` names the subject, predicate and `validFromChapter` of `fact-0` in the full retry's proposed snapshot, with the validator's reason and cited lines; the run's result carries `stateFlags` of length 1. Planted violation: today's code (sets `pendingStateProjection`, `lastAppliedChapter` 3).
+2. **The next chapter starts.** Continuing part 1, `writeNextChapter` for chapter 5 does not throw `STATE_PROJECTION_GAP` and saves chapter 5. Planted: today throws.
+3. **Validator error.** Given the validator throws a `WORKER_SCHEMA_INVALID` error on the first validation, chapter 4 is applied (`lastAppliedChapter` 4) with one `STATE_NOT_VALIDATED` observation. A usage-limit error from the validator still throws. Planted: today preserves state.
+4. **Revise and sync.** (a) A revise of chapter 4 whose lean and full settles both stay unresolved applies the revised projection and flags it. (b) A book whose chapter 4 is saved with `pendingStateProjection`: `writeNextChapter` throws with message containing `Chapter 4` and `inkos write sync <book> 4`; then `write sync` with validations that stay unresolved applies chapter 4 with flags, and `writeNextChapter` then saves chapter 5. Planted: today's sync throws "could not be reconciled".
+5. **No token change.** Token-usage gate parts 1–3 on the fixture produce byte-identical prompts before and after wave 1 (compare the recorded prompt hashes of each settle/validate call), and the number of model calls in part 1's scenario equals today's (first settle, validation, lean correction, validation, full settle, validation = 6). Planted: adding any text to a settler or validator prompt changes a hash.
+6. **Resolve (built here).** Given chapter 4 has one `STATE_RECORD_DISPUTED`, one `STATE_NOT_VALIDATED` and one auditor observation, `inkos review <book> --resolve 4` exits 0, prints `2`, and leaves only the auditor observation; `inkos review <book>` before it lists both state flags with the record's scope. Planted: `--resolve` removing all observations fails it.
+7. **CLI warning.** The CLI flow test for `write next` with a flagged save prints on stderr a line containing `Chapter 4`, `disputed` and `inkos review` and exits 0. Planted: today prints only "Done.".
+8. **One validator key.** With `modelOverrides["state-validator"] = {model: "x"}`, the validator on the write, sync and revise paths is created with model `x`. Planted: revise path uses `stateValidator`.
+
+### Wave 2 (wording frozen; code written when wave 2 is planned)
+
+1. Given a first validation with a blocking correction on record A, the repair fixes A, and the second validation raises only a note on record B: the chapter is applied with no `STATE_RECORD_DISPUTED`, one `STATE_NOTE` naming B, and B's note appears in chapter n+1's settle prompt. Planted: severity ignored → repair loop.
+2. Given a projection whose only correction is a note, no repair call is made (settle calls = 1). Planted: notes treated as blocking.
+3. A correction keyed to a record's identity still resolves after the proposed list is reordered. Planted: positional ids.
+4. After a repair that changed one record, the second validation's prompt contains that record and the original corrections, and none of the records the first validation passed unchanged.
+5. The settler prompt for a chapter whose text names a subject with 3 active facts lists those 3 facts with the keep/expire/replace instruction; it lists no fact whose subject the chapter does not name.
+6. `inkos write sync <book> <n> --brief "X"`: the settler prompt contains `X`.
+
+### Wave 3 (wording frozen; code written when wave 3 is planned)
+
+1. After a revise, the re-review's prompt carries the previous `issue` findings as required checks and the `observation` findings as already seen, carries the original memo goal (not the revise brief), and has no whole-chapter instruction unless the caller asked. Planted: today's hash filter (no prior findings).
+2. Planted knock-on case: a revise that fixes finding F but contradicts a line outside the changed region that depends on F; the re-review receives that dependent line in its scope.
+3. The review tool schema accepts `repairScope`; its description contains the issue/observation criteria; only `issue` findings start a revise.
+4. With `modelOverrides.auditor = {effort: "high"}` on claude-code, the fake `claude` receives `--effort high` for the auditor and no `--effort` for the writer; on an HTTP project the same config warns and sends nothing extra. (Dropped with the effort part if the first task finds `--effort` ineffective.)
+5. With `modelOverrides.settler = {model: "s"}` the settle and correction calls use `s`, the writer does not; without it they use the writer's. Same for `reviser-selection`.
+6. On claude-code the auditor and validator calls carry `maxTokens` 16384; on HTTP they are unchanged.
+7. Small items: a template-equal `current_focus.md` is absent from context; the spot-fix instruction contains the dependent-lines sentence; the long-writing skill and bundled skill contain the new sections.
+
+**Acceptance on the real book (operator, not a test).** After wave 1: chapters 18+ on all-Opus run without a reconciliation block; compare with `agg.py` against chapters 1–14. After waves 2–3: fewer than 1 in 5 projections corrected (baseline 24 of 49); reviews per chapter below 2.5 and revision rounds below 1.4 (fresh baseline from the wave 1 run).
+
+## Build step 0
+
+None.
+
+## Build step 1
+
+Demonstration: wave 1 gate part 1 (new chapter save, retry unresolved, one fact correction). Kinds of case for wave 1, with counts from the profiled run where known (9 unresolved saves across 6 chapters, split unknown): (a) new chapter, reconciliation unresolved — commonest, the demonstration; (b) validator error on first validation — count unknown; (c) revise path unresolved — count unknown; (d) sync replay unresolved — at least 1 (operator's chapter 16); (e) legacy markdown-mode validation (no projection context) — chapter-level flag, not seen in the run. Second demonstration: (d), the smallest sync of one pending chapter (gate part 4b), since it is the path the operator needs first.
+
+## Assumptions and fallbacks
+
+| Assumption | The builder notices it is false when | Then |
+| --- | --- | --- |
+| An unresolved retry's `output` already carries the proposed `runtimeStateSnapshot` and persisting it like a reconciled output applies it | gate part 1 shows `lastAppliedChapter` unchanged after persisting it | apply `output.runtimeStateDelta` to the baseline with the existing state reducer before persisting; if the reducer rejects it, stop |
+| `fact-N` in a correction indexes `proposed.currentState.facts` of the snapshot that the validation was run on | a test where the proposed list is not in snapshot order resolves the wrong record | resolve from the same `projectionTargets` list the validator built (export it); no behaviour change |
+| A clean re-sync rewrites the chapter's observations | after a clean sync the old flags are still in the index | the sync path removes `STATE_RECORD_DISPUTED`/`STATE_NOT_VALIDATED` from that chapter before saving |
+| Hand edits to the state files survive later runs (no replay re-derives earlier chapters unless asked) | a test shows `write next` rebuilding projections of earlier chapters | note it in `review --resolve`'s help text and the report; no behaviour change |
+| Applying a rejected projection breaks no invariant checked later (hook ids, chapter summaries) | a later chapter's settle fails on a flagged record | stop |
+| The CLI already has a flow test harness for `write next` stderr | no such harness in `packages/cli/src/__tests__` | write gate part 7 against the command's exported action with a stub runner; wording unchanged |
+| Upstream 21bc2d2 has the same `preserveCanonicalRuntimeState` call sites as cc | the engine branch differs | follow the engine branch's call sites; same behaviour |
+| `--effort` is honoured under `-p --setting-sources ""` | wave 3's first check shows no change in thinking/effort | drop the effort part (operator agreed) |
