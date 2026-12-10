@@ -128,6 +128,7 @@ Engine gate files: `packages/core/src/__tests__/state-rework-gate.flow.test.ts` 
   - `w3p1: observation as already seen` (marked): `expect(text.includes('"alreadySeen"') && text.includes("GATE-SEEN")).toBe(true)`
   - `w3p1: memo goal, not the brief` (marked): `expect({goal:memoExcerpt.includes("The keeper keeps the light."),brief:memoExcerpt.includes("GATE-REVISE-BRIEF")}).toEqual({goal:true,brief:false})` where `memoExcerpt` = the `runtime/chapter_memo` entry of the governed context in the request.
   - `w3p1: no whole-chapter instruction` (marked): `expect({audit:text.includes("Audit this chapter"),whole:text.includes("whole-chapter")}).toEqual({audit:false,whole:false})`
+- Fails today with (Task 9): alreadySeen `expected false to be true`; memo `expected { goal: false, brief: true } to deeply equal { goal: true, brief: false }` (memo entry is `goal=GATE-REVISE-BRIEF | GATE-REVISE-BRIEF`); whole-chapter `expected { audit: true, whole: false } to deeply equal { audit: false, whole: false }`. Unmarked `issue as required check` fails with `priorFindings: []` planted.
 - Differs: no.
 
 #### Part 3.2: knock-on line is in the re-review's scope
@@ -136,6 +137,7 @@ Engine gate files: `packages/core/src/__tests__/state-rework-gate.flow.test.ts` 
 - Runs through: exists today. Written by Task 9. Chapter 4 text = `STUB_CHAPTER`; F cites line 4 (the bell); the stub's range replacement changes line 4 (`OTHER_ANSWERS`); line 3 (the logged hour) is the dependent line.
   - `w3p2: dependent line reaches the re-review` (holds today, unmarked): `expect(text.includes("She wrote the hour in the log")).toBe(true)`; planted: send only the changed passages.
   - `w3p2: scope names dependent lines` (marked): `expect(text.includes("lines that state or depend on")).toBe(true)`
+- Fails today with (Task 9): `expected false to be true`. Unmarked test fails with the chapter source dropped from a host-verified re-review (planted).
 - Differs: yes, split in two (see entry).
 
 #### Part 3.3: review criteria, `repairScope`, issue-only revise, mode pick, audit
@@ -147,6 +149,7 @@ Engine gate files: `packages/core/src/__tests__/state-rework-gate.flow.test.ts` 
   - `w3p3: observation-only review starts no revise` (marked): stub review returns one `observation` finding; `reviseDraft(BOOK_ID, 4, "polish")` with no brief; `expect({changed:result.changed, reviserCalls}).toEqual({changed:false,reviserCalls:0})`
   - `w3p3: mode pick` (built here, Task 12): `expect([pickReviseMode([local issue]), pickReviseMode([local, structural issue])]).toEqual(["spot-fix","rework"])`, plus the CLI test in Task 12.
   - `w3p3: audit without repairScope` (cc, Task 17): `expect({exit, listed}).toEqual({exit:0, listed:false})` from `node scripts/check.mjs`'s semantic-audit step and the entry list.
+- Fails today with (Task 9): schema `expected false to be true` (additionalProperties); description `expected false to be true`; observation-only `expected { changed: undefined, reviserCalls: 1 } to deeply equal { changed: false, reviserCalls: +0 }` (the polish revise goes on to the reviser).
 - Differs: no.
 
 #### Part 3.4: effort per role (cc)
@@ -163,6 +166,7 @@ Engine gate files: `packages/core/src/__tests__/state-rework-gate.flow.test.ts` 
   - `w3p5: settler falls back to writer` (unmarked, holds today): with `{writer:{model:"w"}}`: settle models `["w"]`.
   - `w3p5: reviser-selection key` (marked): spot-fix revise with `{"reviser-selection":{model:"r"}}`: the request offering `submit_chapter_edit_ranges` has model `"r"`, the replacement request does not.
   - `w3p5: reviser-selection falls back to reviser` (unmarked): with `{reviser:{model:"v"}}` both use `"v"`.
+- Fails today with (Task 9): settler `expected { settle: [ 'fixture' ], …(1) } to deeply equal { settle: [ 's' ], …(1) }`; reviser-selection `expected { selection: [ 'fixture' ], …(1) } to deeply equal { selection: [ 'r' ], …(1) }`. Unmarked fallbacks fail with the writer and reviser built from another role's context (planted).
 - Differs: no.
 
 #### Part 3.6: output caps on claude-code (cc)
@@ -181,6 +185,7 @@ Engine gate files: `packages/core/src/__tests__/state-rework-gate.flow.test.ts` 
   - `w3p7: spot-fix dependent-lines sentence` (marked): the `submit_chapter_edit_ranges` request contains `Include every line that states or depends on the fact you change.`
   - `w3p7: long-writing skill` (marked): `packages/core/skills/inkos-long-writing/SKILL.md` contains `## Count and story clock`.
   - `w3p7: bundled skill` (cc, marked): `packages/cli/assets/skills/inkos/SKILL.md` and `.claude/skills/inkos/SKILL.md` each contain `## Revise briefs`.
+- Fails today with (Task 9, engine claims): template focus `expected { plannerRan: true, …(2) } to deeply equal { plannerRan: true, …(2) }` (template text in the planner and draft requests); spot-fix sentence and long-writing skill `expected false to be true`.
 - Differs: no.
 
 ## Global constraints
@@ -367,9 +372,9 @@ Engine gate files: `packages/core/src/__tests__/state-rework-gate.flow.test.ts` 
 **Depends on:** Task 8
 **Files:** create `packages/core/src/__tests__/review-cycle-gate.flow.test.ts`; helper: `reviewAnswers("resolve")` (Task 1), plus `ModelStub.reviewFinding(finding: { code: string; assessment: "issue" | "observation" } | null)` (additive; records that one finding).
 
-- [ ] Write the tests of parts 3.1, 3.2, 3.3 (schema, description, issue-only), 3.5, 3.7 (focus, spot-fix sentence, long-writing skill) as in "Goal gate", spec sentences quoted.
-- [ ] Run; expect each marked test XFAIL and each unmarked PASS; record lines. Plant for each unmarked test as named; see it fail; revert.
-- [ ] Commit.
+- [x] Write the tests of parts 3.1, 3.2, 3.3 (schema, description, issue-only), 3.5, 3.7 (focus, spot-fix sentence, long-writing skill) as in "Goal gate", spec sentences quoted.
+- [x] Run; expect each marked test XFAIL and each unmarked PASS; record lines. Plant for each unmarked test as named; see it fail; revert.
+- [x] Commit.
 
 ### Task 10: Scoped re-review
 
