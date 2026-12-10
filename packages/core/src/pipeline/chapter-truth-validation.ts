@@ -8,6 +8,8 @@ import type { Logger } from "../utils/logger.js";
 import type { LengthLanguage } from "../utils/length-metrics.js";
 import { reconcileChapterStateAfterReview, unavailableStateValidation } from "./chapter-state-recovery.js";
 import { loadRuntimeStateSnapshot } from "../state/runtime-state-store.js";
+import type { Observation } from "../models/observation.js";
+import { applyFlaggedProjection } from "./state-flags.js";
 import {
   renderChapterSummariesProjection,
   renderCurrentStateProjection,
@@ -39,9 +41,11 @@ export async function validateChapterTruthPersistence(params: {
 }): Promise<{
   readonly validation: ValidationResult;
   readonly persistenceOutput: WriteChapterOutput;
+  readonly stateFlags: Observation[];
 }> {
   let validation: ValidationResult;
   let persistenceOutput = params.persistenceOutput;
+  let stateFlags: Observation[] = [];
 
   try {
     validation = await params.validator.validate(
@@ -59,6 +63,7 @@ export async function validateChapterTruthPersistence(params: {
     return {
       validation: unavailableStateValidation(error),
       persistenceOutput: await preserveCanonicalRuntimeState(params, persistenceOutput),
+      stateFlags,
     };
   }
 
@@ -93,15 +98,18 @@ export async function validateChapterTruthPersistence(params: {
       logger: params.logger,
     });
 
-    persistenceOutput = recovery.kind === "reconciled"
-      ? recovery.output
-      : await preserveCanonicalRuntimeState(params, recovery.output);
+    if (recovery.kind === "reconciled") {
+      persistenceOutput = recovery.output;
+    } else {
+      ({ output: persistenceOutput, stateFlags } = applyFlaggedProjection(recovery.output, recovery.validation, params.language));
+    }
     validation = recovery.validation;
   }
 
   return {
     validation,
     persistenceOutput,
+    stateFlags,
   };
 }
 

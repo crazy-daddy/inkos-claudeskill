@@ -61,6 +61,7 @@ import { syncWorkSourceArtifacts, captureWorkSourceState, changedWorkSourcePaths
 import { reviewChapterDraft } from "./chapter-review.js";
 import { firstPendingChapterProjection, projectionRecovery, replayChapterProjections } from "./chapter-projection-replay.js";
 import { preserveCanonicalRuntimeState, validateChapterTruthPersistence } from "./chapter-truth-validation.js";
+import { savedStateObservations } from "./state-flags.js";
 import { loadPersistedPlan, relativeToBookDir, savePersistedPlan } from "./persisted-governed-plan.js";
 import { selectBookReferenceContext } from "../references/reference-context.js";
 import type { ActivatedSkillGuidance } from "../agent/skill-tool.js";
@@ -154,6 +155,8 @@ export interface ChapterPipelineResult {
   readonly lengthTelemetry?: LengthTelemetry;
   readonly tokenUsage?: TokenUsageSummary;
   readonly contextTrace?: ChapterContextTraceSummary;
+  /** Disputed state records of an applied projection (present only when non-empty). */
+  readonly stateFlags?: ReadonlyArray<Observation>;
 }
 
 interface RebuiltChapterState extends ChapterPipelineResult {
@@ -1483,9 +1486,7 @@ export class PipelineRunner {
         ...auditResult,
         observations: [
           ...auditResult.observations,
-          ...(truthValidation.validation.observations.length > 0
-            ? truthValidation.validation.observations
-            : [unresolvedStateObservation(pipelineLang)]),
+          ...savedStateObservations(truthValidation.validation, truthValidation.stateFlags, pipelineLang),
         ],
       };
     }
@@ -1539,6 +1540,7 @@ export class PipelineRunner {
       ...(chapterLengthDelivery(finalWordCount,lengthSpec)?{delivery:chapterLengthDelivery(finalWordCount,lengthSpec)}:{}),
       tokenUsage: totalUsage,
       ...(writeInput.contextTrace ? { contextTrace: writeInput.contextTrace } : {}),
+      ...(truthValidation.stateFlags.length > 0 ? { stateFlags: truthValidation.stateFlags } : {}),
     };
   }
 
