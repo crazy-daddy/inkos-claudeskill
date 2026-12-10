@@ -177,18 +177,18 @@ Every engine task: branch `claude/token-usage-engine`, gate file `packages/core/
 
 Steps:
 
-- [ ] Write the failing unit tests in `state-flags.test.ts`, each over `validateChapterTruthPersistence` with stub writer/validator objects as the existing tests there do:
+- [x] Write the failing unit tests in `state-flags.test.ts`, each over `validateChapterTruthPersistence` with stub writer/validator objects as the existing tests there do:
   - first `validate` rejects `codedError("WORKER_SCHEMA_INVALID")`: `expect({ applied: r.persistenceOutput.runtimeStateApplied, flags: r.stateFlags.map(f => f.code) }).toEqual({ applied: true, flags: ["state-validation-unavailable"] })`
   - first `validate` rejects `new DOMException("stop", "AbortError")`: the call rejects with that same error.
   - first `validate` resolves with one correction, second rejects with the abort: rejects with it; `settleChapterState` not called.
   - first and second resolve with one correction each, third (full retry's) rejects with the abort: rejects with it.
   - `isStateValidationStopError`: true for the `DOMException` abort, false for `codedError("WORKER_SCHEMA_INVALID")` and for `"text"`.
-- [ ] Run `pnpm --filter @actalk/inkos-core exec vitest run src/__tests__/state-flags.test.ts`; expect the new tests FAIL (module not found, then the asserts).
-- [ ] Implement: the two new files and the `agent-session.ts` import; in `chapter-truth-validation.ts` the first-validation catch rethrows when `isStateValidationStopError(error)`, else returns `applyFlaggedProjection(persistenceOutput, unavailableStateValidation(error), params.language)` with that validation (no reconciliation). `preserveCanonicalRuntimeState` stays exported with no pipeline caller (spec 1b). In `validateRetry` the catch rethrows stop errors before building the unavailable result. In `_executeNextChapterLocked`, call `this.throwIfOperationAborted()` right before `persistChapterArtifacts` when `truthValidation.stateFlags.length > 0`.
-- [ ] Change `longform-harness.flow.test.ts`' "keeps the chapter persistable when state review is unavailable" expectation (by design, spec 1b): `stateApplied: true`, and add `flags: result.stateFlags.map(f => f.code)` expected `["state-validation-unavailable"]`. Rename it "applies and flags the chapter when state review is unavailable".
-- [ ] Run the unit tests; expect PASS. Run the gate file: `part3: schema error applies with one unavailable flag` and `part3: abort during validation throws` XPASS; graduate both. Planted: put `preserveCanonicalRuntimeState` back at the first-validation catch (schema test red); drop the stop rethrow there (abort test red). Revert.
-- [ ] Add a plain `it("part3: the abort surfaces as the signal's reason")` in the part 3 describe: record in setup B whether the rejection `=== controller.signal.reason`; `expect(isReason).toBe(true)`. The frozen part 3 assertion is unchanged.
-- [ ] Engine check; expect PASS. Commit (`fix(core): usage limits and aborts during state validation stop the run`).
+- [x] Run `pnpm --filter @actalk/inkos-core exec vitest run src/__tests__/state-flags.test.ts`; expect the new tests FAIL (module not found, then the asserts).
+- [x] Implement: the two new files and the `agent-session.ts` import; in `chapter-truth-validation.ts` the first-validation catch rethrows when `isStateValidationStopError(error)`, else returns `applyFlaggedProjection(persistenceOutput, unavailableStateValidation(error), params.language)` with that validation (no reconciliation). `preserveCanonicalRuntimeState` stays exported with no pipeline caller (spec 1b). In `validateRetry` the catch rethrows stop errors before building the unavailable result. In `_executeNextChapterLocked`, call `this.throwIfOperationAborted()` right before `persistChapterArtifacts` when `truthValidation.stateFlags.length > 0`.
+- [x] Change `longform-harness.flow.test.ts`' "keeps the chapter persistable when state review is unavailable" expectation (by design, spec 1b): `stateApplied: true`, and add `flags: result.stateFlags.map(f => f.code)` expected `["state-validation-unavailable"]`. Rename it "applies and flags the chapter when state review is unavailable".
+- [x] Run the unit tests; expect PASS. Run the gate file: `part3: schema error applies with one unavailable flag` and `part3: abort during validation throws` XPASS; graduate both. Planted: put `preserveCanonicalRuntimeState` back at the first-validation catch (schema test red); drop the stop rethrow there (abort test red). Revert.
+- [x] Add a plain `it("part3: the abort surfaces as the signal's reason")` in the part 3 describe: record in setup B whether the rejection `=== controller.signal.reason`; `expect(isReason).toBe(true)`. The frozen part 3 assertion is unchanged.
+- [x] Engine check; expect PASS. Commit (`fix(core): usage limits and aborts during state validation stop the run`).
 
 ### Task 7: Revise applies and flags
 
