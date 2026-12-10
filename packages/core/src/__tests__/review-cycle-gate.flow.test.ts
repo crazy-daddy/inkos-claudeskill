@@ -147,7 +147,7 @@ describe("review cycle gate, part 3.3: review criteria, repairScope, issue-only 
   // revise` with no `--mode` on a chapter whose open issues are all `local` runs
   // spot-fix, and rework when one is `structural`; `pnpm check`'s semantic audit
   // passes with the `repairScope` entry removed."
-  markedGateTest("w3p3: schema accepts repairScope", () => {
+  gateTest("w3p3: schema accepts repairScope", () => {
     const accepted = Value.Check(SourcedReviewIndexToolSchema.properties.observations.items,
       { code: "x", summary: "s", assessment: "issue", sourceRefs: [{ sourceId: "chapter-4", startLine: 1, endLine: 1 }], repairScope: "local" });
     gateAssertions(() => {
@@ -155,7 +155,7 @@ describe("review cycle gate, part 3.3: review criteria, repairScope, issue-only 
     });
   });
 
-  markedGateTest("w3p3: description has criteria", () => {
+  gateTest("w3p3: description has criteria", () => {
     const schema = JSON.stringify(SourcedReviewIndexToolSchema);
     gateAssertions(() => {
       expect(schema.includes("contradicts an established fact")).toBe(true);
@@ -178,7 +178,7 @@ describe("review cycle gate, part 3.3: review criteria, repairScope, issue-only 
   }, 120_000);
   afterAll(async () => { await stub?.close(); });
 
-  markedGateTest("w3p3: observation-only review starts no revise", () => {
+  gateTest("w3p3: observation-only review starts no revise", () => {
     gateAssertions(() => {
       expect({ changed, reviserCalls }).toEqual({ changed: false, reviserCalls: 0 });
     });

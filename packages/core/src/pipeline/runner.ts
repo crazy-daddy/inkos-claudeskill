@@ -998,7 +998,12 @@ export class PipelineRunner {
               contextPackage: reviseControlInput.contextPackage,
             },
           });
-      if (!explicitRevisionRequested && preRevision.observations.length === 0) {
+      // Without an explicit request only issue findings start a revision (spec Q14);
+      // observations are kept for the re-review as already seen.
+      const revisionFindings = explicitRevisionRequested
+        ? preRevision.observations
+        : preRevision.observations.filter((observation) => observation.assessment === "issue");
+      if (!explicitRevisionRequested && revisionFindings.length === 0) {
         const delivery=chapterLengthDelivery(countChapterLength(content,countingMode),
           chapterMeta.lengthSpec??buildLengthSpec(book.chapterWordCount,language,book));
         return {
@@ -1056,7 +1061,7 @@ export class PipelineRunner {
         bookDir,
         content,
         targetChapter,
-        preRevision.observations,
+        revisionFindings,
         mode,
         book.genre,
         {
