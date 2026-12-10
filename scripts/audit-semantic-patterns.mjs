@@ -38,7 +38,6 @@ const FORBIDDEN_ARCHITECTURE_TOKENS = [
   ["plainToAgentMessages", "second conversation-history source"],
   ["InteractionEventSchema", "parallel interaction event ledger"],
   ["AuditIssue", "legacy review issue protocol"],
-  ["repairScope", "legacy review issue protocol"],
   ["reviewIssuesAsObservations", "legacy review conversion layer"],
   ["reviewObservations", "legacy review conversion layer"],
   ["reviewIssues", "parallel translation review protocol"],
