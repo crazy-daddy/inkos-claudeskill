@@ -1,6 +1,6 @@
 # State reconciliation and review-cycle fixes: design
 
-_Status: written 2026-12-10, pre-approval checks pending, not approved._
+_Status: written 2026-12-10; facts, trace, boundary and counter-spec checks settled; awaiting operator approval._
 
 Research input: `.planning/research/2026-12-09-book-run-findings/` (state reconciliation draft spec and review-cycle handoff). Builds on the token-usage branches `claude/token-usage-engine` (a32b40c) and `claude/token-usage-cc` (6866266).
 
@@ -148,6 +148,11 @@ Parts 1–5 and 8 run through what exists today: `PipelineRunner.writeNextChapte
 7. Small items: a template-equal `current_focus.md` is absent from context; the spot-fix instruction contains the dependent-lines sentence; the long-writing skill and bundled skill contain the new sections.
 
 **Acceptance on the real book (operator, not a test).** After wave 1: see "Measurement" below. After waves 2–3: fewer than 1 in 5 projections with a blocking correction, notes counted separately (baseline 24 of 49 corrected); the validator labels slips like the two in the operator's chapter 16 example as notes; reviews per chapter below 2.5 and revision rounds below 1.4; settler + validator + reviewer tokens per chapter below the wave 1 run's (fresh baseline from that run).
+
+## Measurement (after wave 1; operator, 06:12 UTC)
+
+- **Q22 (yes):** compare per role, per call (one settle, one validation, one write, one review, …) between chapters 1–14 and the wave 1 window; syncs, retries and re-disputes are reported separately. Operator: "while the sync/retry/redispute are probably the largest lever overall the individual tweaks SHOULD show up on that split. The chapter size is relatively fixed in inkos, so that shouldn't add much fluctuation. There will likely be a slight "upward trend" by growing book-context as chapters progress. But that's for the analysis to try and work out then"
+- **Q23 (ok):** before the run, `inkos config show-models` shows Opus for every role including `state-validator`; sync chapter 16 and write 17 first, both outside the window; window = at least 5 chapters (18–22); flagged records are fixed by hand only after the window.
 
 ## Research coverage
 
