@@ -7,15 +7,20 @@ Naming: "spec wave 1" is the spec's unblock. This plan builds it in two **build 
 
 ## For the operator
 
-### Plan written (2026-12-10)
+### Wave 1 built (2026-12-10)
 
-- **This plan builds:** spec wave 1 in two build waves. Build wave 1: the frozen gate as tests (all red where the behaviour is new), then the commonest case: a new chapter whose records stay disputed is saved with its records applied and flagged, and the next chapter writes. Build wave 2 (planned after build wave 1 stops): validator errors and stop errors, revise, `write sync`, the block message, `review --resolve`, the one validator key, CLI warnings, cc merge.
-- **Goal gate:** 8 parts; no part differs from the spec's wording. Part 5's fixture clause is checked against char counts recorded before the build (fixture-only, like the token-usage gates).
-- **Deviations:**
-  - `stateFlagsFrom(validation, proposed)` gets an optional third `language` (default: the snapshot's own language), so the chapter-level flag text follows the book language. The spec's two-argument call still works; goal check: no prompt or call changes.
-- **Assumptions checked:** 1 of 5 held (`DEFAULT_REVISE_MODE` exists, `runner.ts:922`; that row is wave 3). Rows 1, 2 and 4 need your book or a real run; they carry over. Every code location the spec cites matched the engine branch at a32b40c.
-- **Questions:** none.
-- **Next:** start `harness:build` with this plan's path.
+- **Held:** the review flagged one change to a frozen gate test (Decide 1). Nothing else holds the wave.
+- **Works now:** nothing you can run on your book yet. On the engine, a new chapter whose records stay disputed is now saved with its records applied and each disputed record flagged on the chapter, and the next chapter writes. Revise, `write sync`, the block message, `review --resolve` and the CLI warnings come in build wave 2.
+- **Goal gate:** 3 of 8 parts green (1, 2, 5). Parts 3, 4, 6, 7, 8 close in build wave 2. Written here: parts 1–5, 7, 8 as tests, each matching the spec's wording; part 5 checks that the settler and validator get byte-identical messages, 6 calls, and unchanged prompt sizes on your fixture.
+- **Decide:**
+  1. Accept the changed check in part 1 (recommended). The plan said the saved flag keeps the cited line numbers (1–1); saved observations only ever store the cited text, so that check could never pass. I check the text of line 1 instead, just as strict. Yes: the test stays as built. No: the part is rewritten in build wave 2 to read the line numbers from somewhere else, which needs a format change the spec rules out.
+- **Approve:** nothing.
+- **Confirm:**
+  - A test stub answers the one extra call a revise makes (the chapter length bounds) with a fixed answer (plan row 4 fired on revise only).
+  - Not yet safe on your book: if Claude Code hits its usage limit, or you abort, while the validator re-checks a corrected projection, this build saves the chapter applied with a "not validated" flag instead of stopping. Build wave 2 fixes this first (it was already its job for the first check). Don't run this branch on your book until build wave 2 is done.
+- **Blocked:** nothing.
+- **Review:** held (2 cycles). It checked 13 mechanisms and found 3 I had not listed; both its majors were handled (one fixed, one moved into build wave 2's scope above).
+- **Next:** answer Decide 1, then start `harness:plan` with this plan's path for build wave 2.
 
 ## Rulings
 
@@ -300,7 +305,7 @@ Steps:
 
 ## Wave 1 result
 
-Build wave 1 built 2026-12-10 (thread "Build state reconciliation unblock round 1"). Engine `claude/token-usage-engine` a32b40c..e73b2c5; cc `claude/token-usage-cc` 6866266..a09bfe6 (two merges of the engine branch: 1f3efbd after Task 3, a09bfe6 after Task 5). Engine check green at e73b2c5; `pnpm check` green at 6fc2e7e (Task 4).
+Build wave 1 built 2026-12-10 (thread "Build state reconciliation unblock round 1"). Result: **wave 1 held** (one critical review finding waits on the operator: Decide 1 in "For the operator"). Engine `claude/token-usage-engine` a32b40c..b1c89da; cc `claude/token-usage-cc` 6866266..1e39228 (three merges of the engine branch: 1f3efbd after Task 3, a09bfe6 after Task 5, 67e66fe after the review fix). Engine check green at e73b2c5; `pnpm check` green at 6fc2e7e, a09bfe6 and 67e66fe (re-review).
 
 ### Names
 
@@ -322,6 +327,10 @@ Build wave 1 built 2026-12-10 (thread "Build state reconciliation unblock round 
 - The revise path makes one call outside the five kinds, `submit_chapter_length_bounds` (plan row 4 fired on revise only; the stub answers it). A disputed revise makes 4 settles and 4 validations today (lean revise settle, correction, full, …): affects stub (c).
 - `writeChapters(book, 2)` today stops after the pending chapter 4 with `STATE_PROJECTION_GAP`; now it writes chapter 5 (part 2 count test).
 - Today's sync of a disputed chapter fails with `State recovery stopped at chapter 4: Error: The chapter projection could not be reconciled.` and exits 1 in the CLI (part 4b, part 7): stub (d).
+- **Stop errors in the retry validations (wave review, major, deferred to stub (b)).** `validateRetry` (`chapter-state-recovery.ts:~146`) catches every validator error into `unavailableStateValidation`. Since Task 5 routes that result through `applyFlaggedProjection`, an abort or `CLAUDE_CODE_USAGE_LIMIT` during the lean correction's or the full retry's validation now saves the chapter applied, flagged `state-validation-unavailable`, and the run goes on (before: saved pending). Stub (b) must apply `isStateValidationStopError` inside `validateRetry` too, with a test where the **second** `validate` call rejects with an abort and with `CLAUDE_CODE_USAGE_LIMIT` (gate part 3 spies only the first call). Until build wave 2 ends, the cc branch is not for the operator's book.
+- Part 3's abort test accepts any rejection (frozen assertion); stub (b)'s setup may record whether the error is the signal's reason, without changing the assertion.
+- Q17: part 4b only sees flags survive the review sync runs; stub (d)'s `keepStateFlags` task should add a unit test that reviews a chapter carrying a flag.
+- `startModelStub` and `seedBookAtChapter3` are over CONTRIBUTING's 50-line function size (test fixtures; dropped by the review as minor).
 - The cc gate book (`setupGateBook`) has `targetChapters: 1`; part 7 raises it to 8 before writing 4 chapters.
 - Today's save of part 1's scenario has no extra `state-validation` observation (the validation has observations); the pending seed carries one anyway, as Task 3 specifies.
 
@@ -333,7 +342,9 @@ Build wave 1 built 2026-12-10 (thread "Build state reconciliation unblock round 
 - Golden comparison replaces the temp root with `<ROOT>` (no message holds it today; kept as a guard).
 - Seed: chapter files carry today's `# Chapter N: Title` heading; book config `minChapterLength: 1`, `maxChapterLength: 400`, `targetChapters: 8`; the pending seed writes a chapter-4 snapshot of the chapter-3 state (today's save writes one).
 - Part 7: `sfProject` sets the cc gate book's `targetChapters` to 8.
-- Unit tests cover Review focus 2–5 and the hook case of 1 directly on `stateFlagsFrom`/`savedStateObservations`/`validateChapterTruthPersistence`, not through the gate harness.
+- Unit tests cover Review focus 2–5 and the hook case of 1 directly on `stateFlagsFrom`/`savedStateObservations`/`validateChapterTruthPersistence`; Review focus 5 also has one plain (non-gate) `it` in the gate file's part 8 describe: a clean chapter's result has no `stateFlags` key (b1c89da, review finding).
+- Part 7: the `--json` run sits in its own describe; a non-zero exit or unparsable output is a setup failure (9a07338, 1e39228, review findings).
+- The seed accepts its sources with `syncWorkSourceArtifacts({ accept: true })` (found by the review, fixture setup).
 
 ### Fallout
 
@@ -341,13 +352,15 @@ Build wave 1 built 2026-12-10 (thread "Build state reconciliation unblock round 
 
 ### Open
 
-- No blocks. Gate parts 1, 2 and 5 green; 3, 4, 7 and 8 (revise) marked, red in their zones; part 6 is built in build wave 2.
+- Held: the part 1 assertion change (Mechanisms, first item) is a change to a frozen gate assertion; review labelled it critical. It needs the operator's answer (Decide 1). No other block.
+- Deferred major: stop errors in `validateRetry` (Found), owned by stub (b).
+- Gate parts 1, 2 and 5 green; 3, 4, 7 and 8 (revise) marked, red in their zones; part 6 is built in build wave 2.
 
 ## Later waves
 
 | Wave | Scope | Depends on | Written when this is known |
 | --- | --- | --- | --- |
-| 2 | The other cases of spec wave 1, each a repeat of Task 5's recipe or independent of it: (b) stop errors (`isStateValidationStopError`, `STATE_VALIDATION_STOP_CODES`, export `isAbortLike`, `throwIfOperationAborted()` before a flagged save) and the validator-error site `chapter-truth-validation.ts:57-63` → apply with `state-validation-unavailable` (part 3, engine; `longform-harness.flow.test.ts:~317-363` expectation changes); (c) revise: latest chapter applied and flagged, older chapter flags saved with today's pending mark, `validateRevision` catch, lean catch without fall-through (part 4a); (d) sync replay: `project` returns `stateFlags`, `mergeStateFlags`, first-validation catch, replay filter drops `STATE_FLAG_CODES` (part 4b); block message (Design 5); `keepStateFlags` in `reviewChapter` (Q17); one validator key + `KNOWN_AGENTS` + `stateValidator` fallback (part 8); `inkos review --resolve` with lock, source sync, scope listing (part 6, built here, cli gate helper copy); CLI warnings and `--json` `stateFlags` in write next/rewrite, auto, revise, sync and the three tools (part 7); cc: `CLAUDE_CODE_USAGE_LIMIT` added to the stop set (part 3 cc); final merge engine → cc and both checks | Task 5's `state-flags.ts` exports and the `stateFlags` result channel | Task 5 built and its wave reviewed: the recipe held on the new-chapter path, and the names above exist |
+| 2 | The other cases of spec wave 1, each a repeat of Task 5's recipe or independent of it: (b) stop errors (`isStateValidationStopError`, `STATE_VALIDATION_STOP_CODES`, export `isAbortLike`, `throwIfOperationAborted()` before a flagged save; also inside `validateRetry`, with a test where the second validation rejects with an abort and with `CLAUDE_CODE_USAGE_LIMIT`: wave 1 result, Found) and the validator-error site `chapter-truth-validation.ts:57-63` → apply with `state-validation-unavailable` (part 3, engine; `longform-harness.flow.test.ts:~317-363` expectation changes); (c) revise: latest chapter applied and flagged, older chapter flags saved with today's pending mark, `validateRevision` catch, lean catch without fall-through (part 4a); (d) sync replay: `project` returns `stateFlags`, `mergeStateFlags`, first-validation catch, replay filter drops `STATE_FLAG_CODES` (part 4b); block message (Design 5); `keepStateFlags` in `reviewChapter` (Q17); one validator key + `KNOWN_AGENTS` + `stateValidator` fallback (part 8); `inkos review --resolve` with lock, source sync, scope listing (part 6, built here, cli gate helper copy); CLI warnings and `--json` `stateFlags` in write next/rewrite, auto, revise, sync and the three tools (part 7); cc: `CLAUDE_CODE_USAGE_LIMIT` added to the stop set (part 3 cc); final merge engine → cc and both checks | Task 5's `state-flags.ts` exports and the `stateFlags` result channel | Task 5 built and its wave reviewed: the recipe held on the new-chapter path, and the names above exist |
 
 ## Blocks
 
