@@ -7,23 +7,24 @@ Naming: "spec wave 2/3" are the spec's; this plan builds them as **build wave A*
 
 ## For the operator
 
-### Wave A built (2026-12-10)
+### Build done (2026-12-10)
 
-- **Held:** the engine part of wave A is built and pushed, but it is not yet merged into your cc branch: two token-size checks on your book snapshot now fail, and only you can relax them.
-  - yes (recommended): raise the limits so the new checks fit (see Decide 1); I merge into cc and go on with wave B.
-  - otherwise: pick Decide 1's other option first.
-- **Works now (engine branch only):** small slips the validator calls notes no longer trigger a repair; they are saved with the chapter and shown to the next chapter's settler. A repair can only change the records it was asked to fix, and the re-check reads only those. The settler sees the existing facts the chapter mentions. `write sync --brief` reaches the settler.
-- **Goal gate:** spec wave 2 parts 1-7 all green (part 6 at the runner, as planned). Wave 3 parts not started (wave B).
-- **Decide:**
-  1. The fact sweep repeats every touched fact in full (about 10,000 characters, roughly 2,500 tokens, on the snapshot chapter; projector prompt now 0.664 of the old size, limit 0.65). The severity sentence puts the validator 2 characters over its 0.41 limit (0.410). Recommended: raise the projector limit to 0.67 and the validator to 0.42, and retire wave 1's "prompt sizes unchanged" check (its job ended with wave 1, like the golden you retired). Other option: list touched facts by id only (the full facts are already in the baseline just above; projector then 0.627), which changes gate part 2.5's wording check to ids, plus the validator limit to 0.411.
+- **Works now (cc branch, `claude/token-usage-cc` e4550c2):**
+  - After a revise, the re-review checks the earlier issues again, lists earlier observations as already seen, reads the chapter's own memo (not the revise brief) and looks only at the changed passages and the lines that depend on them.
+  - Review findings follow written criteria: only issues start a revision; an issue can say whether its fix is local or structural, and `inkos review` shows it.
+  - `inkos revise` without `--mode` picks spot-fix when every open issue is local, rework when one is structural, otherwise rewrite as before.
+  - New model keys: `settler` (settle and correction calls; follows `writer` when unset) and `reviser-selection` (spot-fix line selection; follows `reviser`). `show-models` shows which roles follow which.
+  - Effort: `modelOverrides.<role> = {effort: "high"}` (no model needed) and `llm.effort` pass `--effort` to `claude -p`; HTTP providers ignore it with a warning.
+  - Review and validation calls on claude-code may write up to 16,384 tokens (HTTP unchanged); a still-template `current_focus.md` is left out of the prompts; spot-fix selects the lines that depend on the changed fact; the long-writing skill has a "Count and story clock" section and the bundled `inkos` skill a "Revise briefs" section; the audit entry against `repairScope` is gone (spec Q20).
+- **Goal gate:** spec wave 2 parts 1–7 and wave 3 parts 1–7 all green, no markers left. Each part's code matches its spec sentence; 3.3's "no `--mode`" claim is held by `pickReviseMode` in the gate plus a CLI test, as planned.
+- **Decide:** nothing.
 - **Approve:** nothing.
 - **Confirm:**
-  - Gate part 2.1 (note after a repair) has the second check name B by an id the model was not shown: the re-check after a repair lists only what the repair touched, so B (untouched) is absent. Spec parts 2.1 and 2.4 pull against each other here; the real validator can still raise a note on B only if it is in the list. First-check notes on untouched records are kept now, which covers the case in practice.
-  - Notes from the first check survive a repair (the re-check would never repeat them). You will see them in `inkos review` and they reach the next chapter.
-  - The re-check always lists the records the corrections named, even if the repair left them unchanged (otherwise an unchanged disputed record passed silently).
-- **Blocked:** Task 8 (merge into cc): fixture token checks red as in Decide 1. Wave B (Tasks 9-17) depends on it.
-- **Review:** wave review "not ready" (3 critical, 4 major); after two fix cycles all code findings are closed; open only Decide 1, the 2.1 confirm item and the records (now written). The review found 7 mechanisms I had not listed.
-- **Next:** answer Decide 1 and the Confirm items; then `harness:build` continues at Task 8 with this plan's path.
+  - The memo check after a revise holds for `inkos revise`. When a revise comes with an author request (agent or Studio), the memo is now added beside that request.
+  - A revise without a brief whose review finds only observations now changes nothing and reports those observations, instead of revising.
+- **Blocked:** nothing.
+- **Review:** final review "not ready" (2 major: the skill row dropped `--mode` while the pick can fall back to a full rewrite; the "unless the caller asked" clause had no gate test), both fixed with 11 minors; re-review "ready". It found 4 mechanisms I had not listed (now in "Wave B result").
+- **Next:** pull `claude/token-usage-cc` for your next chapters. To measure effort per role, set e.g. `"auditor": {"effort": "high"}` in `modelOverrides`.
 
 ## Rulings
 
@@ -567,3 +568,17 @@ none: both build waves are written.
 ### Open
 
 - Ruling Q1 was "retire", so no re-captured golden (Task 17's last step skipped).
+
+## Result
+
+Result: done
+Goal gate: green (engine state-rework-gate + review-cycle-gate, cc claude-code-tuning-gate); planted violation: fails as expected (each part, see "Wave B result" Mechanisms)
+Checks: cc `pnpm check` with INKOS_TOKEN_FIXTURE: passed at e4550c2 (includes engine 262218a); engine full check (build, typecheck, test, test:flows) passed at 62a3ff1, later engine fixes covered by the cc check and targeted engine runs
+Fallbacks fired: none
+Blocks: none
+Deviations from the plan: Task 17 step 1's green check before removing the audit entry was impossible (the audit is the 3.3 claim); scoped re-review prompt keeps today's format sentences; finding criteria keep the "unavailable" sentence; effort reaches the text transport too; review fixes listed below
+Review: final review not ready → 1 fix cycle → ready; rejected findings: none (left as is: gate 3.3 CLI claim in a non-gate test, the plan's split; `wholeChapter` runner pass-through has no caller yet)
+Needs the operator: nothing
+
+Review fixes (found by the review, now mechanisms): bundled skill row keeps `--mode spot-fix` and names the rewrite fallback; gate `w3p1: whole-chapter instruction when the caller asks` and runner `wholeChapter` pass-through; observation-only revise returns its observations; `reReviewContext(pkg, {goal, body?})` carries goal + body (body skipped when equal to the goal) and adds the memo beside an author request; plan-file errors in the re-review are caught; `RE_REVIEW_PROMPT` keeps "against the activated review Skill and supplied governed context"; settler/selector caps clamp to their own client; CLI test runs `set-model settler`; cc: `llm.effort` warns once on HTTP ("effort is ignored on HTTP providers (llm)"); an effort-only settler/reviser-selection override takes its parent role's model; Studio keeps effort-only rows (effort only). Unlisted mechanisms the review found: settle and range-selection calls now log and record evidence as workers `settler` / `reviser-selection` (internal); claude-code-worker `effortOf` (internal); two added CLI tests (rule: test edits, additive).
+
