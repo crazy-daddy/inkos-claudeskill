@@ -66,6 +66,7 @@ import { isStateValidationStopError } from "./state-validation-stop.js";
 import type { FlaggedChapter } from "./chapter-projection-replay.js";
 import { loadPersistedPlan, relativeToBookDir, savePersistedPlan } from "./persisted-governed-plan.js";
 import { alreadySeenFindings, reReviewContext } from "./re-review.js";
+import { readStoredChapterContent } from "./revise-mode.js";
 import { selectBookReferenceContext } from "../references/reference-context.js";
 import type { ActivatedSkillGuidance } from "../agent/skill-tool.js";
 import { loadAvailableAgentSkills, mergeActivatedSkillGuidance } from "../skills/index.js";
@@ -2274,19 +2275,9 @@ export class PipelineRunner {
   }
 
   private async readChapterContent(bookDir: string, chapterNumber: number): Promise<string> {
-    const chaptersDir = join(bookDir, "chapters");
-    const files = await readdir(chaptersDir);
-    const paddedNum = String(chapterNumber).padStart(4, "0");
-    const chapterFile = files.find((f) => f.startsWith(paddedNum) && f.endsWith(".md"));
-    if (!chapterFile) {
-      throw new Error(`Chapter ${chapterNumber} file not found in ${chaptersDir}`);
-    }
-    const raw = await readFile(join(chaptersDir, chapterFile), "utf-8");
-    // Strip the title line
-    const lines = raw.split("\n");
-    const contentStart = lines.findIndex((l, i) => i > 0 && l.trim().length > 0);
-    return contentStart >= 0 ? lines.slice(contentStart).join("\n") : raw;
+    return readStoredChapterContent(bookDir, chapterNumber);
   }
+
 }
 
 /**

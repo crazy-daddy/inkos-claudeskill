@@ -5,6 +5,7 @@ import {
   StateManager,
   createReviseChapterTool,
   executeExplicitCapabilityTool,
+  reviseModeForChapter,
   type ReviseMode,
 } from "@actalk/inkos-core";
 import { loadConfig, buildPipelineConfig, findProjectRoot, resolveBookId, log, logError, resolveCliProfileSkills } from "../utils.js";
@@ -22,7 +23,7 @@ export const reviseCommand = new Command("revise")
   .description("Revise a chapter from user direction and review observations")
   .argument("[book-id]", "Book ID (auto-detected if only one book)")
   .argument("[chapter]", "Chapter number (defaults to latest)")
-  .option("--mode <mode>", "Revise mode: spot-fix, polish, rewrite, rework, anti-detect", DEFAULT_REVISE_MODE)
+  .option("--mode <mode>", `Revise mode: spot-fix, polish, rewrite, rework, anti-detect (default: from the chapter's open issues, else ${DEFAULT_REVISE_MODE})`)
   .option("--brief <text>", "One-off creative guidance for this revise/rewrite only")
   .option("--json", "Output JSON")
   .option("--notify", "Send a notification to configured notify channels when the command finishes")
@@ -52,7 +53,9 @@ export const reviseCommand = new Command("revise")
         externalContext: opts.brief,
       }));
 
-      const mode = opts.mode as ReviseMode;
+      // Without --mode the chapter's open issues pick it: all local → spot-fix, any structural → rework.
+      const mode = (opts.mode as ReviseMode | undefined)
+        ?? await reviseModeForChapter(state.bookDir(bookId), await state.loadChapterIndex(bookId), chapterNumber);
       if (!opts.json) log(`Revising "${bookId}"${chapterNumber ? ` chapter ${chapterNumber}` : " (latest)"} [mode: ${mode}]...`);
 
       const activatedSkills = await resolveCliProfileSkills(root, "longform-novel", { includeRecommended: true });

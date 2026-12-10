@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { Value } from "@sinclair/typebox/value";
 import { afterAll, beforeAll, describe, expect } from "vitest";
 import { SourcedReviewIndexToolSchema } from "../agents/review-tool.js";
+import { pickReviseMode } from "../pipeline/revise-mode.js";
 import type { ChapterMeta } from "../models/chapter.js";
 import { StateManager } from "../state/manager.js";
 import { gateAssertions, gateTest, markedGateTest } from "./helpers/gate.js";
@@ -159,6 +160,15 @@ describe("review cycle gate, part 3.3: review criteria, repairScope, issue-only 
     const schema = JSON.stringify(SourcedReviewIndexToolSchema);
     gateAssertions(() => {
       expect(schema.includes("contradicts an established fact")).toBe(true);
+    });
+  });
+
+  gateTest("w3p3: mode pick", () => {
+    const issue = (code: string, repairScope: "local" | "structural") =>
+      ({ code, summary: `${code} summary`, evidence: [], category: "quality" as const, assessment: "issue" as const, targetHash: "h", repairScope });
+    const picked = [pickReviseMode([issue("a", "local")], "h"), pickReviseMode([issue("a", "local"), issue("b", "structural")], "h")];
+    gateAssertions(() => {
+      expect(picked).toEqual(["spot-fix", "rework"]);
     });
   });
 
