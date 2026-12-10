@@ -578,6 +578,7 @@ describe("state-flags gate, part 7: CLI warning", () => {
   let next4: RunResult;
   let sync4: RunResult;
   let jsonRun: RunResult;
+  let jsonChapters: Array<{ chapterNumber: number; stateFlags?: unknown[] }>;
   const warned = (r: RunResult) => r.stderr.split("\n").some((l) => l.includes("Chapter 4") && l.includes("disputed") && l.includes("inkos review"));
 
   beforeAll(async () => {
@@ -592,6 +593,10 @@ describe("state-flags gate, part 7: CLI warning", () => {
     for (const [name, seed] of [["A", seedA], ["B", seedB]] as const) {
       if (seed.code !== 0) throw new Error(`Seed run ${name} failed: ${seed.stderr || seed.stdout}`);
     }
+    // A failed or unparsable --json run is a setup failure, never red inside the zone.
+    if (jsonRun.code !== 0) throw new Error(`write next --json failed: ${jsonRun.stderr || jsonRun.stdout}`);
+    jsonChapters = JSON.parse(jsonRun.stdout) as Array<{ chapterNumber: number; stateFlags?: unknown[] }>;
+    if (!Array.isArray(jsonChapters)) throw new Error(`write next --json printed no chapter list: ${jsonRun.stdout}`);
   }, 600_000);
 
   afterAll(async () => {
@@ -612,11 +617,8 @@ describe("state-flags gate, part 7: CLI warning", () => {
   });
 
   markedGateTest("part7: write next --json carries stateFlags", () => {
-    const chapters = (() => {
-      try { return JSON.parse(jsonRun.stdout) as Array<{ chapterNumber: number; stateFlags?: unknown[] }>; } catch { return []; }
-    })();
     gateAssertions(() => {
-      expect({ flags: (Array.isArray(chapters) ? chapters : []).find((c) => c.chapterNumber === 4)?.stateFlags?.length ?? 0 }).toEqual({ flags: 1 });
+      expect({ flags: jsonChapters.find((c) => c.chapterNumber === 4)?.stateFlags?.length ?? 0 }).toEqual({ flags: 1 });
     });
   });
 });
