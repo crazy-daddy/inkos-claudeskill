@@ -273,9 +273,9 @@ Steps:
 
 Steps:
 
-- [ ] Write plain tests in the part 8 describe: with only `{ stateValidator: { model: "legacy-x" } }` the write path's validation requests use `legacy-x`; with both keys, `state-validator` wins. Write the CLI test: `run(["init"])`, `run(["config", "set-model", "state-validator", "vx"])` exits 0, `run(["config", "show-models", "--json"])`'s `overrides["state-validator"]` is `"vx"` (a bare model is stored as a string, `config.ts:~215`). Run; expect FAIL.
-- [ ] Implement the three edits. Run; PASS. Gate: `part8: revise path` XPASS; graduate. Planted: `:1072` back to `"stateValidator"` with the gate's `state-validator` override (red). Revert.
-- [ ] Engine check; commit (`fix(core): one state-validator model key on every path`).
+- [x] Write plain tests in the part 8 describe: with only `{ stateValidator: { model: "legacy-x" } }` the write path's validation requests use `legacy-x`; with both keys, `state-validator` wins. Write the CLI test: `run(["init"])`, `run(["config", "set-model", "state-validator", "vx"])` exits 0, `run(["config", "show-models", "--json"])`'s `overrides["state-validator"]` is `"vx"` (a bare model is stored as a string, `config.ts:~215`). Run; expect FAIL.
+- [x] Implement the three edits. Run; PASS. Gate: `part8: revise path` XPASS; graduate. Planted: `:1072` back to `"stateValidator"` with the gate's `state-validator` override (red). Revert.
+- [x] Engine check; commit (`fix(core): one state-validator model key on every path`).
 
 ### Task 11: CLI warnings and `stateFlags` in results
 
