@@ -435,7 +435,7 @@ export class PipelineRunner {
     if (typeof override === "string" || override.model || !fallback) return override;
     const parent = this.config.modelOverrides?.[fallback];
     if (!parent || isStaleClaudeCodeAlias(parent, this.config.client.provider)) return override;
-    return typeof parent === "string" ? { ...override, model: parent } : { ...parent, effort: override.effort };
+    return typeof parent === "string" ? { ...override, model: parent } : { ...parent, ...override, model: parent.model };
   }
 
   private overrideClient(override: string | AgentLLMOverride | undefined): { model: string; client: LLMClient } {
