@@ -398,33 +398,33 @@ describe("state-flags gate, part 4b: a chapter saved pending today, then write s
     await stub?.close();
   });
 
-  markedGateTest("part4b: the block names the chapter and the sync command", () => {
+  gateTest("part4b: the block names the chapter and the sync command", () => {
     gateAssertions(() => {
       expect({ chapter: e1Message.includes("Chapter 4"), command: e1Message.includes("inkos write sync tide 4") }).toEqual({ chapter: true, command: true });
     });
   });
 
-  markedGateTest("part4b: sync applies chapter 4 with flags", () => {
+  gateTest("part4b: sync applies chapter 4 with flags", () => {
     gateAssertions(() => {
       expect({ error: eSync, lastApplied: live.manifest.lastAppliedChapter, flagged: stateFlags(entry4).length > 0 })
         .toEqual({ error: null, lastApplied: 4, flagged: true });
     });
   });
 
-  markedGateTest("part4b: the old raw observations are gone", () => {
+  gateTest("part4b: the old raw observations are gone", () => {
     gateAssertions(() => {
       expect(entry4.observations.filter((o) => o.code.startsWith("state-reconciliation:") || o.code === "state-validation").map((o) => o.code)).toEqual([]);
     });
   });
 
-  markedGateTest("part4b: flags survive sync's review", () => {
+  gateTest("part4b: flags survive sync's review", () => {
     gateAssertions(() => {
       expect({ flagged: stateFlags(entry4).length > 0, reviewed: entry4.observations.some((o) => o.code === "continuity") })
         .toEqual({ flagged: true, reviewed: true });
     });
   });
 
-  markedGateTest("part4b: chapter 5 is saved after the sync", () => {
+  gateTest("part4b: chapter 5 is saved after the sync", () => {
     gateAssertions(() => {
       expect({ error: e5, saved: index.some((c) => c.number === 5) }).toEqual({ error: null, saved: true });
     });
@@ -458,4 +458,69 @@ describe.skipIf(!TOKEN_FIXTURE)("state-flags gate, part 5: fixture prompts", () 
       await fx.cleanup();
     }
   }, 300_000);
+});
+
+describe("state flags after a later review or a clean sync", () => {
+  let stub: ModelStub;
+  let reviewed: { flags: number; continuity: boolean };
+  let resynced: { flags: number; lastApplied: number };
+  let unavailableSync: { error: string | null; unavailable: number; lastApplied: number };
+
+  /** Part 1's scenario: chapter 4 saved with one flag. */
+  async function flaggedChapter4() {
+    const root = await tempRoot();
+    const seeded = await seedBookAtChapter3(root);
+    const runner = gateRunner(root, stub);
+    stub.settleFacts(["lamp", "door", "bell"]);
+    stub.disputeValidations(3);
+    await caught(() => runner.writeNextChapter(BOOK_ID));
+    return { ...seeded, runner };
+  }
+
+  beforeAll(async () => {
+    stub = await startModelStub();
+    // (a) a later review keeps the flag.
+    const a = await flaggedChapter4();
+    stub.reviewObservation("continuity");
+    await caught(() => a.runner.reviewChapter(BOOK_ID, 4));
+    stub.reviewObservation(null);
+    const a4 = entry(await a.state.loadChapterIndex(BOOK_ID), 4);
+    reviewed = { flags: stateFlags(a4).length, continuity: a4?.observations.some((o) => o.code === "continuity") ?? false };
+    // (b) a clean re-sync clears it.
+    const b = await flaggedChapter4();
+    stub.settleFacts(["lamp"]);
+    await caught(() => b.runner.resyncChapterStateAndAudit(BOOK_ID, 4));
+    const b4 = entry(await b.state.loadChapterIndex(BOOK_ID), 4);
+    resynced = {
+      flags: stateFlags(b4).length + stateFlags(b4, "state-validation-unavailable").length,
+      lastApplied: (await loadRuntimeStateSnapshot(b.bookDir)).manifest.lastAppliedChapter,
+    };
+    // (c) a sync whose first validation fails with a schema error applies it flagged unavailable.
+    const rootC = await tempRoot();
+    const c = await seedBookAtChapter3(rootC, { pendingChapter4: true });
+    const spy = vi.spyOn(StateValidatorAgent.prototype, "validate").mockRejectedValueOnce(codedError("WORKER_SCHEMA_INVALID"));
+    const eC = (await caught(() => gateRunner(rootC, stub).resyncChapterStateAndAudit(BOOK_ID, 4))).error;
+    spy.mockRestore();
+    unavailableSync = {
+      error: eC,
+      unavailable: stateFlags(entry(await c.state.loadChapterIndex(BOOK_ID), 4), "state-validation-unavailable").length,
+      lastApplied: (await loadRuntimeStateSnapshot(c.bookDir)).manifest.lastAppliedChapter,
+    };
+  }, 180_000);
+
+  afterAll(async () => {
+    await stub?.close();
+  });
+
+  it("a later review of a flagged chapter keeps its flags", () => {
+    expect(reviewed).toEqual({ flags: 1, continuity: true });
+  });
+
+  it("a clean re-sync of a flagged chapter removes its flags", () => {
+    expect(resynced).toEqual({ flags: 0, lastApplied: 4 });
+  });
+
+  it("a sync whose first validation errors applies with one unavailable flag", () => {
+    expect(unavailableSync).toEqual({ error: null, unavailable: 1, lastApplied: 4 });
+  });
 });

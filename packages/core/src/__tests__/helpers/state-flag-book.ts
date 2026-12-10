@@ -131,9 +131,11 @@ export async function startModelStub(): Promise<ModelStub> {
       case "review": {
         const hasObservation = body.messages.some((m) => m.role === "assistant" && JSON.stringify(m.tool_calls ?? []).includes("record_review_observation"));
         if (reviewCode && !hasObservation) {
+          // The auditor numbers the chapter as source `chapter-<n>` (agents/continuity.ts).
+          const sourceId = /chapter-\d+/.exec(JSON.stringify(body.messages))?.[0] ?? "chapter";
           calls = [call("record_review_observation", {
             code: reviewCode, summary: "The lamp is lit in line 1.", assessment: "observation", category: "quality",
-            sourceRefs: [{ sourceId: "chapter", startLine: 1, endLine: 1 }],
+            sourceRefs: [{ sourceId, startLine: 1, endLine: 1 }],
           })];
         } else {
           calls = [call(submit, { summary: reviewCode ? "One observation." : "No findings.", observationCodes: reviewCode ? [reviewCode] : [] })];

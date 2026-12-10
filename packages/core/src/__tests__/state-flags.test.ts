@@ -7,7 +7,8 @@ import type { WriteChapterOutput } from "../agents/writer.js";
 import type { CurrentStateFact, HookRecord } from "../models/runtime-state.js";
 import type { Observation } from "../models/observation.js";
 import type { RuntimeStateSnapshot } from "../state/state-reducer.js";
-import { savedStateObservations, stateFlagsFrom } from "../pipeline/state-flags.js";
+import { keepStateFlags, mergeStateFlags, savedStateObservations, stateFlagsFrom, stateGapMessage } from "../pipeline/state-flags.js";
+import type { ChapterMeta } from "../models/chapter.js";
 import { validateChapterTruthPersistence } from "../pipeline/chapter-truth-validation.js";
 import { isStateValidationStopError } from "../pipeline/state-validation-stop.js";
 import { settleRevisedChapter, type RevisionSettleParams } from "../pipeline/chapter-state-recovery.js";
@@ -211,5 +212,26 @@ describe("settleRevisedChapter with a validator error", () => {
     const error = new DOMException("stop", "AbortError");
     const run = await revise(vi.fn().mockRejectedValueOnce(error));
     await expect(settleRevisedChapter(run.params)).rejects.toBe(error);
+  });
+});
+
+describe("mergeStateFlags, keepStateFlags, stateGapMessage", () => {
+  const continuity: Observation = { code: "continuity", summary: "A slip.", evidence: [] };
+  const pacing: Observation = { code: "pacing", summary: "Slow.", evidence: [] };
+  const oldFlag: Observation = { code: "STATE_RECORD_DISPUTED", category: "execution", assessment: "issue", scope: "old", summary: "Old.", evidence: [] };
+  const newFlag: Observation = { code: "STATE_RECORD_DISPUTED", category: "execution", assessment: "issue", scope: "new", summary: "New.", evidence: [] };
+  const unavailable: Observation = { code: "state-validation-unavailable", category: "execution", assessment: "unavailable", summary: "Down.", evidence: [] };
+
+  it("mergeStateFlags replaces the old flags and keeps the other observations in order", () => {
+    const meta = { number: 4, observations: [continuity, oldFlag, pacing, unavailable] } as unknown as ChapterMeta;
+    expect(mergeStateFlags(meta, [newFlag]).observations).toEqual([continuity, pacing, newFlag]);
+  });
+
+  it("keepStateFlags keeps a review's new list plus the old flags, dropping old non-flag observations", () => {
+    expect(keepStateFlags([continuity, oldFlag, unavailable], [pacing])).toEqual([pacing, oldFlag, unavailable]);
+  });
+
+  it("stateGapMessage names the chapter and the sync command", () => {
+    expect(stateGapMessage("tide", 4)).toBe("Chapter 4 was saved without its story records. Run: inkos write sync tide 4");
   });
 });
