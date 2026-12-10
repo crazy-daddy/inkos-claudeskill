@@ -2,16 +2,32 @@
 // wave 3: parts 3.4, 3.6, the audit claim of 3.3 and the bundled-skill claim of 3.7;
 // plan 2026-12-10-state-rework-review-cycle.md, build wave B). No operator content.
 import { spawnSync } from "node:child_process";
-import { readFile } from "node:fs/promises";
+import { once } from "node:events";
+import { createServer } from "node:http";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { Type } from "@sinclair/typebox";
 import { afterEach, describe, expect, vi } from "vitest";
 import { BaseAgent } from "../agents/base.js";
+import { CLAUDE_CODE_PLACEHOLDER_BASE_URL } from "../llm/claude-code/constants.js";
+import { createLLMClient } from "../llm/provider.js";
+import type { LLMConfig } from "../models/project.js";
+import { PipelineRunner } from "../pipeline/runner.js";
+import type { Logger } from "../utils/logger.js";
+import { argValue, installFakeClaude, readFakeLog } from "./helpers/fake-claude.js";
 import { ContinuityAuditor } from "../agents/continuity.js";
 import { StateValidatorAgent } from "../agents/state-validator.js";
 import { gateAssertions, gateTest, markedGateTest } from "./helpers/gate.js";
 
 const REPO = join(import.meta.dirname, "..", "..", "..", "..");
-afterEach(() => { vi.restoreAllMocks(); });
+const dirs: string[] = [];
+const restores: Array<() => void> = [];
+afterEach(async () => {
+  vi.restoreAllMocks();
+  for (const restore of restores.splice(0).reverse()) restore();
+  await Promise.all(dirs.splice(0).map((dir) => rm(dir, { recursive: true, force: true })));
+});
 
 const STOP = "gate: stop after the first call";
 
@@ -80,4 +96,95 @@ describe("review cycle gate, part 3.7: bundled skill", () => {
       expect(seen).toEqual([true, true]);
     });
   });
+});
+
+/** One structured call with a trivial submit tool, under a role's context. */
+class Probe extends BaseAgent {
+  get name(): string { return "probe"; }
+  run(): Promise<unknown> {
+    return this.submitStructured([{ role: "system", content: "Probe." }, { role: "user", content: "Submit ok." }],
+      { name: "submit_probe", label: "Probe", description: "Submit ok.", parameters: Type.Object({ ok: Type.Boolean() }) }, { maxTokens: 1000 });
+  }
+}
+
+/** The probe under `role`; a failure (also of building the role's context) is left to the assertions. */
+async function probeAs(runner: PipelineRunner, role: string): Promise<void> {
+  try { await new Probe(runner.createAgentContext(role)).run(); } catch { /* the zone compares what reached the model */ }
+}
+
+async function tempDir(): Promise<string> {
+  const dir = await mkdtemp(join(tmpdir(), "inkos-tuning-gate-"));
+  dirs.push(dir);
+  return dir;
+}
+
+function quietLogger(warnings: string[]): Logger {
+  const logger: Logger = { debug: () => {}, info: () => {}, error: () => {}, warn: (message) => { warnings.push(message); }, child: () => logger };
+  return logger;
+}
+
+/** Runs the probe as `roles` on a claude-code runner with `overrides`; the fake's argv per run, in order. */
+async function claudeCodeArgv(overrides: Record<string, unknown>, roles: string[]): Promise<string[][]> {
+  const dir = await tempDir();
+  const fake = await installFakeClaude(dir, [{ when: { tool: "submit_probe" }, responses: [{ toolCalls: [{ name: "submit_probe", args: { ok: true } }] }] }]);
+  const saved = Object.fromEntries(Object.keys(fake.env).map((key) => [key, process.env[key]]));
+  Object.assign(process.env, fake.env);
+  restores.push(() => { for (const [key, value] of Object.entries(saved)) { if (value === undefined) delete process.env[key]; else process.env[key] = value; } });
+  const config = { provider: "claude-code", service: "custom", configSource: "env", model: "opus", baseUrl: CLAUDE_CODE_PLACEHOLDER_BASE_URL, apiKey: "", apiFormat: "chat", stream: true, thinkingBudget: 0 } as LLMConfig;
+  const runner = new PipelineRunner({ projectRoot: dir, client: createLLMClient(config), model: "opus", defaultLLMConfig: config, modelOverrides: overrides as never });
+  for (const role of roles) await probeAs(runner, role);
+  return readFakeLog(fake.logPath).map((inv) => inv.argv);
+}
+
+/** Runs the probe as the auditor on an HTTP runner with `overrides`; the request bodies the stub got and the warnings. */
+async function httpRun(overrides: Record<string, unknown>): Promise<{ bodies: unknown[]; warnings: string[] }> {
+  const bodies: unknown[] = [];
+  const server = createServer(async (req, res) => {
+    const chunks: Buffer[] = [];
+    for await (const chunk of req) chunks.push(chunk as Buffer);
+    bodies.push(JSON.parse(Buffer.concat(chunks).toString("utf8")));
+    res.writeHead(200, { "Content-Type": "application/json" });
+    res.end(JSON.stringify({ choices: [{ finish_reason: "tool_calls", message: { tool_calls: [{ id: "p1", type: "function", function: { name: "submit_probe", arguments: JSON.stringify({ ok: true }) } }] } }] }));
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const warnings: string[] = [];
+  try {
+    const client = createLLMClient({ service: "custom", provider: "openai", configSource: "studio", model: "fixture", apiKey: "fixture",
+      baseUrl: `http://127.0.0.1:${(server.address() as { port: number }).port}/v1`, apiFormat: "chat", stream: false, thinkingBudget: 0, temperature: 0 });
+    const runner = new PipelineRunner({ projectRoot: await tempDir(), client, model: "fixture", modelOverrides: overrides as never, logger: quietLogger(warnings) });
+    // Two auditor steps: the warning comes once per role.
+    await probeAs(runner, "auditor");
+    await probeAs(runner, "auditor");
+  } finally {
+    server.closeAllConnections();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+  return { bodies, warnings };
+}
+
+describe("review cycle gate, part 3.4: effort per role", () => {
+  // Spec: "With `modelOverrides.auditor = {effort: \"high\"}` on claude-code, the fake
+  // `claude` receives `--effort high` for the auditor and no `--effort` for the
+  // writer; on an HTTP project the same config warns and sends nothing extra.
+  // (Dropped with the effort part if the first task finds `--effort` ineffective.)"
+  markedGateTest("w3p4: --effort high for the auditor only", async () => {
+    const [auditor, writer] = await claudeCodeArgv({ auditor: { effort: "high" } }, ["auditor", "writer"]);
+    const seen = { auditor: argValue(auditor ?? [], "--effort") ?? null, writerHasEffort: (writer ?? ["--effort"]).includes("--effort") };
+    gateAssertions(() => {
+      expect(seen).toEqual({ auditor: "high", writerHasEffort: false });
+    });
+  }, 60_000);
+
+  markedGateTest("w3p4: HTTP warns once and sends nothing extra", async () => {
+    const plain = await httpRun({});
+    const withEffort = await httpRun({ auditor: { effort: "high" } });
+    const seen = {
+      warnings: withEffort.warnings.filter((w) => w.includes("effort is ignored on HTTP providers (auditor)")).length,
+      sameRequests: JSON.stringify(withEffort.bodies) === JSON.stringify(plain.bodies) && plain.bodies.length === 2,
+    };
+    gateAssertions(() => {
+      expect(seen).toEqual({ warnings: 1, sameRequests: true });
+    });
+  }, 60_000);
 });
