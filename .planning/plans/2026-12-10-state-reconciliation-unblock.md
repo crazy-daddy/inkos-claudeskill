@@ -19,7 +19,7 @@ Naming: "spec wave 1" is the spec's unblock. This plan builds it in two **build 
 
 ## Rulings
 
-(none yet)
+- 2026-12-10 06:33 UTC, operator: plan (build wave 1, Tasks 1-5, and the `stateFlagsFrom` language deviation) "approved." Build wave 1 may start.
 
 ## Goal gate
 
