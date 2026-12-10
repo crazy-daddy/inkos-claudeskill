@@ -104,7 +104,7 @@ export async function validateChapterTruthPersistence(params: {
     } else {
       ({ output: persistenceOutput, stateFlags } = applyFlaggedProjection(recovery.output, recovery.validation, params.language));
     }
-    validation = withFirstValidationNotes(validation, recovery.validation);
+    validation = recovery.repairRecheck ? withFirstValidationNotes(validation, recovery.validation) : recovery.validation;
   }
 
   return {

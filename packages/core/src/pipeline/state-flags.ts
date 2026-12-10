@@ -25,8 +25,8 @@ export function stateNotes(observations: ReadonlyArray<Observation>): Observatio
 }
 
 /**
- * The final validation with the first validation's notes added: the re-check
- * after a repair shows only what the repair touched, so a note on an
+ * The final validation with the first validation's notes added, for a result
+ * of the scoped re-check after a repair: that re-check shows only what the repair touched, so a note on an
  * untouched record cannot come back. Notes on records the first validation
  * corrected, and records the final validation already notes, are left out.
  */

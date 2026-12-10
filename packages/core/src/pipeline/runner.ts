@@ -1632,7 +1632,7 @@ export class PipelineRunner {
             ({ output, stateFlags } = recovery.kind === "reconciled"
               ? { output: recovery.output, stateFlags: [] }
               : applyFlaggedProjection(recovery.output, recovery.validation, book.language));
-            validation = withFirstValidationNotes(validation, recovery.validation);
+            validation = recovery.repairRecheck ? withFirstValidationNotes(validation, recovery.validation) : recovery.validation;
           }
           return {snapshot:output.runtimeStateSnapshot,currentStateMarkdown:output.updatedState,hooksMarkdown:output.updatedHooks,chapterSummariesMarkdown:output.updatedChapterSummaries,
             ...(stateFlags.length > 0 ? { stateFlags } : {}), stateNotes: stateNotes(validation?.observations ?? [])};
