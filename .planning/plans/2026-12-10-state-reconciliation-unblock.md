@@ -9,7 +9,7 @@ Naming: "spec wave 1" is the spec's unblock. This plan builds it in two **build 
 
 ### Wave 1 built (2026-12-10)
 
-- **Held:** the review flagged one change to a frozen gate test (Decide 1). Nothing else holds the wave.
+- **Held:** answered 2026-12-10 07:29 UTC (Decide 1: yes); the wave is done.
 - **Works now:** nothing you can run on your book yet. On the engine, a new chapter whose records stay disputed is now saved with its records applied and each disputed record flagged on the chapter, and the next chapter writes. Revise, `write sync`, the block message, `review --resolve` and the CLI warnings come in build wave 2.
 - **Goal gate:** 3 of 8 parts green (1, 2, 5). Parts 3, 4, 6, 7, 8 close in build wave 2. Written here: parts 1–5, 7, 8 as tests, each matching the spec's wording; part 5 checks that the settler and validator get byte-identical messages, 6 calls, and unchanged prompt sizes on your fixture.
 - **Decide:**
@@ -20,10 +20,11 @@ Naming: "spec wave 1" is the spec's unblock. This plan builds it in two **build 
   - Not yet safe on your book: if Claude Code hits its usage limit, or you abort, while the validator re-checks a corrected projection, this build saves the chapter applied with a "not validated" flag instead of stopping. Build wave 2 fixes this first (it was already its job for the first check). Don't run this branch on your book until build wave 2 is done.
 - **Blocked:** nothing.
 - **Review:** held (2 cycles). It checked 13 mechanisms and found 3 I had not listed; both its majors were handled (one fixed, one moved into build wave 2's scope above).
-- **Next:** answer Decide 1, then start `harness:plan` with this plan's path for build wave 2.
+- **Next:** start `harness:plan` with this plan's path for build wave 2.
 
 ## Rulings
 
+- 2026-12-10 07:29 UTC, operator (build wave 1, Decide 1): "Yes, keep the text check". Part 1's cited-lines check compares the stored text of cited line 1; the wave is no longer held (wave 1 done).
 - 2026-12-10 06:33 UTC, operator: plan (build wave 1, Tasks 1-5, and the `stateFlagsFrom` language deviation) "approved." Build wave 1 may start.
 
 ## Goal gate
@@ -305,7 +306,7 @@ Steps:
 
 ## Wave 1 result
 
-Build wave 1 built 2026-12-10 (thread "Build state reconciliation unblock round 1"). Result: **wave 1 held** (one critical review finding waits on the operator: Decide 1 in "For the operator"). Engine `claude/token-usage-engine` a32b40c..b1c89da; cc `claude/token-usage-cc` 6866266..1e39228 (three merges of the engine branch: 1f3efbd after Task 3, a09bfe6 after Task 5, 67e66fe after the review fix). Engine check green at e73b2c5; `pnpm check` green at 6fc2e7e, a09bfe6 and 67e66fe (re-review).
+Build wave 1 built 2026-12-10 (thread "Build state reconciliation unblock round 1"). Result: **wave 1 held**, released by the operator's ruling 2026-12-10 07:29 UTC (Decide 1: yes), so wave 1 done. Engine `claude/token-usage-engine` a32b40c..b1c89da; cc `claude/token-usage-cc` 6866266..1e39228 (three merges of the engine branch: 1f3efbd after Task 3, a09bfe6 after Task 5, 67e66fe after the review fix). Engine check green at e73b2c5; `pnpm check` green at 6fc2e7e, a09bfe6 and 67e66fe (re-review).
 
 ### Names
 
