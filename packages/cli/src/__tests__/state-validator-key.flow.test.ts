@@ -29,4 +29,16 @@ describe("config set-model state-validator", () => {
     try { override = (JSON.parse(shown.stdout) as { overrides?: Record<string, unknown> }).overrides?.["state-validator"]; } catch { override = undefined; }
     expect({ code: set.code, override }).toEqual({ code: 0, override: "vx" });
   });
+
+  it("accepts the settler and reviser-selection keys; show-models shows the settler following the writer", () => {
+    const settler = run(["config", "set-model", "reviser-selection", "rx"]);
+    run(["config", "set-model", "writer", "wx"]);
+    const shown = run(["config", "show-models"]).stdout.split("\n");
+    expect({
+      code: settler.code,
+      selection: shown.some((line) => line.includes("reviser-selection → rx")),
+      follows: shown.some((line) => line.includes("settler → as writer")),
+      notDefault: !(shown.find((line) => line.startsWith("Using default:")) ?? "").includes("settler"),
+    }).toEqual({ code: 0, selection: true, follows: true, notDefault: true });
+  });
 });
