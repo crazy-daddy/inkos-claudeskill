@@ -30,6 +30,8 @@ export interface StubRequest {
   readonly newCall: boolean;
   /** The submit tool the request offers (for kind "other", the tool the stub answered). */
   readonly tool: string;
+  /** The request's tool definitions (names, descriptions, parameters) as JSON. */
+  readonly toolText: string;
 }
 
 export interface ModelStub {
@@ -38,6 +40,8 @@ export interface ModelStub {
   settleFacts(subjects: string[]): void;
   disputeValidations(count: number): void;
   reviewObservation(code: string | null): void;
+  /** The review stub records this one finding (code and assessment), as reviewObservation does for an observation (off by default). */
+  reviewFinding(finding: { code: string; assessment: "issue" | "observation" } | null): void;
   /**
    * The k-th settle call (first request of a call) records every listed fact
    * in one response, then submits the receipts it recorded plus
@@ -99,7 +103,7 @@ export const STUB_CHAPTER = [
 type Body = {
   model: string;
   messages: Array<{ role: string; content: unknown; tool_calls?: unknown[] }>;
-  tools?: Array<{ function: { name: string; parameters?: { properties?: Record<string, unknown> } } }>;
+  tools?: Array<{ function: { name: string; description?: string; parameters?: { properties?: Record<string, unknown> } } }>;
 };
 
 function toolMessages(body: Body): Array<Record<string, unknown>> {
@@ -128,7 +132,16 @@ const OTHER_ANSWERS: Record<string, unknown> = {
   submit_chapter_length_bounds: { target: 0, minimum: 0, maximum: 0, sourceQuote: "" },
   submit_edit_location: { location: { kind: "paragraphs", boundary: "last", count: 1 } },
   submit_chapter_range_replacements: { selection_0_text: "Below, the harbour bell rang three times." },
+  // Line 7 of the numbered stub chapter is the bell line (lines 2, 4, 6 are blank).
+  submit_chapter_edit_ranges: { ranges: [{ startLine: 7, endLine: 7 }] },
 };
+
+/** The replacement answer names the fields the request offers (range_<i>_content or selection_<i>_text). */
+function replacementAnswer(body: Body): unknown {
+  const tool = (body.tools ?? []).find((t) => t.function.name === "submit_chapter_range_replacements");
+  const fields = Object.keys(tool?.function.parameters?.properties ?? {});
+  return fields.length > 0 ? Object.fromEntries(fields.map((field) => [field, "Below, the harbour bell rang three times."])) : OTHER_ANSWERS.submit_chapter_range_replacements;
+}
 
 export async function startModelStub(): Promise<ModelStub> {
   const requests: StubRequest[] = [];
@@ -136,6 +149,7 @@ export async function startModelStub(): Promise<ModelStub> {
   let disputes = 0;
   let reasonCount = 0;
   let reviewCode: string | null = null;
+  let reviewAssessment: "issue" | "observation" = "observation";
   let callSeq = 0;
   let usage: { prompt_tokens: number; completion_tokens: number; total_tokens: number } | null = null;
   let settleScript: ReadonlyArray<ScriptedSettle> = [];
@@ -149,7 +163,7 @@ export async function startModelStub(): Promise<ModelStub> {
     const submit = names.find((n) => n.startsWith("submit_")) ?? names[0] ?? "text";
     const kind = KINDS[submit] ?? "other";
     const newCall = !body.messages.some((m) => m.role === "assistant");
-    requests.push({ kind, model: body.model, messages: body.messages, newCall, tool: submit });
+    requests.push({ kind, model: body.model, messages: body.messages, newCall, tool: submit, toolText: JSON.stringify(body.tools ?? []) });
     const call = (name: string, args: unknown) => ({ id: `stub-${++callSeq}`, type: "function", function: { name, arguments: JSON.stringify(args) } });
     const receipts = (key: string) => toolMessages(body).map((m) => m[key]).filter((v): v is number => typeof v === "number");
     let calls: unknown[];
@@ -238,7 +252,7 @@ export async function startModelStub(): Promise<ModelStub> {
           // The auditor numbers the chapter as source `chapter-<n>` (agents/continuity.ts).
           const sourceId = /chapter-\d+/.exec(JSON.stringify(body.messages))?.[0] ?? "chapter";
           calls = [call("record_review_observation", {
-            code: reviewCode, summary: "The lamp is lit in line 1.", assessment: "observation", category: "quality",
+            code: reviewCode, summary: "The lamp is lit in line 1.", assessment: reviewAssessment, category: "quality",
             sourceRefs: [{ sourceId, startLine: 1, endLine: 1 }],
           })];
         } else {
@@ -247,7 +261,7 @@ export async function startModelStub(): Promise<ModelStub> {
         break;
       }
       default:
-        calls = [call(submit, OTHER_ANSWERS[submit] ?? {})];
+        calls = [call(submit, submit === "submit_chapter_range_replacements" ? replacementAnswer(body) : OTHER_ANSWERS[submit] ?? {})];
     }
     return { choices: [{ finish_reason: "tool_calls", message: { role: "assistant", content: null, tool_calls: calls } }], ...(usage ? { usage } : {}) };
   };
@@ -265,7 +279,8 @@ export async function startModelStub(): Promise<ModelStub> {
     requests,
     settleFacts: (list) => { subjects = [...list]; },
     disputeValidations: (count) => { disputes = count; },
-    reviewObservation: (code) => { reviewCode = code; },
+    reviewObservation: (code) => { reviewCode = code; reviewAssessment = "observation"; },
+    reviewFinding: (finding) => { reviewCode = finding?.code ?? null; reviewAssessment = finding?.assessment ?? "observation"; },
     reportUsage: (value) => { usage = value; },
     scriptSettles: (list) => { settleScript = [...list]; settleCall = 0; },
     scriptValidations: (list) => { validationScript = [...list]; validationCall = 0; },

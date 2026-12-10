@@ -1,4 +1,5 @@
 import { ownsWorkMutation } from "../utils/work-mutation-scope.js";
+import { defaultCurrentFocus } from "../utils/control-templates.js";
 import { readFile, writeFile, mkdir, readdir, rm, stat, unlink, open } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import { join, resolve } from "node:path";
@@ -63,9 +64,7 @@ export class StateManager {
   }
 
   private static defaultCurrentFocus(language: "zh" | "en"): string {
-    return language === "zh"
-      ? "# 当前聚焦\n\n## 当前重点\n\n（描述接下来 1-3 章最需要优先推进的内容。）\n"
-      : "# Current Focus\n\n## Active Focus\n\n(Describe what the next 1-3 chapters should prioritize.)\n";
+    return defaultCurrentFocus(language);
   }
 
   async ensureControlDocuments(bookId: string, authorIntent?: string): Promise<void> {

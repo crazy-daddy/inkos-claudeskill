@@ -1,4 +1,9 @@
 import { Type } from "@sinclair/typebox";
+import { REVIEW_FINDING_CRITERIA } from "./correction-severity.js";
+
+const RepairScope = Type.Optional(Type.Union([Type.Literal("local"), Type.Literal("structural"), Type.Literal("unknown")], {
+  description: "For an issue: local when fixing it changes a few lines; structural when it needs scenes reordered or rewritten.",
+}));
 
 const ReviewCategory=Type.Union([Type.Literal('quality'),Type.Literal('execution'),Type.Literal('scope')],{
   description:"quality: findings about the artifact's content, including factual and arithmetic errors. execution: evidence of whether a tool or external operation completed, not actions described within the story. scope: verified changes outside the author's authorized revision region, citing before/current sources.",
@@ -15,7 +20,8 @@ export const SourcedReviewToolSchema = Type.Object({
   summary: Type.String(),
   observations: Type.Array(Type.Object({
     code: Type.String({ minLength: 1 }), summary: Type.String({ minLength: 1 }),
-    assessment: Type.Union([Type.Literal("issue"), Type.Literal("resolved"), Type.Literal("observation"), Type.Literal("unavailable")], {description:"Use unavailable when a requested comparison lacks its source or execution evidence; missing evidence is not a content defect."}),
+    assessment: Type.Union([Type.Literal("issue"), Type.Literal("resolved"), Type.Literal("observation"), Type.Literal("unavailable")], {description:`${REVIEW_FINDING_CRITERIA} Use unavailable when a requested comparison lacks its source or execution evidence; missing evidence is not a content defect.`}),
+    repairScope: RepairScope,
     evidence: Type.Array(Type.String()),
     sourceRefs: Type.Array(Type.Union([
       Type.Object({ sourceId: Type.String(), startLine: Type.Integer({minimum:1}), endLine: Type.Integer({minimum:1}) },
@@ -32,6 +38,7 @@ export const SourcedReviewIndexToolSchema=Type.Object({
     summary:Type.String({minLength:1,description:"Explain this finding concisely using the selected evidence and its effect on the story. The explanation and assessment must describe the same finding."}),
     assessment:SourcedReviewToolSchema.properties.observations.items.properties.assessment,
     category:Type.Optional(ReviewCategory),
+    repairScope:RepairScope,
     sourceRefs:Type.Array(Type.Object({sourceId:Type.String(),startLine:Type.Integer({minimum:1}),endLine:Type.Integer({minimum:1})},{additionalProperties:false}),{description:"Select nonempty source line ranges. May be empty only for an unavailable assessment."}),
   },{additionalProperties:false})),
 });

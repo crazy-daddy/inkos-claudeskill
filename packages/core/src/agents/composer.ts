@@ -1,4 +1,5 @@
 import { readFile, mkdir, readdir } from "node:fs/promises";
+import { isTemplateCurrentFocus } from "../utils/control-templates.js";
 import { dirname, join } from "node:path";
 import { BaseAgent } from "./base.js";
 import { SemanticContextCompilerAgent } from "./semantic-context-compiler.js";
@@ -628,12 +629,13 @@ async function collectSelectedContext(
         }];
 
     const entries = await Promise.all([
+      // The shipped template says nothing about this chapter: leave it out.
       maybeContextSource(
         storyDir,
         "current_focus.md",
         "Current task focus for this chapter.",
         "protected",
-      ),
+      ).then((entry) => entry && isTemplateCurrentFocus(entry.excerpt ?? "") ? null : entry),
       maybeContextSource(
         storyDir,
         "author_intent.md",

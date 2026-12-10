@@ -14,8 +14,9 @@ import type { ContextPackage } from "../models/input-governance.js";
 import { countChapterLength, assertChapterLength } from "../utils/length-metrics.js";
 import { Type } from '@sinclair/typebox';
 import { numberReviewSource } from '../models/observation.js';
-import {textRangeEditContract,textSelectionEditContract,TextEditRangeSchema,type TextEditRange} from '../utils/text-range-edits.js';
+import {textRangeEditContract,textSelectionEditContract,type TextEditRange} from '../utils/text-range-edits.js';
 import { ChapterRewriteToolSchema } from "./reviser-tool.js";
+import { ReviserRangeSelector } from "./reviser-selection.js";
 import {chapterDocumentBody} from '../utils/chapter-document.js';
 import {sourceLineBodies,splitSourceLines} from '../utils/source-text.js';
 import { renderNarrativeSelectedContext } from "../utils/narrative-control.js";
@@ -40,6 +41,14 @@ export interface ReviseOutput {
 }
 
 export class ReviserAgent extends BaseAgent {
+  /** The spot-fix range selection ("reviser-selection" role); this agent's own context when not given. */
+  private readonly selector: ReviserRangeSelector;
+
+  constructor(ctx: AgentContext, options?: { readonly selector?: ReviserRangeSelector }) {
+    super(ctx);
+    this.selector = options?.selector ?? new ReviserRangeSelector(ctx);
+  }
+
   get name(): string {
     return "reviser";
   }
@@ -203,14 +212,9 @@ export class ReviserAgent extends BaseAgent {
       contract = authorized;
     }
     else{
-    const plan=await this.submitStructured(messages,{
-      name:'submit_chapter_edit_ranges',label:'Select chapter edit ranges',
-      description:'Select the smallest non-overlapping inclusive source line ranges needed for the requested local changes. Do not submit prose or select unrelated passages.',
-      parameters:Type.Object({ranges:Type.Array(TextEditRangeSchema,{minItems:1})},{additionalProperties:false}),
-      validate:result=>{textRangeEditContract(originalChapter,result.ranges);return result;},
-    },{maxTokens:Math.min(maxTokens,4096),professionalGuidance:false});
+    const plan=await this.selector.selectRanges(messages,originalChapter,maxTokens);
     planUsage=plan.usage;
-    contract=authorized?narrowAuthorTextPermission(originalChapter,authorized,plan.result.ranges):textRangeEditContract(originalChapter,plan.result.ranges);
+    contract=authorized?narrowAuthorTextPermission(originalChapter,authorized,plan.ranges):textRangeEditContract(originalChapter,plan.ranges);
     }
     const fixedContent=contract.apply(Object.fromEntries(Object.keys(contract.parameters.properties).map(field=>[field, ''])));
     const fixedLength=lengthSpec?countChapterLength(fixedContent,lengthSpec.countingMode):undefined;

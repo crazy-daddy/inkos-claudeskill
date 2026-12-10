@@ -66,6 +66,10 @@ import { applyFlaggedProjection, keepStateFlags, looseEndsBlock, savedStateObser
 import { isStateValidationStopError } from "./state-validation-stop.js";
 import type { FlaggedChapter } from "./chapter-projection-replay.js";
 import { loadPersistedPlan, relativeToBookDir, savePersistedPlan } from "./persisted-governed-plan.js";
+import { alreadySeenFindings, reReviewContext } from "./re-review.js";
+import { readStoredChapterContent } from "./revise-mode.js";
+import { SettlerAgent } from "../agents/settler-agent.js";
+import { ReviserRangeSelector } from "../agents/reviser-selection.js";
 import { selectBookReferenceContext } from "../references/reference-context.js";
 import type { ActivatedSkillGuidance } from "../agent/skill-tool.js";
 import { loadAvailableAgentSkills, mergeActivatedSkillGuidance } from "../skills/index.js";
@@ -90,6 +94,8 @@ function mergeChapterRevisionInstructions(
   ].join("\n");
 }
 
+/** Override keys that fall back to another role's override when unset. */
+const OVERRIDE_FALLBACKS: Readonly<Record<string, string>> = { settler: "writer", "reviser-selection": "reviser" };
 
 export function buildSpinoffFoundationContext(
   parentCanon: string,
@@ -398,8 +404,11 @@ export class PipelineRunner {
 
   private resolveOverride(agentName: string): { model: string; client: LLMClient } {
     // "stateValidator" is the revise path's old key; "state-validator" wins when both are set.
+    // "settler" falls back to the writer's override, "reviser-selection" to the reviser's.
+    const fallback = OVERRIDE_FALLBACKS[agentName];
     const override = this.config.modelOverrides?.[agentName]
-      ?? (agentName === "state-validator" ? this.config.modelOverrides?.["stateValidator"] : undefined);
+      ?? (agentName === "state-validator" ? this.config.modelOverrides?.["stateValidator"] : undefined)
+      ?? (fallback ? this.config.modelOverrides?.[fallback] : undefined);
     if (!override || isStaleClaudeCodeAlias(override, this.config.client.provider)) {
       return { model: this.config.model, client: this.config.client };
     }
@@ -445,6 +454,16 @@ export class PipelineRunner {
       this.agentClients.set(cacheKey, client);
     }
     return { model: override.model, client };
+  }
+
+  /** A writer whose settle and correction-settle calls run as the "settler" role. */
+  private writerAgent(bookId: string): WriterAgent {
+    return new WriterAgent(this.agentCtxFor("writer", bookId), { settler: new SettlerAgent(this.agentCtxFor("settler", bookId)) });
+  }
+
+  /** A reviser whose spot-fix range selection runs as the "reviser-selection" role. */
+  private reviserAgent(bookId: string): ReviserAgent {
+    return new ReviserAgent(this.agentCtxFor("reviser", bookId), { selector: new ReviserRangeSelector(this.agentCtxFor("reviser-selection", bookId)) });
   }
 
   private agentCtxFor(agent: string, bookId?: string): AgentContext {
@@ -998,7 +1017,12 @@ export class PipelineRunner {
               contextPackage: reviseControlInput.contextPackage,
             },
           });
-      if (!explicitRevisionRequested && preRevision.observations.length === 0) {
+      // Without an explicit request only issue findings start a revision (spec Q14);
+      // observations are kept for the re-review as already seen.
+      const revisionFindings = explicitRevisionRequested
+        ? preRevision.observations
+        : preRevision.observations.filter((observation) => observation.assessment === "issue");
+      if (!explicitRevisionRequested && revisionFindings.length === 0) {
         const delivery=chapterLengthDelivery(countChapterLength(content,countingMode),
           chapterMeta.lengthSpec??buildLengthSpec(book.chapterWordCount,language,book));
         return {
@@ -1042,7 +1066,7 @@ export class PipelineRunner {
       const authorityContext = {storyFrame:authorityStoryFrame,bookRules:authorityBookRules,
         chapterSummaries:renderChapterSummariesProjection(baselineSnapshot.chapterSummaries,language)};
 
-      const reviser = new ReviserAgent(this.agentCtxFor("reviser", bookId));
+      const reviser = this.reviserAgent(bookId);
       const revisionCandidate=await chapterRevisionCandidate({projectRoot:this.config.projectRoot,bookId,chapterNumber:targetChapter,
         source:content,authorRequest:currentExecutionAuthorRequest()??revisionIntent,lengthSpec});
       const revisionAuthority=JSON.stringify({version:1,scopeSelectorVersion:2,title:chapterMeta.title,language,baselineSnapshot,authorityContext,
@@ -1056,7 +1080,7 @@ export class PipelineRunner {
         bookDir,
         content,
         targetChapter,
-        preRevision.observations,
+        revisionFindings,
         mode,
         book.genre,
         {
@@ -1084,7 +1108,7 @@ export class PipelineRunner {
       const revisedContent = reviseOutput.revisedContent;
       const changed = revisedContent !== content;
       const revisedCount = countChapterLength(revisedContent, lengthSpec.countingMode);
-      const writer = new WriterAgent(this.agentCtxFor("writer", bookId));
+      const writer = this.writerAgent(bookId);
       const stateValidator = new StateValidatorAgent(this.agentCtxFor("state-validator", bookId));
       const settled = await settleRevisedChapter({writer,validator:stateValidator,book,bookDir,chapterNumber:targetChapter,title:chapterMeta.title,
         storedContent:content,revisedContent,mode,changedRanges:reviseOutput.changedRanges,controlInput:reviseControlInput,baselineSnapshot,
@@ -1105,7 +1129,10 @@ export class PipelineRunner {
         chapterNumber: targetChapter,
         language,
         auditOptions: {
-          contextPackage: reviseControlInput.contextPackage,
+          // The re-review checks against the chapter's own memo goal, not the revise brief.
+          contextPackage: reReviewContext(reviseControlInput.contextPackage, (await loadPersistedPlan(bookDir, targetChapter))?.memo.goal),
+          alreadySeen: alreadySeenFindings(chapterMeta.observations, preRevision.observations, currentReviewHash),
+          revisionRequest: revisionIntent,
           // The re-review runs before the revision is saved, so the saved
           // revisions cannot give it the pre-edit text: pass it here.
           revision: revisionForReview(content, revisedContent, reviseOutput.changedRanges),
@@ -1420,7 +1447,7 @@ export class PipelineRunner {
       source:JSON.stringify({runtimeSnapshot,authorityStoryFrame,authorityBookRules,styleGuide,genre:book.genre,language:book.language}),
       authorRequest:currentExecutionAuthorRequest()??externalContext??writeInput.chapterIntent,lengthSpec});
     // 1. Write chapter
-    const writer = new WriterAgent(this.agentCtxFor("writer", bookId));
+    const writer = this.writerAgent(bookId);
     this.logStage(stageLanguage, { zh: "撰写章节草稿", en: "writing chapter draft" });
     const output = await writer.writeChapter({
       book,
@@ -1599,7 +1626,7 @@ export class PipelineRunner {
     const targetMeta = index.find(c => c.number === target);
     if (!targetMeta) throw Object.assign(new Error(`Chapter ${target} is absent from the saved book.`),{code:"CHAPTER_NOT_FOUND",chapterNumber:target});
     const first = Math.min(target, firstPending ?? target);
-    const writer = new WriterAgent(this.agentCtxFor("writer", bookId));
+    const writer = this.writerAgent(bookId);
     const validator = new StateValidatorAgent(this.agentCtxFor("state-validator", bookId));
     const [storyFrame, bookRules] = await Promise.all([readStoryFrame(bookDir),readFile(join(bookDir,"story","book_rules.md"),"utf8")]);
     this.logStage(stageLanguage,{zh:`从已保存正文重建第${first}至${latest}章状态`,en:`rebuilding saved chapter projections ${first} through ${latest}`});
@@ -1797,7 +1824,7 @@ export class PipelineRunner {
         zh: `步骤 2：从第 ${startFrom} 章开始顺序回放...`,
         en: `Step 2: Sequential replay from chapter ${startFrom}...`,
       }));
-      const writer = new WriterAgent(this.agentCtxFor("writer", input.bookId));
+      const writer = this.writerAgent(input.bookId);
       const countingMode = resolveLengthCountingMode(book.language);
       let totalWords = 0;
       let importedCount = 0;
@@ -1920,7 +1947,7 @@ export class PipelineRunner {
       return output;
     }
 
-    const writer = new WriterAgent(this.agentCtxFor("writer", bookId));
+    const writer = this.writerAgent(bookId);
     const analyzed = await writer.settleChapterState({
       book,
       bookDir,
@@ -2107,6 +2134,8 @@ export class PipelineRunner {
       priorFindings?: readonly Observation[];
       contextPackage: ContextPackage;
       revision?: { readonly before: string; readonly changedRanges?: ReadonlyArray<{ readonly before: string; readonly after: string }> };
+      alreadySeen?: readonly Observation[];
+      revisionRequest?: string;
     };
   }): Promise<AuditResult> {
     const contextPackage = await this.withPreviousChapterContext(
@@ -2124,6 +2153,8 @@ export class PipelineRunner {
         contextPackage,
         priorFindings: params.auditOptions.priorFindings,
         ...(params.auditOptions.revision ? { revision: params.auditOptions.revision } : {}),
+        ...(params.auditOptions.alreadySeen?.length ? { alreadySeen: params.auditOptions.alreadySeen } : {}),
+        ...(params.auditOptions.revisionRequest ? { revisionRequest: params.auditOptions.revisionRequest } : {}),
         ...(params.auditOptions.temperature === undefined ? {} : { temperature: params.auditOptions.temperature }),
       },
     );
@@ -2262,19 +2293,9 @@ export class PipelineRunner {
   }
 
   private async readChapterContent(bookDir: string, chapterNumber: number): Promise<string> {
-    const chaptersDir = join(bookDir, "chapters");
-    const files = await readdir(chaptersDir);
-    const paddedNum = String(chapterNumber).padStart(4, "0");
-    const chapterFile = files.find((f) => f.startsWith(paddedNum) && f.endsWith(".md"));
-    if (!chapterFile) {
-      throw new Error(`Chapter ${chapterNumber} file not found in ${chaptersDir}`);
-    }
-    const raw = await readFile(join(chaptersDir, chapterFile), "utf-8");
-    // Strip the title line
-    const lines = raw.split("\n");
-    const contentStart = lines.findIndex((l, i) => i > 0 && l.trim().length > 0);
-    return contentStart >= 0 ? lines.slice(contentStart).join("\n") : raw;
+    return readStoredChapterContent(bookDir, chapterNumber);
   }
+
 }
 
 /**

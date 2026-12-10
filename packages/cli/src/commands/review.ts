@@ -38,7 +38,7 @@ export const reviewCommand = new Command("review")
           if (!opts.json) {
             log(`\n${book.title} · Ch.${chapter.number} "${chapter.title}" · ${formatLengthCount(chapter.wordCount, countingMode)}`);
             for (const observation of chapter.observations) {
-              log(`  ${observation.code}: ${observation.summary}${observation.scope ? ` (${observation.scope})` : ""}`);
+              log(`  ${observation.code}: ${observation.summary}${observation.scope ? ` (${observation.scope})` : ""}${observation.repairScope ? ` [repair: ${observation.repairScope}]` : ""}`);
             }
           }
         }

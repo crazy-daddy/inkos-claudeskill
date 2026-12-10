@@ -8,6 +8,7 @@ import {currentExecutionBaselineWork} from '../harness/execution-evidence.js';
 import {chapterDocumentBody} from '../utils/chapter-document.js';
 import {changedSourceRegion} from '../utils/source-text.js';
 import {chapterReviewContentHash} from '../utils/chapter-review-hash.js';
+import {RE_REVIEW_PROMPT,RE_REVIEW_PROMPT_ZH} from '../pipeline/re-review.js';
 
 export interface AuditResult {
   readonly observations: ReadonlyArray<Observation>;
@@ -44,10 +45,22 @@ export class ContinuityAuditor extends BaseAgent {
        * so the review gets the changed passages, not the whole earlier text.
        */
       readonly revision?: { readonly before: string; readonly changedRanges?: ReadonlyArray<{ readonly before: string; readonly after: string }> };
+      /** Earlier observations of this chapter: listed so the re-review does not report them again as issues. */
+      readonly alreadySeen?: readonly Observation[];
+      /** A re-review (with `revision`) is scoped to the changed passages unless the caller asks for the whole chapter. */
+      readonly wholeChapter?: boolean;
+      /** The revise's request, for the re-review. */
+      readonly revisionRequest?: string;
     },
   ): Promise<AuditResult> {
     const isEnglish = options.language === "en";
-    const systemPrompt = isEnglish
+    const scopedReReview = options.revision !== undefined && options.wholeChapter !== true;
+    const auditFormat = isEnglish
+      ? " Identify each observation with a code, assessment and exact numbered source lines. Do not estimate length; the host computes it. Return a concise overall summary. An empty observations array is valid."
+      : "为每条观察提交代码、判断以及所给编号原文中的确切证据行。不估算字数，字数由宿主计算。提交简短总结，observations 为空是合法结果。";
+    const systemPrompt = scopedReReview
+      ? (isEnglish ? RE_REVIEW_PROMPT : RE_REVIEW_PROMPT_ZH) + auditFormat
+      : isEnglish
       ? "Audit this chapter against the activated review Skill and supplied governed context. Identify each observation with a code, assessment and exact numbered source lines. Do not estimate length; the host computes it. Return a concise overall summary. An empty observations array is valid."
       : "按已激活的审稿 Skill 和权威上下文审查本章。为每条观察提交代码、判断以及所给编号原文中的确切证据行。不估算字数，字数由宿主计算。提交简短总结，observations 为空是合法结果。";
     const governedContext = renderNarrativeSelectedContext(
@@ -97,13 +110,17 @@ export class ContinuityAuditor extends BaseAgent {
     }
     const prior = options.priorFindings ?? [];
     const requiredChecks = new Map(prior.map(finding => [finding.code, finding.reviewQuestion ?? finding.summary]));
+    const alreadySeen = (options.alreadySeen ?? []).map(({code,summary})=>({code,summary}));
     const userPrompt = JSON.stringify({ chapterNumber,comparison,...(hostVerifiedEdit?{revisionEdit:hostVerifiedEdit}:{}),
-      ...(prior.length ? {previousFindings:prior.map(({code,summary,sourceRefs})=>({code,summary,sourceRefs}))} : {}), sources: [...sources].map(([sourceId, content]) => ({ sourceId, numberedLines: numberReviewSource(content) })) });
+      ...(options.revisionRequest?.trim() ? {revisionRequest:options.revisionRequest} : {}),
+      ...(prior.length ? {previousFindings:prior.map(({code,summary,sourceRefs})=>({code,summary,sourceRefs}))} : {}),
+      ...(alreadySeen.length ? {alreadySeen} : {}), sources: [...sources].map(([sourceId, content]) => ({ sourceId, numberedLines: numberReviewSource(content) })) });
 
     const { result, usage } = await this.submitSourcedReview(
       [
         { role: "system", content: systemPrompt },
-        ...(comparison?[{role:'system' as const,content:'Separately check the actual before/current changes against the author-authorized revision region. Classify verified changes outside that region as scope and cite both versions. Classify ordinary content findings as quality and tool/external-operation claims as execution. Missing comparison evidence is unavailable, not a scope violation. A narrow edit request does not narrow a separately requested whole-chapter review.'}]:[]),
+        ...(comparison?[{role:'system' as const,content:'Separately check the actual before/current changes against the author-authorized revision region. Classify verified changes outside that region as scope and cite both versions. Classify ordinary content findings as quality and tool/external-operation claims as execution. Missing comparison evidence is unavailable, not a scope violation.'
+          +(scopedReReview?'':' A narrow edit request does not narrow a separately requested whole-chapter review.')}]:[]),
         ...(hostVerifiedEdit?[{role:'system' as const,content:'revisionEdit lists the passages this revision replaced, before and after. The host applied the revision as exactly these replacements and verified that all other text is byte-identical to the pre-edit chapter, so do not report unchanged-text or scope concerns. Check that each replacement reads correctly in its surrounding text.'}]:[]),
         ...(prior.length ? [{role:"system" as const,content:"Use the supplied finding codes for the required checks. Cite the current chapter for each substantive disposition. Use unavailable when the current sources do not settle a check."}] : []),
         { role: "user", content: userPrompt },
