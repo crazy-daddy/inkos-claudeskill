@@ -25,6 +25,8 @@ Naming: "spec wave 1" is the spec's unblock. This plan builds it in two **build 
 
 ## Rulings
 
+- 2026-12-10 08:41 UTC, operator: "yes to your recs" (build wave 2, Decide 1 and 2). Done: cc keeps its own part 5 fixture counts in `fixtures/state-flags-fixture-chars.cc.json` (planner 114060; cc 21562d3, `pnpm check` green with the fixture); an older chapter's flagged revise prints `… saved as flags, not applied yet. Run: inkos write sync <book> <n>` (engine 4947526, merged into cc 215e05f).
+
 - 2026-12-10 07:29 UTC, operator (build wave 1, Decide 1): "Yes, keep the text check". Part 1's cited-lines check compares the stored text of cited line 1; the wave is no longer held (wave 1 done).
 - 2026-12-10 06:33 UTC, operator: plan (build wave 1, Tasks 1-5, and the `stateFlagsFrom` language deviation) "approved." Build wave 1 may start.
 
