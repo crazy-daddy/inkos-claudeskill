@@ -7,17 +7,23 @@ Naming: "spec wave 2/3" are the spec's; this plan builds them as **build wave A*
 
 ## For the operator
 
-### Plan written (2026-12-10)
+### Wave A built (2026-12-10)
 
-- **This plan builds:** wave A (spec wave 2): note-level slips no longer trigger a repair; a repair can only change the records it was asked to fix and is re-checked on those alone; the settler sees the existing facts the chapter touches; `write sync --brief` works. Wave B (spec wave 3): leaner, scoped re-reviews after a revise; issue/observation criteria and `repairScope` (auto-picks spot-fix vs rework); `settler` and `reviser-selection` model keys; per-role effort and bigger auditor/validator caps on claude-code.
-- **Goal gate:** spec wave 2 parts 1–7 and wave 3 parts 1–7. Differs: (1) wave 2 part 6 is tested at the runner with the setting `--brief` already produces (`write.ts:320`), not through the CLI; (2) wave 3 part 2 is two tests, of which "the dependent line reaches the re-review" already holds today; the red one is the scope instruction naming dependent lines; (3) wave 3 part 6 checks 16384 on the call that reaches `claude`: the reviewer doubles its cap internally (`base.ts:~185`), so the auditor passes 8192.
-- **Deviations:**
-  - A repair may add new records but cannot change or drop a record nobody corrected; the host reverts such edits (this is what makes wave 2 part 7 hold). Goal check holds: wave 1 part 1 (a repair that renames the disputed record) still flags.
-  - Notes reach the next **new** chapter's settle (write path). Sync replays and revises save notes but do not pass them on.
-  - Reviews keep notes as they keep flags (else `write sync`'s review erases them before chapter n+1).
-- **Assumptions checked:** 4 of 5 rows still open; the `DEFAULT_REVISE_MODE` row held (`revise.ts:25` passes it as the commander default, the CLI can replace it).
-- **Questions:** none (both answered, see Rulings)
-- **Next:** start `harness:build` with this plan's path (precondition met: ea35e6d is in cc at 7b73b9a).
+- **Held:** the engine part of wave A is built and pushed, but it is not yet merged into your cc branch: two token-size checks on your book snapshot now fail, and only you can relax them.
+  - yes (recommended): raise the limits so the new checks fit (see Decide 1); I merge into cc and go on with wave B.
+  - otherwise: pick Decide 1's other option first.
+- **Works now (engine branch only):** small slips the validator calls notes no longer trigger a repair; they are saved with the chapter and shown to the next chapter's settler. A repair can only change the records it was asked to fix, and the re-check reads only those. The settler sees the existing facts the chapter mentions. `write sync --brief` reaches the settler.
+- **Goal gate:** spec wave 2 parts 1-7 all green (part 6 at the runner, as planned). Wave 3 parts not started (wave B).
+- **Decide:**
+  1. The fact sweep repeats every touched fact in full (about 10,000 characters, roughly 2,500 tokens, on the snapshot chapter; projector prompt now 0.664 of the old size, limit 0.65). The severity sentence puts the validator 2 characters over its 0.41 limit (0.410). Recommended: raise the projector limit to 0.67 and the validator to 0.42, and retire wave 1's "prompt sizes unchanged" check (its job ended with wave 1, like the golden you retired). Other option: list touched facts by id only (the full facts are already in the baseline just above; projector then 0.627), which changes gate part 2.5's wording check to ids, plus the validator limit to 0.411.
+- **Approve:** nothing.
+- **Confirm:**
+  - Gate part 2.1 (note after a repair) has the second check name B by an id the model was not shown: the re-check after a repair lists only what the repair touched, so B (untouched) is absent. Spec parts 2.1 and 2.4 pull against each other here; the real validator can still raise a note on B only if it is in the list. First-check notes on untouched records are kept now, which covers the case in practice.
+  - Notes from the first check survive a repair (the re-check would never repeat them). You will see them in `inkos review` and they reach the next chapter.
+  - The re-check always lists the records the corrections named, even if the repair left them unchanged (otherwise an unchanged disputed record passed silently).
+- **Blocked:** Task 8 (merge into cc): fixture token checks red as in Decide 1. Wave B (Tasks 9-17) depends on it.
+- **Review:** wave review "not ready" (3 critical, 4 major); after two fix cycles all code findings are closed; open only Decide 1, the 2.1 confirm item and the records (now written). The review found 7 mechanisms I had not listed.
+- **Next:** answer Decide 1 and the Confirm items; then `harness:build` continues at Task 8 with this plan's path.
 
 ## Rulings
 
@@ -245,11 +251,11 @@ Engine gate files: `packages/core/src/__tests__/state-rework-gate.flow.test.ts` 
   - `sameIdentity(a: RecordIdentity, b: RecordIdentity): boolean`
   - `identityOfFact(fact: CurrentStateFact): RecordIdentity`, `identityOfHook(hook: {hookId:string}): RecordIdentity`
 
-- [ ] Write failing tests: `correctionIdentity` on a fact quote, a hook quote, `missing-hook`, a malformed quote; `identityLabel` strings as above.
-- [ ] Implement; `stateFlagsFrom` uses `correctionIdentity(observation)` for the scope (label, or `"chapter"` for missing-* and undefined) instead of re-indexing `proposed`.
-- [ ] Review focus 4: a correction whose record the applied snapshot no longer holds still gets its label. Test in `state-flags.test.ts`.
-- [ ] Run the gate file; expect `w2p3` XPASS → graduate it (remove the marker only); wave 1 gate part 1 still PASS.
-- [ ] Commit.
+- [x] Write failing tests: `correctionIdentity` on a fact quote, a hook quote, `missing-hook`, a malformed quote; `identityLabel` strings as above.
+- [x] Implement; `stateFlagsFrom` uses `correctionIdentity(observation)` for the scope (label, or `"chapter"` for missing-* and undefined) instead of re-indexing `proposed`.
+- [x] Review focus 4: a correction whose record the applied snapshot no longer holds still gets its label. Test in `state-flags.test.ts`.
+- [x] Run the gate file; expect `w2p3` XPASS → graduate it (remove the marker only); wave 1 gate part 1 still PASS.
+- [x] Commit.
 
 ### Task 3: Severity: blocking vs note
 
@@ -269,13 +275,13 @@ Engine gate files: `packages/core/src/__tests__/state-rework-gate.flow.test.ts` 
   - `WriteChapterInput.knownLooseEnds?: string`; `buildSettlerUserPrompt({..., knownLooseEnds?: string})` appends it as a block after the control block when non-empty (absent → byte-identical prompt).
   - Replay `project` callback may return `stateNotes?: Observation[]`.
 
-- [ ] Write parts 2.1 and 2.2 as in "Goal gate" (spec sentences quoted). Add only the optional `severity` schema field; run; expect red inside the zone (repair runs, flag saved). Record "Fails today with".
-- [ ] Unit tests: `validateProjection` with a note-only submission returns `consistent: true` and one `state-projection-review` with the scope label; the system prompt contains `SEVERITY_LINE`; `buildStateReconciliationFeedback` omits notes.
-- [ ] Implement in `state-validator.ts` (record by severity; `SEVERITY_LINE` appended to the system prompt), `state-flags.ts` (helpers above).
-- [ ] Write path (`runner.ts`): append `stateNotes(truthValidation.validation.observations)` to the saved observations also when the validation is consistent (review focus 2: test a first-try note); pass `knownLooseEnds: looseEndsBlock(entry n-1, lang)` into `writer.writeChapter`; `writeChapter` passes it to its settle only.
-- [ ] Sync: the callback returns `stateNotes` of its final validation; the replay merges them per chapter with `mergeStateFlags` (review focus 5 test in `projection-replay.flow.test.ts`).
-- [ ] Run gate; expect 2.1, 2.2 XPASS → graduate. Wave 1 gate parts 1–4 PASS (default severity is blocking).
-- [ ] Commit.
+- [x] Write parts 2.1 and 2.2 as in "Goal gate" (spec sentences quoted). Add only the optional `severity` schema field; run; expect red inside the zone (repair runs, flag saved). Record "Fails today with".
+- [x] Unit tests: `validateProjection` with a note-only submission returns `consistent: true` and one `state-projection-review` with the scope label; the system prompt contains `SEVERITY_LINE`; `buildStateReconciliationFeedback` omits notes.
+- [x] Implement in `state-validator.ts` (record by severity; `SEVERITY_LINE` appended to the system prompt), `state-flags.ts` (helpers above).
+- [x] Write path (`runner.ts`): append `stateNotes(truthValidation.validation.observations)` to the saved observations also when the validation is consistent (review focus 2: test a first-try note); pass `knownLooseEnds: looseEndsBlock(entry n-1, lang)` into `writer.writeChapter`; `writeChapter` passes it to its settle only.
+- [x] Sync: the callback returns `stateNotes` of its final validation; the replay merges them per chapter with `mergeStateFlags` (review focus 5 test in `projection-replay.flow.test.ts`).
+- [x] Run gate; expect 2.1, 2.2 XPASS → graduate. Wave 1 gate parts 1–4 PASS (default severity is blocking).
+- [x] Commit.
 
 ### Task 4: A repair amends the rejected projection by identity
 
@@ -291,10 +297,10 @@ Engine gate files: `packages/core/src/__tests__/state-rework-gate.flow.test.ts` 
   - `SettlementRetryParams.failedSnapshot?: RuntimeStateSnapshot` (the rejected output's snapshot) and `writer: Pick<WriterAgent, "settleChapterState" | "settleCorrectionState" | "projectDelta">`.
   - In `reconcileChapterStateAfterReview`, the lean correction's output is replaced by `writer.projectDelta(retrySettleInput(params), amendRepairDelta({...}))`, `corrected` = identities of the original validation's blocking corrections.
 
-- [ ] Unit tests for `amendRepairDelta`: uncorrected upsert kept as failed had it although repaired changed it; corrected record replaced; corrected record dropped when repaired omits it; addition kept; repaired expire of an uncorrected baseline fact reverted; review focus 1 (a corrected baseline fact may change).
-- [ ] Implement; extend test doubles of `writer` that `Pick` the new method.
-- [ ] Run gate; expect `w2p7` XPASS → graduate. Wave 1 parts 1 and 5 (if kept) as ruled.
-- [ ] Commit.
+- [x] Unit tests for `amendRepairDelta`: uncorrected upsert kept as failed had it although repaired changed it; corrected record replaced; corrected record dropped when repaired omits it; addition kept; repaired expire of an uncorrected baseline fact reverted; review focus 1 (a corrected baseline fact may change).
+- [x] Implement; extend test doubles of `writer` that `Pick` the new method.
+- [x] Run gate; expect `w2p7` XPASS → graduate. Wave 1 parts 1 and 5 (if kept) as ruled.
+- [x] Commit.
 
 ### Task 5: Scoped re-check after a repair
 
@@ -309,10 +315,10 @@ Engine gate files: `packages/core/src/__tests__/state-rework-gate.flow.test.ts` 
   - With `repair`, the user JSON is `{chapter, targets, removedRecords, originalCorrections, sources}`: `targets` = targets whose `after` differs from the same-identity record of `rejected` or has none there (ids still index the full proposed list); `removedRecords` = identity labels in `rejected` absent from proposed; `originalCorrections` = `corrections.map(({scope,summary})=>({record:scope,summary}))`; no `unchangedActive`. One more system message: `This is a re-check after a repair. targets lists only the records the repair changed; originalCorrections are the corrections it answered. Record an original correction again only if the repaired records still do not settle it.`
   - `validateRetry` passes `repair` for the lean correction's output only (not for the full retry).
 
-- [ ] Unit test: re-check prompt with one changed record lists only it, lists the original correction, has no `unchangedActive`.
-- [ ] Implement.
-- [ ] Run gate; expect part 2.4's two marked tests XPASS → graduate; wave 1 parts 1–4 PASS.
-- [ ] Commit.
+- [x] Unit test: re-check prompt with one changed record lists only it, lists the original correction, has no `unchangedActive`.
+- [x] Implement.
+- [x] Run gate; expect part 2.4's two marked tests XPASS → graduate; wave 1 parts 1–4 PASS.
+- [x] Commit.
 
 ### Task 6: Stale-fact sweep
 
@@ -325,10 +331,10 @@ Engine gate files: `packages/core/src/__tests__/state-rework-gate.flow.test.ts` 
 - `settle()` appends it after `baseline.text`. The lean correction prompt is unchanged.
 - `state-projection.md`, section "Project incrementally": add `Before submitting, go through every active fact whose subject the chapter touches and keep it, expire it or replace it. Facts that state a number, a location, a belief or what someone does not know go stale most often.`
 
-- [ ] Unit tests (en and zh, review focus 3): 3 matching facts listed, the unnamed one not; no match → `""`.
-- [ ] Implement.
-- [ ] Run gate; expect part 2.5 XPASS → graduate.
-- [ ] Commit.
+- [x] Unit tests (en and zh, review focus 3): 3 matching facts listed, the unnamed one not; no match → `""`.
+- [x] Implement.
+- [x] Run gate; expect part 2.5 XPASS → graduate.
+- [x] Commit.
 
 ### Task 7: `write sync --brief` reaches the settler
 
@@ -339,17 +345,17 @@ Engine gate files: `packages/core/src/__tests__/state-rework-gate.flow.test.ts` 
 **Interfaces:**
 - Produces: `SettleChapterStateInput.operatorGuidance?: string`; `buildSettlerUserPrompt({..., operatorGuidance?: string})` renders `## Operator guidance for this chapter` (zh `## 作者对本章的说明`) + text right after the reconciliation block when non-empty; `SettlementRetryParams.operatorGuidance?: string`, passed by `retrySettleInput` (full retry only). The sync callback passes `operatorGuidance: chapter.number === target ? this.config.externalContext : undefined` to the first settle and the reconciliation.
 
-- [ ] Unit test: prompt with and without guidance (without → byte-identical to today's).
-- [ ] Implement.
-- [ ] Run gate; expect part 2.6 XPASS → graduate.
-- [ ] Run the full engine check; commit; push the engine branch.
+- [x] Unit test: prompt with and without guidance (without → byte-identical to today's).
+- [x] Implement.
+- [x] Run gate; expect part 2.6 XPASS → graduate.
+- [x] Run the full engine check; commit; push the engine branch.
 
 ### Task 8: Merge wave A into cc
 
 **Depends on:** Tasks 1–7
 **Files:** cc branch merge; `packages/core/fixtures/state-flags-fixture-chars.cc.json` only if Ruling Q1 kept part 5.
 
-- [ ] `git merge origin/claude/token-usage-engine` on `claude/token-usage-cc` (never cherry-pick); resolve conflicts keeping both sides' behaviour.
+- [ ] `git merge origin/claude/token-usage-engine` on `claude/token-usage-cc` (never cherry-pick); resolve conflicts keeping both sides' behaviour. (Done locally as d3275d0, not pushed: see Blocks.)
 - [ ] Run `pnpm check`; then with the fixture (`INKOS_TOKEN_FIXTURE=/mnt/project-files/token-usage/book-snapshot.tgz`, proxy vars unset) the token-usage gates; expect green.
 - [ ] Push; write "Wave A result".
 
@@ -465,4 +471,49 @@ none: both build waves are written.
 
 ## Blocks
 
-<Empty. The build session writes here.>
+- **Task 8 (2026-12-10), blocked.** The merge into cc (local d3275d0, not pushed) passes `pnpm check` without the fixture, but with `INKOS_TOKEN_FIXTURE` three frozen fixture checks are red: token-usage gate part 1 `projector prompt within 60% of today`: `expected 176198 to be less than or equal to 172405` (limit 0.65; now 0.664) and `validator prompt within 40% of today`: `expected 77884 to be less than or equal to 77882` (limit 0.41; now 0.410); wave 1 gate part 5 `fixture prompt chars unchanged`: projector 176198 vs recorded 165990. Cause: Task 6's sweep block (~10.2k chars of facts the snapshot chapter names, already present in the baseline JSON) and Task 3's `SEVERITY_LINE` in the validator system prompt. Tried: compact one-line format (projector 175214, still over); ids only (166359, within, but changes gate 2.5's frozen assertion on fact values). Both fixes change a frozen gate: operator Decide 1. Unblocks: a ruling; then merge, `pnpm check` with the fixture, push cc, Task 9.
+
+## Wave A result
+
+### Names
+
+- `packages/core/src/pipeline/record-identity.ts`: `type RecordIdentity = {kind:"fact";subject;predicate;validFromChapter} | {kind:"hook";hookId}`; `type CorrectionTarget = RecordIdentity | "missing-state-fact" | "missing-hook"`; `correctionIdentity(observation: Observation): CorrectionTarget | undefined`; `identityLabel(identity: RecordIdentity): string`; `sameIdentity(a, b): boolean`; `identityOfFact(fact: Pick<CurrentStateFact,"subject"|"predicate"|"validFromChapter">): RecordIdentity`; `identityOfHook(hook: {hookId: string}): RecordIdentity`.
+- `packages/core/src/agents/correction-severity.ts`: `BLOCKING_CASES`, `SEVERITY_LINE` (text as in Task 3). `StateCorrectionToolSchema.severity?: "blocking" | "note"`.
+- `packages/core/src/pipeline/state-flags.ts`: `STATE_NOTE_CODE = "state-projection-review"`; `stateNotes(observations): Observation[]` (code + scope set); `mergeStateFlags(meta, flags, notes?)`; `keepStateFlags(previous, next)` (keeps flags and notes); `looseEndsBlock(entry: ChapterMeta | undefined, language): string`; `withFirstValidationNotes(first: ValidationResult, final: ValidationResult): ValidationResult`.
+- `packages/core/src/pipeline/projection-amend.ts`: `amendRepairDelta({failed, repaired, corrected: ReadonlyArray<CorrectionTarget>, baseline}): RuntimeStateDelta`.
+- `WriterAgent.projectDelta(input: SettleChapterStateInput, delta: RuntimeStateDelta): Promise<WriteChapterOutput>` (no model call).
+- `SettlementRetryParams`: `writer: Pick<WriterAgent,"settleChapterState"|"settleCorrectionState"|"projectDelta">`, `failedSnapshot?: RuntimeStateSnapshot`, `operatorGuidance?: string`. `RevisionSettleParams.writer` and `validateChapterTruthPersistence`'s writer have the same Pick. `SettlementRetryResult` (both kinds) gains `repairRecheck?: boolean`.
+- `StateValidationAuthorityContext.projection.repair?: {rejected: Pick<RuntimeStateSnapshot,"currentState"|"hooks">; corrections: ReadonlyArray<Observation>}`; `withStateProjectionContext(authority, previous?, proposed?, repair?)`. Re-check user JSON: `{chapter, targets, removedRecords, originalCorrections: [{record, targetId?, summary}], sources}`.
+- `packages/core/src/agents/settler-prompts.ts`: `buildTouchedFactsBlock(baselineFacts, chapterNumber, content, language): string`; `buildSettlerUserPrompt({..., knownLooseEnds?, operatorGuidance?})`. `WriteChapterInput.knownLooseEnds?: string`; `SettleChapterStateInput.operatorGuidance?: string`. Replay `project` callback may return `stateNotes?: ReadonlyArray<Observation>`.
+- Gate helper `packages/core/src/__tests__/helpers/state-flag-book.ts`: `ModelStub.scriptSettles(calls: ReadonlyArray<ScriptedSettle>)`, `ScriptedSettle = {facts: ReadonlyArray<ScriptedFact>; keepPreissued?: ReadonlyArray<number>}`; `ModelStub.scriptValidations(calls: ReadonlyArray<ReadonlyArray<ScriptedCorrection>>)`, `ScriptedCorrection = ({targetId: string} | {subject: string}) & {severity?: "blocking"|"note"}`; `ModelStub.reviewAnswers(mode: "resolve" | null)` (reads `reviewQuestions` as an object keyed by code); `seedBookAtChapter3(root, {pendingChapter4?, facts?})`; `gateRunner(root, stub, modelOverrides?, options?: {externalContext?})`. Gate file helpers (local): `messageText`, `validationRequests(stub)`, `firstSettleRequest(stub, from = 0)`, `userMessage`.
+- Engine branch head: `claude/token-usage-engine` 16b7c1b (pushed). cc unchanged at 7b73b9a.
+
+### Found
+
+- The reducer orders proposed facts (in the gate book B `tower` comes before A `lamp`), so positional ids in the plan's gate setups named the wrong record; gate setups name records by subject. Affects Task 9 (review-cycle gate setups that target records).
+- The fixture token gates are the binding size limit for any prompt text wave B adds (Tasks 10, 11, 14 add text to the auditor, reviser and skill). Affects Task 9/17 planning: measure with the fixture after each prompt change.
+- Spec parts 2.1 and 2.4 conflict as built (Confirm item): a note on an untouched record cannot be raised in the scoped re-check.
+
+### Mechanisms
+
+- Graduations (planted violation used in step 1 → XFAIL, removed → XPASS, marker off): w2p3 (Task 2): scope resolved by position. w2p1 x3 + w2p2 (Task 3): severity ignored. w2p7 (Task 4): no amendment. w2p4 x2 (Task 5): no repair context; unmarked w2p4 "contains the repaired record" fails with re-check targets forced to `[]`. w2p5 x2 (Task 6): "list every active fact" reaches "no unnamed subject"; for "lists the 3 facts" the block was taken away. w2p6 (Task 7): guidance taken away. `w2p1: chapter 4 is applied` (added after the review, toward the spec wording; holds since wave 1): planted = wave 1's pending save (unapplied chapter fails it). 2.1 and 2.2 were written and seen red in zone before their implementation but committed together with it (be6c7dd); red lines: `expected [ { …(7) } ] to deeply equal []`, `expected [] to deeply equal [ 'tower / door / from chapter 4' ]`, `expected false to be true`, `expected { settleCalls: 2 } to deeply equal { settleCalls: 1 }`.
+- Setup repairs (zones unchanged): part 2.4's text joins message contents unescaped (`JSON.stringify(messages)` escaped the quotes the zone looks for); part 2.1 adds a third scripted settle and validation so that with severity ignored the note recurs (the stub's fallback full retry otherwise validated clean); 2.1, 2.4, 2.7 name A by subject (reducer order); 2.1's second validation names B by its full-list id `fact-0` (b07f2d4, Confirm item); 2.4/2.7 setup throws when the request or record is missing.
+- `amendRepairDelta`: a `missing-state-fact` (`missing-hook`) correction lets the repair add operations on any key (hook) the rejected delta does not touch, baseline facts included.
+- Amendment skipped (lean output applied as before) when `previousProjection` is absent or a blocking correction has no readable `projection:` quote.
+- `projectDelta` re-admits created hooks as new-hook candidates (`preissuedChanges`); its output has `postSettlement ""` and zero `tokenUsage` (unread; the call is metered).
+- Re-check lists corrected records too, with `targetId` in `originalCorrections`; `REPAIR_RECHECK` text says "the records the repair changed and the records the corrections named" (found by the review: a repair that left the disputed record unchanged passed silently).
+- `withFirstValidationNotes`, applied only when the result came from the scoped repair re-check (`repairRecheck`) (found by the review: first-validation notes were lost).
+- Sweep matches English subjects as whole words (found by the review: "Al" matched "also").
+- `projectionResult` (private, state-validator.ts): observation assembly moved out of `validateProjection` (function size).
+- Test fixture edits (found by the review): state-flags.test.ts `correction()` quotes the full target; chapter-state-recovery.test.ts `params()` gains `previousProjection` (turns the amend path on); state-authority-recovery.test.ts outputs gain `runtimeStateDelta`, and its re-check call is asserted to have no `unchangedActive` (`[true,true,true,false]`).
+- Wave 1 golden retired (Ruling Q1): test, `GOLDEN_PATH`, `stable()` and fixtures/state-flags-golden.json removed; wave 1 part 5 "fixture prompt chars unchanged" kept (now red with the fixture: Decide 1).
+
+### Fallout
+
+2 files edited only to follow the new writer Pick (`projectDelta` added to a double): `git -C <engine> diff --stat ea35e6d..16b7c1b -- packages/core/src/__tests__/longform-harness.flow.test.ts packages/core/src/__tests__/token-usage-lean-gate.flow.test.ts`.
+
+### Open
+
+- Block Task 8 (Decide 1).
+- Notes are passed to the next chapter only on the write path (plan deviation 2); a sync replay or revise saves them without passing them on.
+- The sync path's carrying of first-validation notes has no flow test (write path does).
