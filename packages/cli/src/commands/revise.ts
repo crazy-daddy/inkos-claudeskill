@@ -75,7 +75,10 @@ export const reviseCommand = new Command("revise")
         readonly observations: ReadonlyArray<unknown>;
         readonly stateFlags?: ReadonlyArray<unknown>;
       };
-      warnStateFlags(bookId, [{ chapterNumber: result.chapterNumber, stateFlags: result.stateFlags }]);
+      const pendingSync = result.stateFlags?.length
+        ? Boolean((await state.loadChapterIndex(bookId)).find((chapter) => chapter.number === result.chapterNumber)?.pendingStateProjection)
+        : false;
+      warnStateFlags(bookId, [{ chapterNumber: result.chapterNumber, stateFlags: result.stateFlags, pendingSync }]);
 
       if (opts.json) {
         log(JSON.stringify(result, null, 2));
