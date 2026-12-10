@@ -572,36 +572,22 @@ async function sfProject(script: FakeScriptEntry[]): Promise<GateProject> {
 
 describe("state-flags gate, part 7: CLI warning", () => {
   let projectA: GateProject;
-  let projectB: GateProject;
   let seedA: RunResult;
-  let seedB: RunResult;
   let next4: RunResult;
   let sync4: RunResult;
-  let jsonRun: RunResult;
-  let jsonChapters: Array<{ chapterNumber: number; stateFlags?: unknown[] }>;
   const warned = (r: RunResult) => r.stderr.split("\n").some((l) => l.includes("Chapter 4") && l.includes("disputed") && l.includes("inkos review"));
 
   beforeAll(async () => {
     projectA = await sfProject([...sfCleanChapter(), ...sfCleanChapter(), ...sfCleanChapter(), ...sfDisputedChapter(), ...sfDisputedSync()]);
     seedA = projectA.run(["write", "next", "gate", "--count", "3"], {}, 180_000);
+    // A clean seed chapter whose script does not match the pipeline's calls is a setup failure.
+    if (seedA.code !== 0) throw new Error(`Seed run A failed: ${seedA.stderr || seedA.stdout}`);
     next4 = projectA.run(["write", "next", "gate"], {}, 120_000);
     sync4 = projectA.run(["write", "sync", "gate", "4"], {}, 120_000);
-    projectB = await sfProject([...sfCleanChapter(), ...sfCleanChapter(), ...sfCleanChapter(), ...sfDisputedChapter()]);
-    seedB = projectB.run(["write", "next", "gate", "--count", "3"], {}, 180_000);
-    jsonRun = projectB.run(["write", "next", "gate", "--json"], {}, 120_000);
-    // A clean seed chapter whose script does not match the pipeline's calls is a setup failure.
-    for (const [name, seed] of [["A", seedA], ["B", seedB]] as const) {
-      if (seed.code !== 0) throw new Error(`Seed run ${name} failed: ${seed.stderr || seed.stdout}`);
-    }
-    // A failed or unparsable --json run is a setup failure, never red inside the zone.
-    if (jsonRun.code !== 0) throw new Error(`write next --json failed: ${jsonRun.stderr || jsonRun.stdout}`);
-    jsonChapters = JSON.parse(jsonRun.stdout) as Array<{ chapterNumber: number; stateFlags?: unknown[] }>;
-    if (!Array.isArray(jsonChapters)) throw new Error(`write next --json printed no chapter list: ${jsonRun.stdout}`);
   }, 600_000);
 
   afterAll(async () => {
     await projectA?.close();
-    await projectB?.close();
   });
 
   markedGateTest("part7: write next warns on stderr", () => {
@@ -614,6 +600,26 @@ describe("state-flags gate, part 7: CLI warning", () => {
     gateAssertions(() => {
       expect({ code: sync4.code, warned: warned(sync4) }).toEqual({ code: 0, warned: true });
     });
+  });
+});
+
+describe("state-flags gate, part 7: --json", () => {
+  let projectB: GateProject;
+  let jsonChapters: Array<{ chapterNumber: number; stateFlags?: unknown[] }>;
+
+  beforeAll(async () => {
+    projectB = await sfProject([...sfCleanChapter(), ...sfCleanChapter(), ...sfCleanChapter(), ...sfDisputedChapter()]);
+    const seedB = projectB.run(["write", "next", "gate", "--count", "3"], {}, 180_000);
+    if (seedB.code !== 0) throw new Error(`Seed run B failed: ${seedB.stderr || seedB.stdout}`);
+    const jsonRun = projectB.run(["write", "next", "gate", "--json"], {}, 120_000);
+    // A failed or unparsable --json run is a setup failure, never red inside the zone.
+    if (jsonRun.code !== 0) throw new Error(`write next --json failed: ${jsonRun.stderr || jsonRun.stdout}`);
+    jsonChapters = JSON.parse(jsonRun.stdout) as Array<{ chapterNumber: number; stateFlags?: unknown[] }>;
+    if (!Array.isArray(jsonChapters)) throw new Error(`write next --json printed no chapter list: ${jsonRun.stdout}`);
+  }, 600_000);
+
+  afterAll(async () => {
+    await projectB?.close();
   });
 
   markedGateTest("part7: write next --json carries stateFlags", () => {
