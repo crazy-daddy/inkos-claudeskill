@@ -29,6 +29,8 @@ export function buildSettlerUserPrompt(params: {
   readonly language?: "zh" | "en";
   /** The previous chapter's notes (`looseEndsBlock`), after the control block. */
   readonly knownLooseEnds?: string;
+  /** The operator's note for this chapter (`write sync --brief`), after the reconciliation block. */
+  readonly operatorGuidance?: string;
 }): string {
   const isEnglish = params.language === "en";
   const heading = (en: string, zh: string) => isEnglish ? en : zh;
@@ -38,7 +40,7 @@ export function buildSettlerUserPrompt(params: {
   const controlBlock = params.governedControlBlock;
 
   return `${isEnglish ? `Project Chapter ${params.chapterNumber} "${params.title}" into runtime truth.` : `把第${params.chapterNumber}章「${params.title}」投影到运行时 truth。`}
-${params.validationFeedback ? block(heading("Reconciliation observations", "状态对账观察"), params.validationFeedback) : ""}
+${params.validationFeedback ? block(heading("Reconciliation observations", "状态对账观察"), params.validationFeedback) : ""}${params.operatorGuidance?.trim() ? block(heading("Operator guidance for this chapter", "作者对本章的说明"), params.operatorGuidance.trim()) : ""}
 ## ${heading("Chapter body", "本章正文")}
 ${params.content}
 ${controlBlock}${params.knownLooseEnds ? `\n${params.knownLooseEnds}\n` : ""}

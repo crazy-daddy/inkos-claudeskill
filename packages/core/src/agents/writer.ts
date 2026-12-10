@@ -64,6 +64,8 @@ export interface SettleChapterStateInput {
   readonly chapterIntent: string;
   readonly contextPackage: ContextPackage;
   readonly validationFeedback?: string;
+  /** The operator's note for this chapter (`write sync --brief`); reaches the full settle's prompt. */
+  readonly operatorGuidance?: string;
 }
 
 export interface SettleCorrectionInput extends SettleChapterStateInput {
@@ -284,6 +286,7 @@ export class WriterAgent extends BaseAgent {
       validationFeedback: input.validationFeedback,
       baselineSnapshot: snapshot,
       allowNewHooks: input.allowNewHooks,
+      operatorGuidance: input.operatorGuidance,
     });
     return this.settledOutput(input, snapshot, settleResult.settlement, settleResult.usage);
   }
@@ -382,6 +385,7 @@ export class WriterAgent extends BaseAgent {
     readonly baselineSnapshot: RuntimeStateSnapshot;
     readonly allowNewHooks?: boolean;
     readonly knownLooseEnds?: string;
+    readonly operatorGuidance?: string;
   }): Promise<{
     settlement: {
       readonly postSettlement: string;
@@ -411,6 +415,7 @@ export class WriterAgent extends BaseAgent {
       validationFeedback: params.validationFeedback,
       language: resolvedLang,
       knownLooseEnds: params.knownLooseEnds,
+      operatorGuidance: params.operatorGuidance,
     }) + baseline.text + buildTouchedFactsBlock(baseline.baselineFacts, params.chapterNumber, params.content, resolvedLang);
     const knownHookIds = new Set(params.baselineSnapshot.hooks.hooks.map((hook) => hook.hookId));
     const settlement = createSettlementTools(knownHookIds, params.allowNewHooks ?? true, baseline.baselineFacts);

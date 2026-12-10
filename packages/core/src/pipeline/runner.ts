@@ -1613,8 +1613,9 @@ export class PipelineRunner {
         const oldHooks = renderHooksProjection(baseline.hooks,book.language);
         const authority = {storyFrame,bookRules,chapterSummaries:renderChapterSummariesProjection(baseline.chapterSummaries,book.language)};
         try {
+          const operatorGuidance = chapter.number === target ? this.config.externalContext : undefined;
           let output = await writer.settleChapterState({book,bookDir,chapterNumber:chapter.number,title:chapter.title,content,
-            ...control,baselineSnapshot:baseline,allowNewHooks:options.allowNewHooks});
+            ...control,baselineSnapshot:baseline,allowNewHooks:options.allowNewHooks,operatorGuidance});
           let stateFlags: Observation[] = [];
           let validation: ValidationResult | undefined;
           try {
@@ -1627,7 +1628,7 @@ export class PipelineRunner {
           if (validation && (!validation.consistent || validation.reconciliationRequired)) {
             const recovery = await reconcileChapterStateAfterReview({writer,validator,book,bookDir,chapterNumber:chapter.number,
               failedDelta:output.runtimeStateDelta,failedSnapshot:output.runtimeStateSnapshot,title:chapter.title,content,reducedControlInput:control,allowNewHooks:options.allowNewHooks,oldState,oldHooks,
-              originalValidation:validation,authorityContext:authority,previousProjection:baseline,language:book.language,logger:this.config.logger});
+              originalValidation:validation,authorityContext:authority,previousProjection:baseline,language:book.language,logger:this.config.logger,operatorGuidance});
             ({ output, stateFlags } = recovery.kind === "reconciled"
               ? { output: recovery.output, stateFlags: [] }
               : applyFlaggedProjection(recovery.output, recovery.validation, book.language));

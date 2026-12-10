@@ -49,6 +49,8 @@ export interface SettlementRetryParams {
   readonly language: LengthLanguage;
   readonly logWarn?: (message: { zh: string; en: string }) => void;
   readonly logger?: Pick<Logger, "warn">;
+  /** The operator's note for this chapter (`write sync --brief`); the full retry's settle reads it. */
+  readonly operatorGuidance?: string;
 }
 
 export type SettlementRetryResult =
@@ -120,6 +122,7 @@ function retrySettleInput(params: SettlementRetryParams) {
     allowNewHooks: params.allowNewHooks,
     chapterIntent: params.reducedControlInput.chapterIntent,
     contextPackage: params.reducedControlInput.contextPackage,
+    operatorGuidance: params.operatorGuidance,
   };
 }
 

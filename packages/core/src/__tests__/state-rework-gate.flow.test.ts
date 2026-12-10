@@ -179,7 +179,7 @@ describe("state rework gate, part 2.6: write sync --brief", () => {
     await stub?.close();
   });
 
-  markedGateTest("w2p6: brief in sync settle", () => {
+  gateTest("w2p6: brief in sync settle", () => {
     gateAssertions(() => {
       expect(JSON.stringify(settle?.messages ?? []).includes("GATE-BRIEF-X")).toBe(true);
     });

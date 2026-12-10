@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { CurrentStateFact } from "../models/runtime-state.js";
-import { buildTouchedFactsBlock } from "../agents/settler-prompts.js";
+import { buildSettlerUserPrompt, buildTouchedFactsBlock } from "../agents/settler-prompts.js";
 
 const fact = (subject: string, predicate: string, object: string, validUntilChapter: number | null = null): CurrentStateFact =>
   ({ subject, predicate, object, validFromChapter: 1, validUntilChapter, sourceChapter: 1 });
@@ -31,5 +31,22 @@ describe("buildTouchedFactsBlock (stale-fact sweep)", () => {
 
   it("is empty when the text names no subject", () => {
     expect(buildTouchedFactsBlock(facts, 5, "Rain fell on the sea.", "en")).toBe("");
+  });
+});
+
+describe("buildSettlerUserPrompt operator guidance (write sync --brief)", () => {
+  const base = { chapterNumber: 4, title: "T", content: "Body.", governedControlBlock: "## Control\nC", validationFeedback: "F", language: "en" as const };
+  // The prompt as it was before operator guidance existed.
+  const today = "Project Chapter 4 \"T\" into runtime truth.\n\n## Reconciliation observations\nF\n\n## Chapter body\nBody.\n## Control\nC\n";
+
+  it("without guidance is byte-identical to today's prompt", () => {
+    expect(buildSettlerUserPrompt(base)).toBe(today);
+    expect(buildSettlerUserPrompt({ ...base, operatorGuidance: "  " })).toBe(today);
+  });
+
+  it("renders the guidance right after the reconciliation block", () => {
+    expect(buildSettlerUserPrompt({ ...base, operatorGuidance: "Keep the lamp lit." }))
+      .toBe("Project Chapter 4 \"T\" into runtime truth.\n\n## Reconciliation observations\nF\n\n## Operator guidance for this chapter\nKeep the lamp lit.\n\n## Chapter body\nBody.\n## Control\nC\n");
+    expect(buildSettlerUserPrompt({ ...base, language: "zh", operatorGuidance: "灯一直亮着。" })).toContain("## 作者对本章的说明\n灯一直亮着。");
   });
 });
