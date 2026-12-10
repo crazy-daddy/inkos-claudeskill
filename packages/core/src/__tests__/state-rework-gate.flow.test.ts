@@ -90,7 +90,9 @@ describe("state rework gate, part 2.4: the re-check after a repair", () => {
     // The reducer orders the proposed facts (B before A), so A is named by its subject.
     stub.scriptValidations([[{ subject: "lamp" }], []]);
     await gateRunner(root, stub).writeNextChapter(BOOK_ID);
-    text = messageText(validationRequests(stub)[1]);
+    const second = validationRequests(stub)[1];
+    if (!second) throw new Error("No second validation request");
+    text = messageText(second);
   }, 120_000);
 
   afterAll(async () => {
@@ -206,6 +208,7 @@ describe("state rework gate, part 2.7: a repair leaves uncorrected records alone
     bFirst = first.targets.find((t) => t.after.subject === "tower" && t.after.predicate === "door")?.after;
     const live = await loadRuntimeStateSnapshot(bookDir);
     bApplied = live.currentState.facts.find((f) => f.subject === "tower" && f.predicate === "door");
+    if (!bFirst || !bApplied) throw new Error("B is missing from the first validation or the applied state");
   }, 120_000);
 
   afterAll(async () => {
@@ -228,11 +231,12 @@ describe("state rework gate, part 2.1: a note after a repair", () => {
   let stub: ModelStub;
   let entry4: ChapterMeta | undefined;
   let settle5: string;
+  let lastApplied4: number;
 
   beforeAll(async () => {
     stub = await startModelStub();
     const root = await tempRoot();
-    const { state } = await seedBookAtChapter3(root);
+    const { state, bookDir } = await seedBookAtChapter3(root);
     // A third settle and validation (the full retry) are scripted so that, with
     // severity ignored, the note keeps coming back and the chapter is flagged.
     stub.scriptSettles([{ facts: [A, B] }, { facts: [A2], keepPreissued: [2] }, { facts: [A2, B] }]);
@@ -243,6 +247,7 @@ describe("state rework gate, part 2.1: a note after a repair", () => {
     ]);
     await gateRunner(root, stub).writeNextChapter(BOOK_ID);
     entry4 = (await state.loadChapterIndex(BOOK_ID)).find((c) => c.number === 4);
+    lastApplied4 = (await loadRuntimeStateSnapshot(bookDir)).manifest.lastAppliedChapter;
     stub.scriptSettles([]);
     stub.scriptValidations([]);
     const before5 = stub.requests.length;
@@ -252,6 +257,12 @@ describe("state rework gate, part 2.1: a note after a repair", () => {
 
   afterAll(async () => {
     await stub?.close();
+  });
+
+  gateTest("w2p1: chapter 4 is applied", () => {
+    gateAssertions(() => {
+      expect({ pending: entry4?.pendingStateProjection ?? null, lastApplied: lastApplied4 }).toEqual({ pending: null, lastApplied: 4 });
+    });
   });
 
   gateTest("w2p1: no flag", () => {
@@ -319,5 +330,30 @@ describe("a note on the first validation (no repair)", () => {
 
   it("saves the note with its record", () => {
     expect(notes).toEqual(["lamp / state / from chapter 4"]);
+  });
+});
+
+describe("a note on the first validation survives the repair", () => {
+  // The re-check shows only what the repair touched, so the first validation's note on an untouched record is kept.
+  let stub: ModelStub;
+  let notes: Array<string | undefined>;
+
+  beforeAll(async () => {
+    stub = await startModelStub();
+    const root = await tempRoot();
+    const { state } = await seedBookAtChapter3(root);
+    stub.scriptSettles([{ facts: [A, B] }, { facts: [A2], keepPreissued: [2] }]);
+    stub.scriptValidations([[{ subject: "lamp", severity: "blocking" }, { subject: "tower", severity: "note" }], []]);
+    await gateRunner(root, stub).writeNextChapter(BOOK_ID);
+    notes = ((await state.loadChapterIndex(BOOK_ID)).find((c) => c.number === 4)?.observations ?? [])
+      .filter((o) => o.code === "state-projection-review").map((o) => o.scope);
+  }, 120_000);
+
+  afterAll(async () => {
+    await stub?.close();
+  });
+
+  it("saves the first validation's note on B", () => {
+    expect(notes).toEqual(["tower / door / from chapter 4"]);
   });
 });
