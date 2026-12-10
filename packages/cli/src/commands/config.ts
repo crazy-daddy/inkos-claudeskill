@@ -161,6 +161,8 @@ configCommand
   });
 
 const KNOWN_AGENTS = ["writer", "settler", "auditor", "reviser", "reviser-selection", "architect", "planner", "radar", "chapter-analyzer", "state-validator"] as const;
+/** Roles whose model follows another role's override when they have none (core runner resolveOverride). */
+const ROLE_FALLBACKS: Readonly<Record<string, string>> = { settler: "writer", "reviser-selection": "reviser" };
 const ENV_VAR_NAME_PATTERN = /^[A-Za-z_][A-Za-z0-9_]*$/;
 
 function validateApiKeyEnvName(value: string): string | undefined {
@@ -286,7 +288,10 @@ configCommand
         }
       }
       log("");
-      const usingDefault = KNOWN_AGENTS.filter((a) => !(a in overrides));
+      // "settler" and "reviser-selection" follow the writer's and reviser's overrides when they have none.
+      const followers = Object.entries(ROLE_FALLBACKS).filter(([role, parent]) => !(role in overrides) && parent in overrides);
+      for (const [role, parent] of followers) log(`  ${role} → as ${parent}`);
+      const usingDefault = KNOWN_AGENTS.filter((a) => !(a in overrides) && !followers.some(([role]) => role === a));
       if (usingDefault.length > 0) {
         log(`Using default: ${usingDefault.join(", ")}`);
       }
