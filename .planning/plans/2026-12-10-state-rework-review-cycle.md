@@ -386,9 +386,9 @@ Engine gate files: `packages/core/src/__tests__/state-rework-gate.flow.test.ts` 
   - `auditChapter` options gain `alreadySeen?: readonly Observation[]` and `wholeChapter?: boolean`. With `revision` set and `wholeChapter !== true` the first system message is `RE_REVIEW_PROMPT` = `Re-check this revised chapter. Recheck each previous finding. Report new findings only in the changed passages and in lines that state or depend on what they changed. alreadySeen lists earlier observations: do not report them again as issues.` (instead of today's whole-chapter prompt), and the comparison message drops its last sentence (`A narrow edit request …`). The user JSON adds `alreadySeen: [{code,summary}]` when non-empty, and `revisionRequest` when given.
   - `reReviewContext(contextPackage: ContextPackage, memoGoal: string | undefined): ContextPackage` in `re-review.ts` — replaces the `runtime/chapter_memo` entry's excerpt by `goal=<memoGoal>` (from `loadPersistedPlan(bookDir, n)?.memo.goal`; unchanged when undefined).
   - `reviseDraft`'s re-review passes `alreadySeen` = the chapter's `observation` findings (category not execution/scope, current hash), `contextPackage: reReviewContext(...)`, `revisionRequest: revisionIntent`.
-- [ ] Unit tests on the messages; implement.
-- [ ] Run gate; 3.1 (three marked), 3.2 (marked) XPASS → graduate.
-- [ ] Commit.
+- [x] Unit tests on the messages; implement.
+- [x] Run gate; 3.1 (three marked), 3.2 (marked) XPASS → graduate.
+- [x] Commit.
 
 ### Task 11: Finding criteria and `repairScope`
 
@@ -401,9 +401,9 @@ Engine gate files: `packages/core/src/__tests__/state-rework-gate.flow.test.ts` 
   - `REVIEW_FINDING_CRITERIA` in `correction-severity.ts` = `issue: the text contradicts an established fact, the chapter's own text, a book rule or the chapter memo, and a reader would notice; ${BLOCKING_CASES} is always an issue. observation: anything else worth noting, including compatible readings and style alternatives. Only issues start a revision. Summarize passed checks in one line.`
   - `assessment` description in `SourcedReviewToolSchema`/`SourcedReviewIndexToolSchema` = `REVIEW_FINDING_CRITERIA`; optional `repairScope: Type.Union(["local","structural","unknown"] literals, {description:"For an issue: local when fixing it changes a few lines; structural when it needs scenes reordered or rewritten."})` on both, and `repairScope: z.enum(["local","structural","unknown"]).optional()` on `ObservationSchema`.
   - In `reviseDraft`, the non-explicit path keeps only `assessment === "issue"` findings for the "nothing to revise" check and as reviser input.
-- [ ] Tests; implement. The `repairScope` audit entry is removed in Task 17 (cc runs the audit).
-- [ ] Run gate; part 3.3 first three XPASS → graduate.
-- [ ] Commit.
+- [x] Tests; implement. The `repairScope` audit entry is removed in Task 17 (cc runs the audit).
+- [x] Run gate; part 3.3 first three XPASS → graduate.
+- [x] Commit.
 
 ### Task 12: `inkos revise` picks the mode from open issues
 
@@ -414,8 +414,8 @@ Engine gate files: `packages/core/src/__tests__/state-rework-gate.flow.test.ts` 
 **Interfaces:**
 - Produces: `pickReviseMode(observations: ReadonlyArray<Observation>, currentHash: string): ReviseMode` — open issues = `assessment "issue"`, category not execution/scope, `targetHash === currentHash`; any `structural` → `"rework"`; non-empty and all `local` → `"spot-fix"`; else `DEFAULT_REVISE_MODE`.
 - CLI: `--mode` has no commander default; when absent the command reads the chapter's index entry and current hash (`chapterReviewContentHash`) and calls `pickReviseMode`; prints the chosen mode as today.
-- [ ] Write `w3p3: mode pick` (gate) and the CLI test (no `--mode`, local issues → `spot-fix` passed to the tool); expect red, then implement; graduate.
-- [ ] Commit.
+- [x] Write `w3p3: mode pick` (gate) and the CLI test (no `--mode`, local issues → `spot-fix` passed to the tool); expect red, then implement; graduate.
+- [x] Commit.
 
 ### Task 13: `settler` and `reviser-selection` keys
 
@@ -430,8 +430,8 @@ Engine gate files: `packages/core/src/__tests__/state-rework-gate.flow.test.ts` 
   - `resolveOverride`: `"settler"` falls back to `modelOverrides.writer`, `"reviser-selection"` to `modelOverrides.reviser`.
   - `KNOWN_AGENTS` adds `"settler"`, `"reviser-selection"`, `"planner"`.
   - Runner helper `private writerAgent(bookId: string): WriterAgent` used at every `new WriterAgent(this.agentCtxFor("writer", …))` site.
-- [ ] Implement; run gate; part 3.5 marked tests XPASS → graduate; unmarked still PASS.
-- [ ] Commit.
+- [x] Implement; run gate; part 3.5 marked tests XPASS → graduate; unmarked still PASS.
+- [x] Commit.
 
 ### Task 14: Small engine items
 
@@ -440,7 +440,7 @@ Engine gate files: `packages/core/src/__tests__/state-rework-gate.flow.test.ts` 
 
 **Interfaces:**
 - Produces: `isTemplateCurrentFocus(text: string): boolean` (trimmed text equals either language's `defaultCurrentFocus` trimmed). Planning materials return `""` and the composer omits the entry when true. Range-selection description gains `Include every line that states or depends on the fact you change.` SKILL.md gains `## Count and story clock` with: `Before revising or continuing, check counts (money, items, people) and the story clock (time of day, days passed) against the last chapter; a change must be stated in the text.`
-- [ ] Implement; run gate; part 3.7 engine tests XPASS → graduate. Run the engine check; commit; push the engine branch.
+- [x] Implement; run gate; part 3.7 engine tests XPASS → graduate. Run the engine check; commit; push the engine branch.
 
 ### Task 15: Effort on overrides (cc)
 
