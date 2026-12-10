@@ -414,7 +414,7 @@ async function runChild<T extends TSchema>(
     }),
     // Spec C2: once the final submit is accepted, end the child before its reply
     // is written, so it cannot make a closing request; the run is already done.
-    afterCall: () => { if (session.hasSubmitted) child?.finish(); },
+    afterCall: async () => { if (session.hasSubmitted) await child?.finish(); },
   });
   hooks.notify = () => server.notifyToolsChanged();
   try {

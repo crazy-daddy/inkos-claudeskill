@@ -65,8 +65,12 @@ export interface ClaudeRun {
   sendUser(blocks: ReadonlyArray<ClaudeUserBlock>): void;
   end(): void;
   kill(): void;
-  /** Ends the child after an accepted final submit: the run counts as done, not killed. */
-  finish(): void;
+  /**
+   * Ends the child after an accepted final submit: the run counts as done, not
+   * killed. Resolves once the child is ended (after the open message's final
+   * usage arrived, or FINISH_USAGE_WAIT_MS passed).
+   */
+  finish(): Promise<void>;
   readonly done: Promise<ClaudeRunResult>;
 }
 
@@ -203,6 +207,9 @@ function addRawUsage(sum: Record<string, unknown> | undefined, raw: unknown): Re
   return next;
 }
 
+/** How long finish() waits for the open message's message_delta (its final output count) before it ends the child anyway. */
+export const FINISH_USAGE_WAIT_MS = 1500;
+
 /** Stream-json state of one `claude -p` child: text, usage and results. */
 class ClaudeStreamState {
   text = "";
@@ -213,11 +220,49 @@ class ClaudeStreamState {
   last?: { isError: boolean; apiError?: string; apiErrorStatus?: number; resultText?: string };
   readonly messageUsage = new Map<string, ClaudeUsage>();
   readonly messageRawUsage = new Map<string, Record<string, unknown>>();
+  /** The message the API is streaming now (from its message_start partial event). */
+  openMessage?: string;
+  /** Messages whose message_delta arrived: their usage is final. */
+  readonly finalUsage = new Set<string>();
+  /** Called when the open message's usage becomes final. */
+  onFinalUsage?: () => void;
+
+  /**
+   * Partial events: an assistant line carries the usage of its message_start
+   * (output counted at that moment, a few tokens); the message's message_delta
+   * carries its final usage. A run that ends with a result line takes its usage
+   * from that line; one ended after its final submit has no result, so it needs these.
+   */
+  streamEvent(inner: Record<string, unknown>): void {
+    if (inner.type === "message_start") {
+      const message = (inner.message ?? {}) as { id?: string; usage?: unknown };
+      if (typeof message.id !== "string") return;
+      this.openMessage = message.id;
+      if (isRecord(message.usage) && !this.messageUsage.has(message.id)) {
+        this.messageUsage.set(message.id, usageFrom(message.usage));
+        this.messageRawUsage.set(message.id, message.usage);
+      }
+      return;
+    }
+    if (inner.type !== "message_delta" || this.openMessage === undefined || !isRecord(inner.usage)) return;
+    const id = this.openMessage;
+    // message_delta usage counts are cumulative for the message: they replace, not add.
+    const raw = { ...(this.messageRawUsage.get(id) ?? {}), ...inner.usage };
+    this.messageRawUsage.set(id, raw);
+    this.messageUsage.set(id, usageFrom(raw));
+    this.finalUsage.add(id);
+    this.onFinalUsage?.();
+  }
+
+  /** True when a message is open and its final usage has not arrived yet. */
+  awaitingFinalUsage(): boolean {
+    return this.openMessage !== undefined && !this.finalUsage.has(this.openMessage);
+  }
 
   assistant(event: Record<string, unknown>, events: ClaudeRunEvents): void {
     const message = (event.message ?? {}) as { id?: string; content?: unknown[]; usage?: unknown };
     const id = message.id ?? "";
-    if (message.usage) {
+    if (message.usage && !this.finalUsage.has(id)) {
       this.messageUsage.set(id, usageFrom(message.usage));
       if (typeof message.usage === "object") this.messageRawUsage.set(id, message.usage as Record<string, unknown>);
     }
@@ -355,12 +400,33 @@ function recordRun(control: RunControl, usage: ClaudeRunResult["usage"], ok: boo
 
 /**
  * Spec C2: after an accepted final submit, end the child before the tool
- * result is written (the tool server calls this first), so it cannot make
+ * result is written (the tool server awaits this first), so it cannot make
  * another request: the real CLI starts its next request right after it takes
  * a result. The run counts as done, not killed.
+ *
+ * The submit's message is usually still open then: the CLI runs a tool as
+ * soon as its block is complete, before the API's message_delta with the
+ * message's final output count. The child cannot act while its tool call is
+ * unanswered, so wait for that count (at most FINISH_USAGE_WAIT_MS) first.
  */
-function requestFinish(control: RunControl): void {
-  endFinished(control);
+function requestFinish(control: RunControl): Promise<void> {
+  const { state } = control;
+  if (control.finished || !state.awaitingFinalUsage()) {
+    endFinished(control);
+    return Promise.resolve();
+  }
+  return new Promise((resolve) => {
+    const end = () => {
+      clearTimeout(timer);
+      state.onFinalUsage = undefined;
+      control.child.off("close", end);
+      endFinished(control);
+      resolve();
+    };
+    const timer = setTimeout(end, FINISH_USAGE_WAIT_MS);
+    state.onFinalUsage = () => { if (!state.awaitingFinalUsage()) end(); };
+    control.child.once("close", end);
+  });
 }
 
 function endFinished(control: RunControl): void {
@@ -382,6 +448,7 @@ function handleEvent(control: RunControl, event: Record<string, unknown>): void 
     return;
   }
   if (event.type === "stream_event") {
+    if (isRecord(event.event)) state.streamEvent(event.event);
     const delta = (event.event as { delta?: { type?: string; text?: string } } | undefined)?.delta;
     if (delta?.type === "text_delta" && typeof delta.text === "string") events.onTextDelta?.(delta.text);
     return;
@@ -443,7 +510,7 @@ function settle(control: RunControl, scratch: string, signal: AbortSignal | unde
 function refusedRun(error: unknown): ClaudeRun {
   const done = Promise.reject(error);
   done.catch(() => undefined); // the caller awaits `done`; avoid an unhandled rejection before it does
-  return { sendUser: () => undefined, end: () => undefined, kill: () => undefined, finish: () => undefined, done };
+  return { sendUser: () => undefined, end: () => undefined, kill: () => undefined, finish: () => Promise.resolve(), done };
 }
 
 const ZERO_RUN: ClaudeRunResult = { text: "", usage: ZERO_USAGE, isError: true, exitCode: null };
@@ -455,10 +522,10 @@ const ZERO_RUN: ClaudeRunResult = { text: "", usage: ZERO_USAGE, isError: true, 
 export function startClaude(input: ClaudeRunInput, events: ClaudeRunEvents): ClaudeRun {
   const record = bindClaudeRunRecorder();
   const step = input.allowedTools?.[0] === undefined ? "text" : bareToolName(input.allowedTools[0]);
-  const queued: Array<(run: ClaudeRun) => void> = [];
+  const queued: Array<(run: ClaudeRun) => unknown> = [];
   let live: ClaudeRun | undefined;
   let killed = false;
-  const later = (action: (run: ClaudeRun) => void) => { if (live) action(live); else queued.push(action); };
+  const later = (action: (run: ClaudeRun) => unknown) => { if (live) action(live); else queued.push(action); };
   const done = checkSubscriptionLogin().then(() => {
     if (killed || input.signal?.aborted) {
       record({ step, model: input.model, usage: ZERO_USAGE, ok: false, longestSilenceMs: 0 });
@@ -477,7 +544,7 @@ export function startClaude(input: ClaudeRunInput, events: ClaudeRunEvents): Cla
     sendUser: (blocks) => later((run) => run.sendUser(blocks)),
     end: () => later((run) => run.end()),
     kill: () => { killed = true; live?.kill(); },
-    finish: () => later((run) => run.finish()),
+    finish: () => live ? live.finish() : new Promise<void>((resolve) => later((run) => run.finish().then(resolve))),
     done,
   };
 }

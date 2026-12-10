@@ -58,7 +58,7 @@ describe("part 4: child env cache tier", () => {
 
 const TOOL = "submit_gate_result";
 const VALID = { answer: "settled" };
-const MESSAGE_USAGE = { input: 100, output: 20 }; // per assistant message in fixtures/fake-claude.mjs
+const MESSAGE_USAGE = { input: 100, output: 50 }; // per message in fixtures/fake-claude.mjs: message_start input, message_delta (final) output
 
 function client(): LLMClient {
   return createLLMClient({
