@@ -1,0 +1,32 @@
+import { spawnSync } from "node:child_process";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+const testDir = dirname(fileURLToPath(import.meta.url));
+const cliEntry = resolve(testDir, "..", "..", "dist", "index.js");
+
+describe("config set-model state-validator", () => {
+  let root: string;
+  beforeAll(async () => { root = await mkdtemp(join(tmpdir(), "inkos-validator-key-")); });
+  afterAll(async () => { await rm(root, { recursive: true, force: true }); });
+
+  function run(args: string[]) {
+    const result = spawnSync("node", [cliEntry, ...args], {
+      cwd: root, encoding: "utf-8", timeout: 30_000,
+      env: { ...Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith("INKOS_"))), HOME: root },
+    });
+    return { code: result.status ?? -1, stdout: result.stdout ?? "" };
+  }
+
+  it("accepts the state-validator key and show-models lists it", () => {
+    run(["init"]);
+    const set = run(["config", "set-model", "state-validator", "vx"]);
+    const shown = run(["config", "show-models", "--json"]);
+    let override: unknown;
+    try { override = (JSON.parse(shown.stdout) as { overrides?: Record<string, unknown> }).overrides?.["state-validator"]; } catch { override = undefined; }
+    expect({ code: set.code, override }).toEqual({ code: 0, override: "vx" });
+  });
+});

@@ -12,7 +12,7 @@ import { loadWorkManifest } from "../harness/work-store.js";
 import type { PipelineRunner } from "../pipeline/runner.js";
 import { loadRuntimeStateSnapshot } from "../state/runtime-state-store.js";
 import type { RuntimeStateSnapshot } from "../state/state-reducer.js";
-import { gateAssertions, gateTest, markedGateTest } from "./helpers/gate.js";
+import { gateAssertions, gateTest } from "./helpers/gate.js";
 import { BOOK_ID, STUB_CHAPTER, gateRunner, seedBookAtChapter3, startModelStub, stateFlags, type ModelStub, type StubRequest } from "./helpers/state-flag-book.js";
 import { TOKEN_FIXTURE, captureRolePrompts, openTokenFixture, promptChars, type RolePrompts } from "./helpers/token-fixture.js";
 
@@ -295,11 +295,30 @@ describe("state-flags gate, part 8: one validator key", () => {
       .toEqual({ saved: true, hasFlags: false });
   });
 
-  markedGateTest("part8: revise path", () => {
+  gateTest("part8: revise path", () => {
     gateAssertions(() => {
       expect(revise).toEqual(["validator-x"]);
     });
   });
+
+  it("the old stateValidator key still works alone, and state-validator wins over it", async () => {
+    const stub = await startModelStub();
+    try {
+      const writeModels = async (overrides: Record<string, { model: string }>) => {
+        const root = await tempRoot();
+        await seedBookAtChapter3(root);
+        const start = stub.requests.length;
+        await caught(() => gateRunner(root, stub, overrides).writeNextChapter(BOOK_ID));
+        return validationModels(stub.requests.slice(start));
+      };
+      expect({
+        legacy: await writeModels({ stateValidator: { model: "legacy-x" } }),
+        both: await writeModels({ stateValidator: { model: "legacy-x" }, "state-validator": { model: "validator-x" } }),
+      }).toEqual({ legacy: ["legacy-x"], both: ["validator-x"] });
+    } finally {
+      await stub.close();
+    }
+  }, 120_000);
 });
 
 describe("state-flags gate, part 4a: revise", () => {

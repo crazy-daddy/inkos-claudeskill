@@ -393,7 +393,9 @@ export class PipelineRunner {
 
 
   private resolveOverride(agentName: string): { model: string; client: LLMClient } {
-    const override = this.config.modelOverrides?.[agentName];
+    // "stateValidator" is the revise path's old key; "state-validator" wins when both are set.
+    const override = this.config.modelOverrides?.[agentName]
+      ?? (agentName === "state-validator" ? this.config.modelOverrides?.["stateValidator"] : undefined);
     if (!override) {
       return { model: this.config.model, client: this.config.client };
     }
@@ -1075,7 +1077,7 @@ export class PipelineRunner {
       const changed = revisedContent !== content;
       const revisedCount = countChapterLength(revisedContent, lengthSpec.countingMode);
       const writer = new WriterAgent(this.agentCtxFor("writer", bookId));
-      const stateValidator = new StateValidatorAgent(this.agentCtxFor("stateValidator", bookId));
+      const stateValidator = new StateValidatorAgent(this.agentCtxFor("state-validator", bookId));
       const settled = await settleRevisedChapter({writer,validator:stateValidator,book,bookDir,chapterNumber:targetChapter,title:chapterMeta.title,
         storedContent:content,revisedContent,mode,changedRanges:reviseOutput.changedRanges,controlInput:reviseControlInput,baselineSnapshot,
         oldState:baselineState,oldHooks:baselineHooks,authorityContext,language,logger:this.config.logger,
