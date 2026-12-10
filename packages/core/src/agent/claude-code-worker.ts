@@ -21,7 +21,7 @@ import {
   type LLMClient,
   type LLMMessage,
 } from "../llm/provider.js";
-import { claudeCodeIdleTimeoutMs } from "../llm/claude-code/client.js";
+import { claudeCodeEffort, claudeCodeIdleTimeoutMs } from "../llm/claude-code/client.js";
 import { CLAUDE_CODE_MAX_OUTPUT_TOKENS } from "../llm/claude-code/constants.js";
 import { claudeCodeUsageLimitError, isClaudeCodeUsageLimit } from "../llm/claude-code/text-transport.js";
 import { TextModelCall } from "../llm/text-call-evidence.js";
@@ -400,6 +400,12 @@ function assertPromptFits(client: LLMClient, modelId: string, prompt: WorkerProm
   });
 }
 
+/** The step's `--effort` (a role override's or `llm.effort`), when set. */
+function effortOf(client: LLMClient): { effort?: string } {
+  const effort = claudeCodeEffort(client.defaults.extra);
+  return effort ? { effort } : {};
+}
+
 /** Runs the child against a fresh tool server and returns its final result. */
 async function runChild<T extends TSchema>(
   setup: WorkerRunSetup<T>, prompt: WorkerPrompt, hooks: RunHooks, run: { maxOutputTokens?: number; signal: AbortSignal },
@@ -422,6 +428,7 @@ async function runChild<T extends TSchema>(
       model: setup.modelId, systemPrompt: prompt.systemPrompt, userContent: prompt.userContent, mcpUrl: server.url,
       allowedTools: session.permittedTools(),
       ...(run.maxOutputTokens !== undefined ? { maxOutputTokens: run.maxOutputTokens } : {}),
+      ...effortOf(setup.client),
       signal: run.signal,
     }, {
       onAssistantBlock: (messageId, block) => session.onAssistantBlock(messageId, block),

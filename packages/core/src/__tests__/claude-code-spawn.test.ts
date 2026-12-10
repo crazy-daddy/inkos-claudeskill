@@ -52,6 +52,15 @@ describe("startClaude / runClaude", () => {
     expect(invocation!.argv).not.toContain("--mcp-config");
   });
 
+  it("passes --effort when the run has one", async () => {
+    const logPath = await install([{ responses: [{ text: "hi" }] }, { responses: [{ text: "hi" }] }]);
+    await runClaude({ ...TEXT_INPUT, effort: "low" });
+    await runClaude(TEXT_INPUT);
+    const [withEffort, without] = readFakeLog(logPath);
+    expect(argValue(withEffort!.argv, "--effort")).toBe("low");
+    expect(without!.argv).not.toContain("--effort");
+  });
+
   it("spawn: the system prompt goes in a file", async () => {
     const logPath = await install([{ responses: [{ text: "hi" }] }]);
     const systemPrompt = "Line one.\nLine two: 写下一章.";

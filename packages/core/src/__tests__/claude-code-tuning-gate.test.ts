@@ -8,17 +8,17 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Type } from "@sinclair/typebox";
-import { afterEach, describe, expect, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { BaseAgent } from "../agents/base.js";
 import { CLAUDE_CODE_PLACEHOLDER_BASE_URL } from "../llm/claude-code/constants.js";
 import { createLLMClient } from "../llm/provider.js";
-import type { LLMConfig } from "../models/project.js";
+import { AgentLLMOverrideSchema, LLMConfigSchema, type LLMConfig } from "../models/project.js";
 import { PipelineRunner } from "../pipeline/runner.js";
 import type { Logger } from "../utils/logger.js";
 import { argValue, installFakeClaude, readFakeLog } from "./helpers/fake-claude.js";
 import { ContinuityAuditor } from "../agents/continuity.js";
 import { StateValidatorAgent } from "../agents/state-validator.js";
-import { gateAssertions, gateTest, markedGateTest } from "./helpers/gate.js";
+import { gateAssertions, gateTest } from "./helpers/gate.js";
 
 const REPO = join(import.meta.dirname, "..", "..", "..", "..");
 const dirs: string[] = [];
@@ -124,13 +124,13 @@ function quietLogger(warnings: string[]): Logger {
 }
 
 /** Runs the probe as `roles` on a claude-code runner with `overrides`; the fake's argv per run, in order. */
-async function claudeCodeArgv(overrides: Record<string, unknown>, roles: string[]): Promise<string[][]> {
+async function claudeCodeArgv(overrides: Record<string, unknown>, roles: string[], llm: Partial<LLMConfig> = {}): Promise<string[][]> {
   const dir = await tempDir();
   const fake = await installFakeClaude(dir, [{ when: { tool: "submit_probe" }, responses: [{ toolCalls: [{ name: "submit_probe", args: { ok: true } }] }] }]);
   const saved = Object.fromEntries(Object.keys(fake.env).map((key) => [key, process.env[key]]));
   Object.assign(process.env, fake.env);
   restores.push(() => { for (const [key, value] of Object.entries(saved)) { if (value === undefined) delete process.env[key]; else process.env[key] = value; } });
-  const config = { provider: "claude-code", service: "custom", configSource: "env", model: "opus", baseUrl: CLAUDE_CODE_PLACEHOLDER_BASE_URL, apiKey: "", apiFormat: "chat", stream: true, thinkingBudget: 0 } as LLMConfig;
+  const config = { provider: "claude-code", service: "custom", configSource: "env", model: "opus", baseUrl: CLAUDE_CODE_PLACEHOLDER_BASE_URL, apiKey: "", apiFormat: "chat", stream: true, thinkingBudget: 0, ...llm } as LLMConfig;
   const runner = new PipelineRunner({ projectRoot: dir, client: createLLMClient(config), model: "opus", defaultLLMConfig: config, modelOverrides: overrides as never });
   for (const role of roles) await probeAs(runner, role);
   return readFakeLog(fake.logPath).map((inv) => inv.argv);
@@ -168,7 +168,7 @@ describe("review cycle gate, part 3.4: effort per role", () => {
   // `claude` receives `--effort high` for the auditor and no `--effort` for the
   // writer; on an HTTP project the same config warns and sends nothing extra.
   // (Dropped with the effort part if the first task finds `--effort` ineffective.)"
-  markedGateTest("w3p4: --effort high for the auditor only", async () => {
+  gateTest("w3p4: --effort high for the auditor only", async () => {
     const [auditor, writer] = await claudeCodeArgv({ auditor: { effort: "high" } }, ["auditor", "writer"]);
     const seen = { auditor: argValue(auditor ?? [], "--effort") ?? null, writerHasEffort: (writer ?? ["--effort"]).includes("--effort") };
     gateAssertions(() => {
@@ -176,7 +176,7 @@ describe("review cycle gate, part 3.4: effort per role", () => {
     });
   }, 60_000);
 
-  markedGateTest("w3p4: HTTP warns once and sends nothing extra", async () => {
+  gateTest("w3p4: HTTP warns once and sends nothing extra", async () => {
     const plain = await httpRun({});
     const withEffort = await httpRun({ auditor: { effort: "high" } });
     const seen = {
@@ -186,5 +186,21 @@ describe("review cycle gate, part 3.4: effort per role", () => {
     gateAssertions(() => {
       expect(seen).toEqual({ warnings: 1, sameRequests: true });
     });
+  }, 60_000);
+});
+
+describe("effort settings (plan Tasks 15-16)", () => {
+  it("an override may set only an effort; it needs a model or an effort, and a model with baseUrl", () => {
+    expect(AgentLLMOverrideSchema.safeParse({ effort: "high" }).success).toBe(true);
+    expect(AgentLLMOverrideSchema.safeParse({ model: "sonnet", effort: "max" }).success).toBe(true);
+    expect(AgentLLMOverrideSchema.safeParse({}).success).toBe(false);
+    expect(AgentLLMOverrideSchema.safeParse({ effort: "high", baseUrl: "http://127.0.0.1:1/v1" }).success).toBe(false);
+    expect(AgentLLMOverrideSchema.safeParse({ effort: "huge" }).success).toBe(false);
+    expect(LLMConfigSchema.shape.effort.safeParse("low").success).toBe(true);
+  });
+
+  it("llm.effort reaches every claude-code step unless an override sets its own", async () => {
+    const argv = await claudeCodeArgv({ auditor: { effort: "high" }, writer: { model: "sonnet" } }, ["planner", "auditor", "writer"], { effort: "low" });
+    expect(argv.map((args) => argValue(args, "--effort"))).toEqual(["low", "high", "low"]);
   }, 60_000);
 });

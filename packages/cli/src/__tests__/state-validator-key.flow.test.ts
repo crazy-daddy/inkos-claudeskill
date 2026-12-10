@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -40,5 +40,13 @@ describe("config set-model state-validator", () => {
       follows: shown.some((line) => line.includes("settler → as writer")),
       notDefault: !(shown.find((line) => line.startsWith("Using default:")) ?? "").includes("settler"),
     }).toEqual({ code: 0, selection: true, follows: true, notDefault: true });
+  });
+
+  it("show-models prints an override's effort", async () => {
+    const path = join(root, "inkos.json");
+    const config = JSON.parse(await readFile(path, "utf-8")) as { modelOverrides?: Record<string, unknown> };
+    await writeFile(path, JSON.stringify({ ...config, modelOverrides: { ...config.modelOverrides, auditor: { effort: "high" } } }, null, 2));
+    const shown = run(["config", "show-models"]).stdout.split("\n");
+    expect(shown.find((line) => line.includes("auditor →")) ?? "").toContain("effort high");
   });
 });

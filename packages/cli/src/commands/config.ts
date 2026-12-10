@@ -270,7 +270,7 @@ configCommand
         return;
       }
 
-      log(`Default model: ${defaultModel}\n`);
+      log(`Default model: ${defaultModel}${typeof config.llm?.effort === "string" ? ` (effort ${config.llm.effort})` : ""}\n`);
       if (Object.keys(overrides).length === 0) {
         log("No agent-specific overrides. All agents use the default model.");
         return;
@@ -281,9 +281,10 @@ configCommand
           log(`  ${agent} → ${value}`);
         } else {
           const o = value as Record<string, unknown>;
-          const parts = [o.model as string];
+          const parts = [typeof o.model === "string" ? o.model : `${defaultModel} (project model)`];
           if (o.baseUrl) parts.push(`@ ${o.baseUrl}`);
           if (o.stream === false) parts.push("[no-stream]");
+          if (typeof o.effort === "string") parts.push(`effort ${o.effort}`);
           log(`  ${agent} → ${parts.join(" ")}`);
         }
       }

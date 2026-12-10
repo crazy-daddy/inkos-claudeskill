@@ -28,6 +28,8 @@ export interface ClaudeRunInput {
   readonly mcpUrl?: string;
   readonly allowedTools?: ReadonlyArray<string>;
   readonly maxOutputTokens?: number;
+  /** `claude --effort` level; absent: the CLI's default. */
+  readonly effort?: string;
   readonly signal?: AbortSignal;
 }
 
@@ -117,6 +119,7 @@ function claudeArgs(input: ClaudeRunInput, mcpConfigArg: string | undefined, per
     "--input-format", "stream-json", "--model", input.model, "--system-prompt-file", systemPromptFile,
     "--tools", "", "--strict-mcp-config", "--setting-sources", "", "--disable-slash-commands",
     ...(persist ? [] : ["--no-session-persistence"]),
+    ...(input.effort ? ["--effort", input.effort] : []),
   ];
   if (mcpConfigArg !== undefined) {
     args.push("--mcp-config", mcpConfigArg);

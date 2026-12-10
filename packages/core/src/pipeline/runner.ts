@@ -1,4 +1,5 @@
 import { isStaleClaudeCodeAlias } from "../llm/claude-code/overrides.js";
+import { withClaudeCodeEffort } from "../llm/claude-code/client.js";
 import {withWorkMutationScope} from "../utils/work-mutation-scope.js";
 import {resolveChapterLengthRequest} from '../agents/chapter-length-request.js';
 import {currentExecutionAuthorRequest} from '../harness/execution-evidence.js';
@@ -402,20 +403,42 @@ export class PipelineRunner {
   }
 
 
+  /** Roles already warned that their override's effort is ignored on an HTTP provider. */
+  private readonly effortWarned = new Set<string>();
+
   private resolveOverride(agentName: string): { model: string; client: LLMClient } {
+    const override = this.overrideFor(agentName);
+    const resolved = this.overrideClient(override);
+    const effort = override && typeof override !== "string" ? override.effort : undefined;
+    if (!effort) return resolved;
+    if (resolved.client.provider === "claude-code") return { ...resolved, client: withClaudeCodeEffort(resolved.client, effort) };
+    if (!this.effortWarned.has(agentName)) {
+      this.effortWarned.add(agentName);
+      this.config.logger?.warn(`effort is ignored on HTTP providers (${agentName})`);
+    }
+    return resolved;
+  }
+
+  private overrideFor(agentName: string): string | AgentLLMOverride | undefined {
     // "stateValidator" is the revise path's old key; "state-validator" wins when both are set.
     // "settler" falls back to the writer's override, "reviser-selection" to the reviser's.
     const fallback = OVERRIDE_FALLBACKS[agentName];
     const override = this.config.modelOverrides?.[agentName]
       ?? (agentName === "state-validator" ? this.config.modelOverrides?.["stateValidator"] : undefined)
       ?? (fallback ? this.config.modelOverrides?.[fallback] : undefined);
-    if (!override || isStaleClaudeCodeAlias(override, this.config.client.provider)) {
+    return override && isStaleClaudeCodeAlias(override, this.config.client.provider) ? undefined : override;
+  }
+
+  private overrideClient(override: string | AgentLLMOverride | undefined): { model: string; client: LLMClient } {
+    if (!override) {
       return { model: this.config.model, client: this.config.client };
     }
     if (typeof override === "string") {
       return { model: override, client: withLLMModel(this.config.client, override) };
     }
     // Full override — needs its own client if baseUrl differs
+    // An override with only an effort keeps the project's model.
+    if (!override.model) return { model: this.config.model, client: this.config.client };
     if (!override.baseUrl) {
       return { model: override.model, client: withLLMModel(this.config.client, override.model) };
     }
