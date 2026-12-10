@@ -237,7 +237,9 @@ describe("state rework gate, part 2.1: a note after a repair", () => {
     // severity ignored, the note keeps coming back and the chapter is flagged.
     stub.scriptSettles([{ facts: [A, B] }, { facts: [A2], keepPreissued: [2] }, { facts: [A2, B] }]);
     stub.scriptValidations([
-      [{ subject: "lamp", severity: "blocking" }], [{ subject: "tower", severity: "note" }], [{ subject: "tower", severity: "note" }],
+      // The re-check after the repair lists only what the repair changed, so B is named by
+      // its id in the full proposed list (fact-0: the reducer orders B before A).
+      [{ subject: "lamp", severity: "blocking" }], [{ targetId: "fact-0", severity: "note" }], [{ subject: "tower", severity: "note" }],
     ]);
     await gateRunner(root, stub).writeNextChapter(BOOK_ID);
     entry4 = (await state.loadChapterIndex(BOOK_ID)).find((c) => c.number === 4);
