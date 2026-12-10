@@ -15,7 +15,8 @@ export const RE_REVIEW_PROMPT_ZH = "按已激活的审稿 Skill 和权威上下�
  */
 export function reReviewContext(contextPackage: ContextPackage, memo: { readonly goal: string; readonly body?: string } | undefined): ContextPackage {
   if (memo === undefined || !memo.goal.trim()) return contextPackage;
-  const excerpt = [`goal=${memo.goal}`, memo.body?.trim() ?? ""].filter(Boolean).join(" | ");
+  const body = memo.body?.trim() ?? "";
+  const excerpt = [`goal=${memo.goal}`, body === memo.goal.trim() ? "" : body].filter(Boolean).join(" | ");
   const hasMemo = contextPackage.selectedContext.some((entry) => entry.source === "runtime/chapter_memo");
   return {
     ...contextPackage,
