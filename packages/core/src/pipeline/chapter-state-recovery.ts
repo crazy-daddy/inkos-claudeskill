@@ -96,7 +96,7 @@ export async function reconcileChapterStateAfterReview(
   const lean = await correctionAttempt(params, feedback);
   const corrected = lean && await amendedRepair(params, lean);
   if (corrected) {
-    const check = await validateRetry(params, corrected);
+    const check = await validateRetry(params, corrected, repairRecheck(params));
     if (check.result.kind === "reconciled" || check.validatorFailed) return check.result;
   }
   params.logWarn?.({
@@ -173,9 +173,23 @@ async function correctionAttempt(params: SettlementRetryParams, feedback: string
   }
 }
 
+/**
+ * The re-check context for the lean correction's output: the rejected
+ * projection and the corrections the repair answered (spec wave 2, Q13).
+ * The full retry is validated in full.
+ */
+function repairRecheck(params: SettlementRetryParams): NonNullable<StateValidationAuthorityContext["projection"]>["repair"] {
+  if (!params.failedSnapshot) return undefined;
+  return {
+    rejected: params.failedSnapshot,
+    corrections: params.originalValidation.observations.filter((o) => o.code.startsWith("state-reconciliation:")),
+  };
+}
+
 async function validateRetry(
   params: SettlementRetryParams,
   retryOutput: WriteChapterOutput,
+  repair?: NonNullable<StateValidationAuthorityContext["projection"]>["repair"],
 ): Promise<{ readonly result: SettlementRetryResult; readonly validatorFailed: boolean }> {
   let retryValidation: ValidationResult;
   try {
@@ -187,7 +201,7 @@ async function validateRetry(
       params.oldHooks,
       retryOutput.updatedHooks,
       params.language,
-      withStateProjectionContext(params.authorityContext,params.previousProjection,retryOutput.runtimeStateSnapshot),
+      withStateProjectionContext(params.authorityContext,params.previousProjection,retryOutput.runtimeStateSnapshot,repair),
     );
   } catch (error) {
     if (isStateValidationStopError(error)) throw error;

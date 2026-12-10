@@ -103,13 +103,13 @@ describe("state rework gate, part 2.4: the re-check after a repair", () => {
     });
   });
 
-  markedGateTest("w2p4: contains the original correction", () => {
+  gateTest("w2p4: contains the original correction", () => {
     gateAssertions(() => {
       expect(text.includes("Gate reason 1")).toBe(true);
     });
   });
 
-  markedGateTest("w2p4: omits records passed unchanged", () => {
+  gateTest("w2p4: omits records passed unchanged", () => {
     gateAssertions(() => {
       expect(text.includes('"subject":"tower"')).toBe(false);
     });

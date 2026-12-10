@@ -7,6 +7,7 @@ import { once } from "node:events";
 import { StateValidatorAgent } from "../agents/state-validator.js";
 import { createLLMClient } from "../llm/provider.js";
 import type { CurrentStateFact, HookRecord } from "../models/runtime-state.js";
+import type { Observation } from "../models/observation.js";
 
 describe("validateRuntimeState", () => {
   it("rejects hook rows with non-integer numeric fields", () => {
@@ -137,7 +138,7 @@ describe("StateValidatorAgent projection input (E2)", () => {
   const previous = { currentState: { chapter: 4, facts: [A, B, C] }, hooks: { hooks: [hook("H1", "one"), hook("H2", "two")] } };
   const proposed = { currentState: { chapter: 5, facts: [A, B, { ...C, validUntilChapter: 4 }, D] }, hooks: { hooks: [hook("H1", "one"), hook("H2", "two, advanced")] } };
 
-  async function runValidation(correctionTarget?: string, severity?: "blocking" | "note") {
+  async function runValidation(correctionTarget?: string, severity?: "blocking" | "note", repair?: { rejected: typeof proposed; corrections: Observation[] }) {
     const requests: Array<{ messages: Array<{ role: string; content: string }> }> = [];
     const server = createServer(async (req, res) => {
       const chunks: Buffer[] = [];
@@ -158,7 +159,7 @@ describe("StateValidatorAgent projection input (E2)", () => {
     try {
       const client = createLLMClient({ service: "custom", provider: "openai", configSource: "studio", model: "fixture", apiKey: "fixture", baseUrl: `http://127.0.0.1:${(server.address() as { port: number }).port}/v1`, apiFormat: "chat", stream: false, thinkingBudget: 0 });
       const validator = new StateValidatorAgent({ client, model: "fixture", projectRoot: "/tmp" });
-      const result = await validator.validate("Nina keeps the gallery. The key changes hands.", 5, "", "", "", "", "en", { projection: { previous, proposed } });
+      const result = await validator.validate("Nina keeps the gallery. The key changes hands.", 5, "", "", "", "", "en", { projection: { previous, proposed, ...(repair ? { repair } : {}) } });
       const input = JSON.parse(requests[0]!.messages.find(m => m.role === "user")!.content);
       const system = requests[0]!.messages.find(m => m.role === "system")!.content;
       return { result, input, system };
@@ -217,5 +218,40 @@ describe("buildStateReconciliationFeedback with notes", () => {
     const blocking = { code: "state-reconciliation:fact-0", category: "execution" as const, assessment: "issue" as const, summary: "The lamp is lit.", evidence: [] };
     const feedback = buildStateReconciliationFeedback([blocking, note], "en");
     expect({ blocking: feedback.includes("The lamp is lit."), note: feedback.includes("A small slip.") }).toEqual({ blocking: true, note: false });
+  });
+});
+
+describe("StateValidatorAgent re-check after a repair", () => {
+  const fact = (subject: string, predicate: string, object: string, validFromChapter: number): CurrentStateFact =>
+    ({ subject, predicate, object, validFromChapter, validUntilChapter: null, sourceChapter: validFromChapter });
+  const previous = { currentState: { chapter: 4, facts: [] as CurrentStateFact[] }, hooks: { hooks: [] } };
+  const rejected = { currentState: { chapter: 5, facts: [fact("lamp", "state", "dark", 5), fact("tower", "door", "shut", 5), fact("gate", "state", "open", 5)] }, hooks: { hooks: [] } };
+  const proposed = { currentState: { chapter: 5, facts: [fact("lamp", "state", "lit", 5), fact("tower", "door", "shut", 5)] }, hooks: { hooks: [] } };
+  const correction: Observation = { code: "state-reconciliation:fact-0", category: "execution", assessment: "issue", summary: "The lamp is lit in line 1.", evidence: [],
+    sourceRefs: [{ sourceId: "projection:fact-0", quote: JSON.stringify({ id: "fact-0", kind: "state", active: true, after: rejected.currentState.facts[0] }) }] };
+
+  it("lists only the changed record, the removed one and the original correction, with no unchangedActive", async () => {
+    const requests: Array<{ messages: Array<{ role: string; content: string }> }> = [];
+    const server = createServer(async (req, res) => {
+      const chunks: Buffer[] = [];
+      for await (const chunk of req) chunks.push(chunk as Buffer);
+      requests.push(JSON.parse(Buffer.concat(chunks).toString("utf8")));
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ choices: [{ finish_reason: "tool_calls", message: { tool_calls: [{ id: "c1", type: "function", function: { name: "submit_state_validation", arguments: JSON.stringify({ correctionIds: [], observations: "" }) } }] } }] }));
+    });
+    server.listen(0, "127.0.0.1");
+    await once(server, "listening");
+    try {
+      const client = createLLMClient({ service: "custom", provider: "openai", configSource: "studio", model: "fixture", apiKey: "fixture", baseUrl: `http://127.0.0.1:${(server.address() as { port: number }).port}/v1`, apiFormat: "chat", stream: false, thinkingBudget: 0 });
+      await new StateValidatorAgent({ client, model: "fixture", projectRoot: "/tmp" })
+        .validate("The keeper lit the lamp.", 5, "", "", "", "", "en", { projection: { previous, proposed, repair: { rejected, corrections: [correction] } } });
+      const input = JSON.parse(requests[0]!.messages.find(m => m.role === "user")!.content);
+      expect({ ids: input.targets.map((t: { id: string }) => t.id), removed: input.removedRecords, original: input.originalCorrections, unchanged: "unchangedActive" in input })
+        .toEqual({ ids: ["fact-0"], removed: ["gate / state / from chapter 5"], original: [{ record: "lamp / state / from chapter 5", summary: "The lamp is lit in line 1." }], unchanged: false });
+      expect(JSON.stringify(requests[0]!.messages).includes("This is a re-check after a repair.")).toBe(true);
+    } finally {
+      server.closeAllConnections();
+      await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+    }
   });
 });

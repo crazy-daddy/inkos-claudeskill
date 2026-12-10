@@ -8,7 +8,8 @@ import type { RuntimeStateSnapshot } from '../state/state-reducer.js';
 import { isActiveFact } from '../state/state-projections.js';
 import { isDeepStrictEqual } from 'node:util';
 import { SEVERITY_LINE } from './correction-severity.js';
-import { correctionIdentity, identityLabel } from '../pipeline/record-identity.js';
+import { correctionIdentity, identityLabel, identityOfFact, identityOfHook, sameIdentity, type RecordIdentity } from '../pipeline/record-identity.js';
+import type { CurrentStateFact } from '../models/runtime-state.js';
 
 type ProjectionStates = Pick<RuntimeStateSnapshot,'currentState'|'hooks'>;
 
@@ -65,6 +66,37 @@ export interface StateValidationAuthorityContext {
   readonly projection?: {
     readonly previous: Pick<RuntimeStateSnapshot,'currentState'|'hooks'>;
     readonly proposed: Pick<RuntimeStateSnapshot,'currentState'|'hooks'>;
+    /** A re-check after a repair: the rejected projection and the corrections the repair answered. */
+    readonly repair?: {
+      readonly rejected: Pick<RuntimeStateSnapshot,'currentState'|'hooks'>;
+      readonly corrections: ReadonlyArray<Observation>;
+    };
+  };
+}
+
+const REPAIR_RECHECK = 'This is a re-check after a repair. targets lists only the records the repair changed; originalCorrections are the corrections it answered. Record an original correction again only if the repaired records still do not settle it.';
+
+type Target = ReturnType<typeof projectionTargets>[number];
+
+function targetIdentity(target:Target):RecordIdentity {
+  return target.kind==='hook'?identityOfHook(target.after as {hookId:string}):identityOfFact(target.after as CurrentStateFact);
+}
+
+/**
+ * What the validator reads on a re-check after a repair: the targets the
+ * repair changed or added (ids still index the full proposed list), the
+ * records it removed, and the corrections it answered.
+ */
+function repairTargets(targets:ReadonlyArray<Target>,repair:NonNullable<NonNullable<StateValidationAuthorityContext['projection']>['repair']>) {
+  const rejected=projectionTargets(repair.rejected,repair.rejected);
+  const twin=(target:Target)=>rejected.find(item=>sameIdentity(targetIdentity(item),targetIdentity(target)));
+  return {
+    targets:targets.filter(target=>{const before=twin(target);return !before||!isDeepStrictEqual(before.after,target.after);}),
+    removedRecords:rejected.filter(item=>!targets.some(target=>sameIdentity(targetIdentity(item),targetIdentity(target)))).map(item=>identityLabel(targetIdentity(item))),
+    originalCorrections:repair.corrections.map(correction=>{
+      const identity=correctionIdentity(correction);
+      return {record:identity===undefined||typeof identity==='string'?'chapter':identityLabel(identity),summary:correction.summary};
+    }),
   };
 }
 
@@ -72,8 +104,9 @@ export function withStateProjectionContext(
   authority: StateValidationAuthorityContext | undefined,
   previous?: RuntimeStateSnapshot,
   proposed?: RuntimeStateSnapshot,
+  repair?: NonNullable<StateValidationAuthorityContext['projection']>['repair'],
 ): StateValidationAuthorityContext | undefined {
-  return previous && proposed ? {...authority,projection:{previous,proposed}} : authority;
+  return previous && proposed ? {...authority,projection:{previous,proposed,...(repair?{repair}:{})}} : authority;
 }
 
 /**
@@ -159,7 +192,7 @@ ${chapterContent}`;
   }
 
   private async validateProjection(chapterContent:string,language:'zh'|'en',authority:StateValidationAuthorityContext):Promise<ValidationResult> {
-    const {previous,proposed}=authority.projection!;
+    const {previous,proposed,repair}=authority.projection!;
     const targets=projectionTargets(previous,proposed);
     // State projection represents the prose that exists. Planning documents
     // remain inputs to content review, not requirements to alter its projection.
@@ -186,7 +219,8 @@ ${chapterContent}`;
     };
     const {result}=await this.submitStructured([
       {role:'system',content:`Validate the proposed factual projection, not story craft. Each target has an exact proposed record (after) and its corresponding baseline (before), if any. unchangedActive lists current facts the projection did not change; a correction may target one of them by id when the chapter changes it. Historical state facts remain stored with validUntilChapter; their absence from the active-state display does not mean they were deleted. Baseline facts are established context and do not need to be repeated in this chapter. Check the proposed records against this chapter, including any updates it requires but the proposal omitted. A correction must name the actual affected proposed record and cite source evidence. Compatible paraphrases, internal identifier naming and desired future plot events do not require correction. Do not assume an intention has already happened or been communicated. If earlier source text is unavailable, do not claim it lacks an established fact. Source contradictions or uncertainty that cannot be repaired in the projection go in observations. Record each necessary correction with record_state_correction. Read back the resolved chapter passages and finish with the receipt numbers to keep. Omit withdrawn corrections. Return an empty selection when all proposed facts are accurate. ${SEVERITY_LINE} ${language==='en'?'Respond in English.':'用中文回答。'}`},
-      {role:'user',content:JSON.stringify({chapter:proposed.currentState.chapter,...promptTargets(targets),
+      ...(repair?[{role:'system' as const,content:REPAIR_RECHECK}]:[]),
+      {role:'user',content:JSON.stringify({chapter:proposed.currentState.chapter,...(repair?repairTargets(targets,repair):promptTargets(targets)),
         sources:[...sources].map(([sourceId,text])=>({sourceId,numberedLines:numberReviewSource(text)})),
       })},
     ],{name:'submit_state_validation',label:'Validate proposed records',description:'Identify necessary factual corrections to exact proposed records.',
