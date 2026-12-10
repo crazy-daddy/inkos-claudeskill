@@ -47,7 +47,7 @@ export const reviewCommand = new Command("review")
       else if (rows.length === 0) log("No review observations.");
     } catch (error) {
       if (opts.json) log(JSON.stringify({ error: String(error) }));
-      else logError(`Failed to load review observations: ${error}`);
+      else logError(opts.resolve !== undefined ? `Failed to resolve state flags: ${error}` : `Failed to load review observations: ${error}`);
       process.exit(1);
     }
   });
