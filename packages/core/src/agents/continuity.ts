@@ -37,6 +37,13 @@ export class ContinuityAuditor extends BaseAgent {
       readonly contextPackage: ContextPackage;
       readonly temperature?: number;
       readonly priorFindings?: readonly Observation[];
+      /**
+       * A revise's pre-edit text, for a review that runs before the revision is
+       * saved (so the saved revisions cannot supply the comparison). With
+       * `changedRanges` the host applied the revise as those replacements only,
+       * so the review gets the changed passages, not the whole earlier text.
+       */
+      readonly revision?: { readonly before: string; readonly changedRanges?: ReadonlyArray<{ readonly before: string; readonly after: string }> };
     },
   ): Promise<AuditResult> {
     const isEnglish = options.language === "en";
@@ -74,15 +81,30 @@ export class ContinuityAuditor extends BaseAgent {
         }
       }
     }
+    let hostVerifiedEdit:{scope:'host_verified_ranges';changedPassages:ReadonlyArray<{before:string;after:string}>}|undefined;
+    if(!comparison&&options.revision&&options.revision.before!==chapterContent){
+      const {before,changedRanges}=options.revision;
+      if(changedRanges?.length){
+        hostVerifiedEdit={scope:'host_verified_ranges',changedPassages:changedRanges.map(({before,after})=>({before,after}))};
+      }else{
+        const sourceId=`${primarySourceId}@pre-edit`;
+        sources.set(sourceId,before);
+        comparison={scope:'parent_revision',sourceId,
+          before:{revisionId:'pre-edit',checksum:chapterReviewContentHash(before,chapterNumber)},
+          after:{revisionId:'post-edit',checksum:chapterReviewContentHash(chapterContent,chapterNumber)},
+          changedRegion:changedSourceRegion(before,chapterContent)};
+      }
+    }
     const prior = options.priorFindings ?? [];
     const requiredChecks = new Map(prior.map(finding => [finding.code, finding.reviewQuestion ?? finding.summary]));
-    const userPrompt = JSON.stringify({ chapterNumber,comparison,
+    const userPrompt = JSON.stringify({ chapterNumber,comparison,...(hostVerifiedEdit?{revisionEdit:hostVerifiedEdit}:{}),
       ...(prior.length ? {previousFindings:prior.map(({code,summary,sourceRefs})=>({code,summary,sourceRefs}))} : {}), sources: [...sources].map(([sourceId, content]) => ({ sourceId, numberedLines: numberReviewSource(content) })) });
 
     const { result, usage } = await this.submitSourcedReview(
       [
         { role: "system", content: systemPrompt },
         ...(comparison?[{role:'system' as const,content:'Separately check the actual before/current changes against the author-authorized revision region. Classify verified changes outside that region as scope and cite both versions. Classify ordinary content findings as quality and tool/external-operation claims as execution. Missing comparison evidence is unavailable, not a scope violation. A narrow edit request does not narrow a separately requested whole-chapter review.'}]:[]),
+        ...(hostVerifiedEdit?[{role:'system' as const,content:'revisionEdit lists the passages this revision replaced, before and after. The host applied the revision as exactly these replacements and verified that all other text is byte-identical to the pre-edit chapter, so do not report unchanged-text or scope concerns. Check that each replacement reads correctly in its surrounding text.'}]:[]),
         ...(prior.length ? [{role:"system" as const,content:"Use the supplied finding codes for the required checks. Cite the current chapter for each substantive disposition. Use unavailable when the current sources do not settle a check."}] : []),
         { role: "user", content: userPrompt },
       ],

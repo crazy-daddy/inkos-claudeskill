@@ -21,6 +21,12 @@ export const ChapterMetaSchema = z.object({
     completionTokens: z.number().int(),
     totalTokens: z.number().int(),
   }).strict().optional(),
+  /** Usage of all revises of this chapter, summed; `tokenUsage` stays the cost of writing it. */
+  revisionTokenUsage: z.object({
+    promptTokens: z.number().int(),
+    completionTokens: z.number().int(),
+    totalTokens: z.number().int(),
+  }).strict().optional(),
 }).strict();
 
 export type ChapterMeta = z.infer<typeof ChapterMetaSchema>;

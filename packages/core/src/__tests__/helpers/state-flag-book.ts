@@ -38,6 +38,8 @@ export interface ModelStub {
   settleFacts(subjects: string[]): void;
   disputeValidations(count: number): void;
   reviewObservation(code: string | null): void;
+  /** Every later answer reports this usage (off by default). */
+  reportUsage(usage: { prompt_tokens: number; completion_tokens: number; total_tokens: number } | null): void;
   close(): Promise<void>;
 }
 
@@ -85,6 +87,7 @@ export async function startModelStub(): Promise<ModelStub> {
   let reasonCount = 0;
   let reviewCode: string | null = null;
   let callSeq = 0;
+  let usage: { prompt_tokens: number; completion_tokens: number; total_tokens: number } | null = null;
   const reply = (body: Body): unknown => {
     const names = (body.tools ?? []).map((t) => t.function.name);
     const submit = names.find((n) => n.startsWith("submit_")) ?? names[0] ?? "text";
@@ -145,7 +148,7 @@ export async function startModelStub(): Promise<ModelStub> {
       default:
         calls = [call(submit, OTHER_ANSWERS[submit] ?? {})];
     }
-    return { choices: [{ finish_reason: "tool_calls", message: { role: "assistant", content: null, tool_calls: calls } }] };
+    return { choices: [{ finish_reason: "tool_calls", message: { role: "assistant", content: null, tool_calls: calls } }], ...(usage ? { usage } : {}) };
   };
   const server = createServer(async (req: IncomingMessage, res: ServerResponse) => {
     const chunks: Buffer[] = [];
@@ -162,6 +165,7 @@ export async function startModelStub(): Promise<ModelStub> {
     settleFacts: (list) => { subjects = [...list]; },
     disputeValidations: (count) => { disputes = count; },
     reviewObservation: (code) => { reviewCode = code; },
+    reportUsage: (value) => { usage = value; },
     close: async () => {
       server.closeAllConnections();
       await new Promise<void>((resolve) => server.close(() => resolve()));
