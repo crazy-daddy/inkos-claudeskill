@@ -5,16 +5,19 @@
 
 ## For the operator
 
-### Plan written (2026-12-11)
+### Wave 1 built (2026-12-11)
 
-- **This plan builds:** two waves. Wave 1 (4 tasks): the goal gate, `composeStyleGuide`, the guide at `book create`, and the refresh plus the `style import` backup in the engine (no CLI command yet). Wave 2 (planned after wave 1): `inkos style refresh`, draft recovery, the writer/settler filter, the writer line, voice drift in review, the skill texts and the German wiring.
-- **Goal gate:** 4 parts. G-1 and G-2 check one fixed sentence of the outline instead of "a line of `style-guide-outline.md`" (the file does not exist yet when the gate is written). G-4 sends `voice-drift` and `voice-drift-2` (see Questions). Otherwise no part differs.
-- **Deviations:**
-  - Found: the spec says references of `inkos-long-writing` load only on demand. They don't: every writer, auditor and reviser call searches all files of that skill against its prompt. I put a test outline there and it showed up in the draft and review requests. Fix: put the outline in a new skill, `inkos-style-guide`, that only the style-guide call activates (tested the same way: no leak). The goal check still holds: no other request carries the outline.
-  - Found: a review cannot report the same code twice (a second `voice-drift` replaces the first), so "two voice-drift findings" can't happen. A model that wants two writes `voice-drift-2`. Fix: treat every code starting with `voice-drift` as voice drift, keep the first, and save it as `voice-drift`.
-- **Assumptions checked:** 5 of 7 held (word count, staging files, capability binding, the long-writing skill reaching the auditor, the German file not on the base yet). The compaction row and the German merge row need the build.
-- **Questions:** answered 18:06 UTC (both recommended; see Rulings).
-- **Next:** start `harness:build` with this plan's path.
+- **Works now:** creating a new book (`inkos book create`) also writes `story/style_guide.md` in a fixed seven-part outline (narrator, register, voices, rhythm, callbacks, self-check, exemplars), from the brief, rules and cast; one extra model call, two at most. If it fails, the book is still created and a warning says to refresh the guide later. The refresh from chosen chapters exists in the engine, but has no command yet (wave 2).
+- **Goal gate:** 2 of 4 parts green (G-1 new book gets a guide; G-3 refresh a/a2/b). G-2 (guide sent once to the writer, never to the settler) and G-4 (voice drift is only an observation) close in wave 2, as does G-3 (c), the CLI check. G-1 checks every heading, the brief, a roles line, a rules line, the outline and "provisional" in the one request, as the spec says; G-3 checks the backup, the chapters in the request, and that a made-up exemplar fails with the guide left untouched.
+- **Decide:**
+  1. Merge order for the trial run (your "both together" ask): recommended, wave 2 starts by merging the German branch (PR 5) into this branch, then wires the German setting into the guide. Note: this branch sits on the token-usage branch, which master doesn't have yet, so merging the two brings those token-usage changes along; a trial merge conflicts in two files this wave didn't touch. The alternative is to rebase this work onto master instead, which leaves the token-usage changes out.
+- **Approve:** nothing
+- **Confirm:**
+  1. The warning texts at book creation and refresh (over the length cap, guide not written) use English for English books and Chinese for every other language, so a German book gets the Chinese warning until wave 2's German wiring.
+  2. One older chat-front-end test now answers the extra guide request; it gained a check that the guide is written and lost nothing.
+- **Blocked:** nothing
+- **Review:** ready after fixes (1 major fixed: a guide backup could be skipped silently; minors fixed); the review checked 8 mechanisms and found 3 of them itself.
+- **Next:** start `harness:plan` with this plan's path, after answering Decide and Confirm.
 
 ## Rulings
 
@@ -297,16 +300,20 @@ Checked 2026-12-11 on `ea941ca` (= `e4550c2` plus the spec):
   - `packages/core/src/agents/style-guide.ts`: `STYLE_GUIDE_SKILL_ID = "inkos-style-guide"`
   - `packages/core/src/agents/style-guide.ts`: `unquotedExemplars(guide: string, chapters: string): string[]`
   - `packages/core/src/agents/style-guide.ts`: `composeStyleGuide(input: { client: LLMClient; model: string; projectRoot: string; language?: "zh" | "en"; signal?: AbortSignal; activeSkills?: ReadonlyArray<ActivatedSkillGuidance>; source: { kind: "foundation"; foundation: string } | { kind: "chapters"; chapters: string; currentGuide?: string } }): Promise<{ guide: string; overCap: boolean }>` (all five exported from `packages/core/src/index.ts`)
-  - `packages/core/skills/inkos-style-guide/SKILL.md`: the outline skill; holds `OUTLINE_LINE` verbatim
+  - `packages/core/skills/inkos-style-guide/SKILL.md`: `name: inkos-style-guide` (outline skill; holds OUTLINE_LINE verbatim)
   - `packages/core/src/pipeline/runner.ts`: `InitBookOptions.skipStyleGuide?: boolean`
+  - `packages/core/src/pipeline/runner.ts`: `function ignoreMissing<T>(fallback: T): (error: unknown) => T` (module-private)
+  - `packages/core/src/pipeline/runner.ts`: `function readFileIfPresent(path: string): Promise<string | undefined>` (module-private)
+  - `packages/core/src/pipeline/runner.ts`: `private async writeFoundationStyleGuide(book: BookConfig, stagingBookDir: string, options: InitBookOptions, stageLanguage: LengthLanguage): Promise<void>`
   - `packages/core/src/pipeline/runner.ts`: `private async styleGuideFoundationText(storyDir: string): Promise<string>`
   - `packages/core/src/pipeline/runner.ts`: `private async composeFoundationStyleGuide(book: BookConfig, storyDir: string): Promise<string | undefined>`
   - `packages/core/src/pipeline/runner.ts`: `async refreshStyleGuide(bookId: string, chapters: ReadonlyArray<number>): Promise<{ guide: string; backupPath?: string }>`
   - `packages/core/src/pipeline/runner.ts`: `private async backupStyleGuide(bookId: string): Promise<string | undefined>` (writes `<projectRoot>/.inkos/style-guide-backups/<bookId>/<ISO time, : and . as ->.md`)
   - `packages/core/src/pipeline/runner.ts`: `private async writeStyleGuide(bookId: string, guide: string): Promise<void>`
   - `packages/core/src/pipeline/runner.ts`: `private warnStyleGuideOverCap(language: "zh" | "en", guide: string): void`
-  - `packages/core/src/harness/tools/longform-production.ts`: `createRefreshStyleGuideTool(pipeline: PipelineRunner, activeBookId: string, options?: LongformToolOptions): AgentTool<typeof RefreshStyleGuideParams>` (exported from `packages/core/src/harness/index.ts`; tool name `refresh_style_guide`; details `{ kind: "style_guide_refreshed", workId, bookId, chapters, guidePath: "story/style_guide.md", backupPath?, guideLength }`; `RefreshStyleGuideParams` is not exported)
-  - Error codes: `STYLE_GUIDE_SHAPE`, `STYLE_GUIDE_EXEMPLAR_UNQUOTED`, `STYLE_GUIDE_CHAPTERS_TOO_MANY`, `STYLE_GUIDE_CHAPTERS_MISSING`
+  - `packages/core/src/harness/tools/longform-production.ts`: `createRefreshStyleGuideTool(pipeline: PipelineRunner, activeBookId: string, options?: LongformToolOptions): AgentTool<typeof RefreshStyleGuideParams>` (exported from `packages/core/src/harness/index.ts`; tool name `refresh_style_guide`; details `{ kind: "style_guide_refreshed", workId, bookId, chapters, guidePath: "story/style_guide.md", backupPath?, guideLength, skillIds }`; `RefreshStyleGuideParams` is not exported)
+  - `packages/core/src/agents/style-guide.ts`: `STYLE_GUIDE_SHAPE`, `STYLE_GUIDE_EXEMPLAR_UNQUOTED` (error codes thrown by composeStyleGuide)
+  - `packages/core/src/pipeline/runner.ts`: `STYLE_GUIDE_CHAPTERS_TOO_MANY`, `STYLE_GUIDE_CHAPTERS_MISSING` (error codes thrown by refreshStyleGuide)
   - `packages/core/src/__tests__/helpers/state-flag-book.ts`: `ModelStub.scriptText(replies: ReadonlyArray<string>): void`
   - `packages/core/src/__tests__/helpers/state-flag-book.ts`: `ModelStub.reviewFindings(list: ReadonlyArray<{ code: string; assessment: "issue" | "observation"; repairScope?: "local" | "structural" }> | null): void`
   - `packages/core/src/__tests__/helpers/state-flag-book.ts`: `seedBookAtChapter3(root: string, options?: { pendingChapter4?: boolean; facts?: …; styleGuide?: string })`
@@ -320,7 +327,9 @@ Checked 2026-12-11 on `ea941ca` (= `e4550c2` plus the spec):
 - **Mechanisms**:
   - `packages/core/src/index.ts` edited to export the five new names (the task said "exported from the core index"; the file is not on its Files line).
   - Private helpers in `style-guide.ts`: `normaliseQuote`, `composePrompts`, `checkGuide`, `codedError`, type `ComposeSource` (function-size rule).
-  - The quote check runs only after the shape check passes, so one retry message never lists both kinds.
+  - The quote check runs whenever an `## Exemplars` heading is present (fixed after the wave review), so one retry names shape and quote problems together; `## Chapter <n>` header lines split the chapters and a quote must sit inside one chapter (found by the review).
+  - Module helpers `ignoreMissing` and `readFileIfPresent` in `runner.ts`: guide reads treat only ENOENT as "no guide" and rethrow the rest, so a backup is never skipped silently (found by the review, major).
+  - `skillIds` in the `style_guide_refreshed` details, copied from `createGenerateStyleGuideTool` (found by the review, internal).
   - `unquotedExemplars` returns `["(no exemplar)"]` also when the Exemplars heading is missing; the zh length failure line reads `length <n> chars, cap <cap>`; the zh prompt wording is the builder's translation.
   - The over-cap warning recomputes the count with `countChapterLength` (compose returns only `overCap`); warnings use `book.language`, non-`en` as zh.
   - `writeStyleGuide` and `warnStyleGuideOverCap` shared by refresh, `generateStyleGuide` and `composeFoundationStyleGuide`.
