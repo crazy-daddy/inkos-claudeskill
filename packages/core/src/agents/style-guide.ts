@@ -82,8 +82,11 @@ export function unquotedExemplars(guide: string, chapters: string): string[] {
   }
   flush();
   if (paragraphs.length === 0) return ["(no exemplar)"];
-  const haystack = normaliseQuote(chapters.split("\n").filter((line) => !/^## Chapter \d+\s*$/.test(line)).join("\n"));
-  return paragraphs.filter((paragraph) => !haystack.includes(normaliseQuote(paragraph)));
+  const bodies = chapters.split(/^## Chapter \d+\s*$/m).map(normaliseQuote);
+  return paragraphs.filter((paragraph) => {
+    const needle = normaliseQuote(paragraph);
+    return !bodies.some((body) => body.includes(needle));
+  });
 }
 
 type ComposeSource =

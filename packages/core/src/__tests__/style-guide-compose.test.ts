@@ -126,6 +126,12 @@ describe("unquotedExemplars", () => {
     expect(unquotedExemplars(guideWith("> Chapter 2"), CHAPTERS)).toEqual(["Chapter 2"]);
   });
 
+  it("does not accept a quote that spans a chapter boundary", () => {
+    const chapters = "## Chapter 1\n\nThe door closed at last.\n\n## Chapter 2\n\nMorning came slowly.";
+    expect(unquotedExemplars(guideWith("> at last. Morning came"), chapters)).toEqual(["at last. Morning came"]);
+    expect(unquotedExemplars(guideWith("> Morning came slowly."), chapters)).toEqual([]);
+  });
+
   it("returns a marker when there is no blockquote", () => {
     expect(unquotedExemplars(UNQUOTED, CHAPTERS)).toEqual(["(no exemplar)"]);
   });

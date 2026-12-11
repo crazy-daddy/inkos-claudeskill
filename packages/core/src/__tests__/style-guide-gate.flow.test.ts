@@ -159,6 +159,7 @@ describe("style-guide gate, G-2", () => {
     if (!draft) throw new Error("setup: the chapter write sent no draft request");
     if (!review) throw new Error("setup: the chapter write sent no review request");
     settles = stub.requests.filter((r) => r.kind === "settle");
+    if (settles.length === 0) throw new Error("setup: the chapter write sent no settle request");
   }, 60_000);
 
   markedGateTest("G-2: the draft request holds the guide once", () => {

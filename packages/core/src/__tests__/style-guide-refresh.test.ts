@@ -109,4 +109,14 @@ describe("style guide refresh", () => {
     expect(await readFile(join(root, ".inkos", "style-guide-backups", BOOK_ID, names[0]!), "utf8")).toBe("OLD-GUIDE-MARKER");
     expect(await readFile(guidePath, "utf8")).toContain("NEW-GUIDE-MARKER");
   });
+
+  it("generateStyleGuide rejects with EISDIR and creates no backup directory when the current guide is a directory", async () => {
+    const { root, stub, runner, guidePath } = await setup();
+    await rm(guidePath, { force: true });
+    await mkdir(guidePath);
+    stub.scriptText(["# Imported guide\n\nNEW-GUIDE-MARKER"]);
+    await expect(runner.generateStyleGuide(BOOK_ID, "Some reference prose.", "ref")).rejects.toMatchObject({ code: "EISDIR" });
+    await expect(stat(join(root, ".inkos", "style-guide-backups", BOOK_ID))).rejects.toMatchObject({ code: "ENOENT" });
+    expect((await stat(guidePath)).isDirectory()).toBe(true);
+  });
 });
