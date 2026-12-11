@@ -390,8 +390,25 @@ none: wave 2 is the last wave.
 - Deviation, Task 12: the new `## Prose voice` section of `foundation-design.md` reaches every English longform system prompt that loads `inkos-long-writing` references, so the German gate fixture gained exactly that section in 3 entries plus the reference's range header (`0-2156` → `0-2449`); word-diff checked: pure addition. Fixture is not in Task 12's Files line (same pattern as Tasks 8 and 9).
 - D-16 copy command (run sheet step 2): `Copy-Item <inkos checkout>\packages\cli\assets\skills\inkos\SKILL.md <book project>\.claude\skills\inkos\SKILL.md -Force`
 
-## Build state
+## Result
 
-- Wave base: `5eddfde`
-- Paused after Task 9
-- Date: 2026-12-11
+```
+Result: done
+Goal gate: green (G-1, G-2, G-3 a/a2/b/c, G-4; no marker left); planted violation: fails as expected (each part's violation re-run at the end: every part red with GateRed; all gate tests green after revert)
+Checks: pnpm check: passed (079a8fa)
+Fallbacks fired: row 2 (prose-language exists on the base after the German merge): Task 6 wires it, as planned
+Blocks: none
+Deviations from the plan:
+- Resume: plan stamp re-written at the start (the earlier build's graduation edits on the "Fails today with (seen on …)" line and the "Build notes" section are not owned text for check_plan, so --verify called the stamp stale); wave base line given its backticks.
+- Task 9 (D-15): explicit revise also keeps saved voice-drift observations for the current hash (the plan's premise was false on this base).
+- Tasks 9 and 12: the German gate fixture gained the D-11 sentence and the `## Prose voice` section (plus its range header 0-2156 to 0-2449), pure additions; Task 8's sentence was planned.
+- Task 11: `parseChapterList` also refuses lists over 8 chapters (review fix), so the CLI says `invalid --chapters list` instead of the engine's STYLE_GUIDE_CHAPTERS_TOO_MANY.
+Review: ready, 2 cycles (full + re-review), rejected findings: none
+Known gaps:
+- G-3c computes exitedNonZero/includes inside the gateAssertions zone (frozen gate part; left as is).
+- CLI over-8 refusal hides the engine's TOO_MANY code and repeats the limit 8 (minor, harm B, unlikely).
+- Builder report: the older German run sheet names a person and a local path (public repo); the new sheet uses placeholders.
+Needs the operator:
+- Confirm D-15 deviation: an explicit revise with --brief also gets the saved voice-drift note (yes, recommended / no: revert to issues only).
+- Confirm the German fixture additions from Tasks 9 and 12 (yes, recommended: they are pure additions matching the new skill text).
+```
