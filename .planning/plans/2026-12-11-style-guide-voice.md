@@ -28,6 +28,7 @@
 - 2026-12-11 18:06 UTC, operator ("recommended"): every review code starting with `voice-drift` counts as voice drift; the first is kept and saved as `voice-drift`.
 - 2026-12-11 19:46 UTC, operator (decision card): wave 2 starts by merging the German branch (`claude/project-thread-az55si`, PR 5) into this branch, then wires German into the guide; the token-usage changes come along.
 - 2026-12-11 (coordinator relay): upstream mergeability is a soft tie-breaker; nothing publishing-oriented.
+- 2026-12-11 20:10 UTC, operator ("approved"): wave 2 plan approved; wave-1 Confirm 1 (warning languages) and Confirm 2 (the chat-front-end test answers the guide request) accepted as recommended.
 
 ## Goal gate
 
