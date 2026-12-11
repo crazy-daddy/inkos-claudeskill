@@ -1,3 +1,5 @@
+Superseded for the combined trial by 2026-12-11-german-style-guide-run.md.
+
 # Run sheet: a German book on your PC
 
 For you, Adrian. About 30 to 60 minutes, mostly waiting. Work in `C:\Users\Adrian\inkos`, in PowerShell, logged in to Claude as usual. Use the branch `claude/project-thread-az55si` (the build branch).
