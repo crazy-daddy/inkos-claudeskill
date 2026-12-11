@@ -5,19 +5,21 @@
 
 ## For the operator
 
-### Wave 1 built (2026-12-11)
+### Wave 2 planned (2026-12-11)
 
-- **Works now:** creating a new book (`inkos book create`) also writes `story/style_guide.md` in a fixed seven-part outline (narrator, register, voices, rhythm, callbacks, self-check, exemplars), from the brief, rules and cast; one extra model call, two at most. If it fails, the book is still created and a warning says to refresh the guide later. The refresh from chosen chapters exists in the engine, but has no command yet (wave 2).
-- **Goal gate:** 2 of 4 parts green (G-1 new book gets a guide; G-3 refresh a/a2/b). G-2 (guide sent once to the writer, never to the settler) and G-4 (voice drift is only an observation) close in wave 2, as does G-3 (c), the CLI check. G-1 checks every heading, the brief, a roles line, a rules line, the outline and "provisional" in the one request, as the spec says; G-3 checks the backup, the chapters in the request, and that a made-up exemplar fails with the guide left untouched.
-- **Decide:**
-  1. Merge order for the trial run (your "both together" ask): recommended, wave 2 starts by merging the German branch (PR 5) into this branch, then wires the German setting into the guide. Note: this branch sits on the token-usage branch, which master doesn't have yet, so merging the two brings those token-usage changes along; a trial merge conflicts in two files this wave didn't touch. The alternative is to rebase this work onto master instead, which leaves the token-usage changes out.
-- **Approve:** nothing
-- **Confirm:**
-  1. The warning texts at book creation and refresh (over the length cap, guide not written) use English for English books and Chinese for every other language, so a German book gets the Chinese warning until wave 2's German wiring.
-  2. One older chat-front-end test now answers the extra guide request; it gained a check that the guide is written and lost nothing.
-- **Blocked:** nothing
-- **Review:** ready after fixes (1 major fixed: a guide backup could be skipped silently; minors fixed); the review checked 8 mechanisms and found 3 of them itself.
-- **Next:** start `harness:plan` with this plan's path, after answering Decide and Confirm.
+- **This wave builds:** your German branch merged in, so one branch holds token-usage, German and the style guide for the kids' book run. German books get their guide written in German (seven English headings). The writer gets the guide once and the settler not at all; a review notes voice drift as one observation that never starts a revise on its own. `inkos style refresh --chapters 1-3,7` works from the command line, failed book creations get a guide on recovery, and the inkos skill tells Claude about all of it. One run sheet covers the whole trial.
+- **Left after it:** nothing: this is the last wave.
+- **Changed since the last entry:** the German merge is the first task (your 19:46 card). Your Confirm 1 now only affects Chinese books: a German book has `language: "en"`, so its warnings are English.
+- **Goal gate:** G-2, G-4 and G-3 (c) close here. G-3 (c): "`inkos style refresh --chapters 2-9` on that book fails with `STYLE_GUIDE_CHAPTERS_MISSING` and makes no model call", differs: no (the book at chapter 3 is written through the CLI with the fake `claude`).
+- **Deviations:**
+  - Found by a trial merge plus full check: 3 German gate tests break on this branch, because the token-usage branch passes the system prompt in a file. Fix: the tests read it from there (setup only), and the "English prompts unchanged" fixture is recorded again from this branch before the merge. Goal check holds: German still must not change any English prompt.
+  - D-10 adds one sentence to the English writer prompt, so that fixture gains exactly that sentence (diff checked).
+  - German books often quote with »…«; the exemplar check treats » « › ‹ like curly quotes, so a German guide isn't rejected over quote style. Goal check holds: exemplars must still be real quotes.
+- **Questions:**
+  - Confirm 2 from wave 1, still open: the older chat-front-end test answers the extra guide request (one check added, none removed). Fine?
+    - yes (recommended): nothing changes.
+    - no: the builder reworks that test first.
+- **Next:** start `harness:build` with this plan's path; your answer to the Question can come with it.
 
 ## Rulings
 
@@ -90,7 +92,7 @@ Literals written out in `packages/core/src/__tests__/style-guide-gate.flow.test.
 ### G-3 Refresh from named chapters
 
 - Spec wording: "(a) Given a book at chapter 3 with guide "OLD-GUIDE-MARKER" and a stub that returns an outline-complete guide whose one exemplar is a sentence copied from chapter 2, when the refresh runs for chapters 1-3, the new guide is saved, the backup holds "OLD-GUIDE-MARKER", and the request contained the text of chapters 1, 2 and 3 and "OLD-GUIDE-MARKER". (b) Given a stub whose exemplar is in no chapter on both tries, the command fails with `STYLE_GUIDE_EXEMPLAR_UNQUOTED` and the guide file is byte-identical to before. (a2) The same with chapter 2 containing curly quotes and an em dash, and the stub's exemplar using straight quotes and `-`, saves the guide. (c) `inkos style refresh --chapters 2-9` on that book fails with `STYLE_GUIDE_CHAPTERS_MISSING` and makes no model call."
-- Runs through: built here: `PipelineRunner.refreshStyleGuide` through `createRefreshStyleGuideTool` (a, a2, b; written by Task 4); the `inkos style refresh` command (c; written by wave 2).
+- Runs through: built here: `PipelineRunner.refreshStyleGuide` through `createRefreshStyleGuideTool` (a, a2, b; written by Task 4); the `inkos style refresh` command (c; written by Task 11).
 - Test: (a), (a2), (b) in `style-guide-gate.flow.test.ts`, `describe("style-guide gate, G-3")`. Each run: `seedBookAtChapter3(root, { styleGuide: "# Old\n\nOLD-GUIDE-MARKER Plain words.\n" })`, then `executeExplicitCapabilityTool({ projectRoot: root, binding: { capabilityId: "longform", actionId: "refresh_style_guide", profileId: "longform-novel", risk: "recoverable-write" }, tool: createRefreshStyleGuideTool(gateRunner(root, stub), BOOK_ID), workId: BOOK_ID, parameters: { chapters: [1, 2, 3] } })` wrapped in a `caught` helper (as `state-flags-gate.flow.test.ts:29-37`) that returns `{ message }`. `req` = the joined `textOf` of the `text` requests. `backups` = contents of every file in `<root>/.inkos/style-guide-backups/tide/` (`[]` when the directory is missing).
   - (a) stub `scriptText([GUIDE_OK])` (its exemplar `The keeper trimmed the wick.` is chapter 2's text, `CHAPTER_BODIES[1]`):
     - `G-3a: the new guide is saved`: `{ saved: guideAfter.trim() }` equals `{ saved: GUIDE_OK.trim() }`
@@ -102,7 +104,7 @@ Literals written out in `packages/core/src/__tests__/style-guide-gate.flow.test.
   - (b) stub `scriptText([GUIDE_BAD, GUIDE_BAD])`, `GUIDE_BAD` = `GUIDE_OK` with the blockquote `> The lighthouse sang to the moon.`:
     - `G-3b: an unquoted exemplar fails`: `{ unquoted: result.message.includes("STYLE_GUIDE_EXEMPLAR_UNQUOTED") }` equals `{ unquoted: true }`
     - `G-3b: the guide is unchanged`: `{ same: guideAfterBytes.equals(guideBeforeBytes) }` equals `{ same: true }`
-  - (c): `packages/cli/src/__tests__/style-refresh.test.ts`, written by wave 2.
+  - (c): `packages/cli/src/__tests__/claude-code.flow.test.ts`, `describe("style-guide gate, G-3 (c)")`, setup and both tests are listed in Task 11's first step: `G-3c: refresh of missing chapters fails with the code` (marked), `G-3c: refresh of missing chapters makes no model call` (unmarked).
 - Fails today with:
   - `G-3a: the new guide is saved`: holds today (graduated in Task 4; was received `{ saved: "# Old\n\nOLD-GUIDE-MARKER Plain words." }`; violation: `refreshStyleGuide` throwing `not built` as its first line)
   - `G-3a: the backup holds the old guide`: holds today (graduated in Task 4; was received `{ backups: [] }`; violation: `refreshStyleGuide` throwing `not built` as its first line)
@@ -111,7 +113,8 @@ Literals written out in `packages/core/src/__tests__/style-guide-gate.flow.test.
   - `G-3a2: a normalised quote saves the guide`: holds today (graduated in Task 4; was received `{ saved: false }`; violation: `refreshStyleGuide` throwing `not built` as its first line)
   - `G-3b: an unquoted exemplar fails`: holds today (graduated in Task 4; was received `{ unquoted: false }`; violation: `refreshStyleGuide` throwing `not built` as its first line)
   - `G-3b: the guide is unchanged`: holds today (unmarked; verified red with the quote check skipped)
-  - (c): written by wave 2.
+  - `G-3c: refresh of missing chapters fails with the code`: written by Task 11.
+  - `G-3c: refresh of missing chapters makes no model call`: written by Task 11.
 - Planted violation: skipping the quote check makes (b) replace the guide (`G-3b: the guide is unchanged` fails); skipping the normalisation makes (a2) fail.
 - Differs from the spec wording: no.
 
@@ -132,10 +135,11 @@ Literals written out in `packages/core/src/__tests__/style-guide-gate.flow.test.
 
 ## Global constraints
 
-- Base: branch `claude/token-usage-cc` at `e4550c2`; build on a work branch off this plan's branch. `scripts/check-engine-branch.mjs` does not apply.
+- Base: this plan's branch `claude/project-thread-sahics` (the wave 2 plan on top of the wave 1 build `claude/project-thread-va2atf`, which sits on `claude/token-usage-cc` at `e4550c2`); build on a work branch off it. Task 5 merges the German branch `claude/project-thread-az55si` in first. `scripts/check-engine-branch.mjs` does not apply.
+- The harness `check_gate.py` reads pytest logs and cannot run here; graduation is judged on the vitest runs (XFAIL, then XPASS, planted violation, unmarked pass).
 - Install with `npx -y pnpm@9 install --frozen-lockfile` (newer pnpm refuses the lockfile's overrides). `pnpm check` (scripts/check.mjs) must be green at the end of every task; it strips proxy variables itself. Run single files with `env -u HTTPS_PROXY -u https_proxy -u HTTP_PROXY -u http_proxy pnpm --filter @actalk/inkos-core exec vitest run <file>`.
 - The repository is public: synthetic books only (`packages/core/src/__tests__/helpers/state-flag-book.ts`), no operator text, names or plot.
-- New prompts use the existing `language === "en" ? … : …` pattern. Do not change `utils/length-metrics.ts`, the `language` enum or any shared language helper (German thread).
+- New prompts use the existing `language === "en" ? … : …` pattern. A German book is `language: "en"` plus `proseLanguage: "de"`. Beyond the merge in Task 5, do not change `utils/length-metrics.ts`, `utils/prose-language.ts` or the `language` enum.
 - Every model call is one `claude -p` on the claude-code provider; no unattended runs. Tests use the HTTP stub, never a real `claude`.
 - Length cap: 1,200 for `en_words`, 2,000 for `zh_chars`, counted with `countChapterLength(text, resolveLengthCountingMode(language))`. Over the cap after the retry: warn and still save.
 - At most two model calls per guide (one retry).
@@ -157,189 +161,217 @@ Checked 2026-12-11 on `ea941ca` (= `e4550c2` plus the spec):
 - `initBook`'s staging directory holds `story/outline/`, `story/book_rules.md` and `story/roles/<tier>/<name>.md` after `writeFoundationFiles` (`agents/architect.ts:150-177` writes into the directory it is given): holds.
 - A new action id works with `executeExplicitCapabilityTool`: it builds a one-tool registry from the binding (`harness/production-capabilities.ts:177-189`) and confirmed explicit actions are authorized (`harness/runtime.ts:224-237`): holds, no registration needed.
 - The `inkos-long-writing` SKILL.md body reaches the auditor's request: holds (probe run: its skill files were searched into the review request).
-- `utils/prose-language.ts` is not on the base: holds today; check again at build time (row 2 above).
+- `utils/prose-language.ts` is not on the base: held for wave 1. Checked again 2026-12-11 for wave 2: row 2 fires (the German branch has it, and the operator chose to merge it, ruling 19:46 UTC); Task 6 wires it.
+- Row 3 checked 2026-12-11 on a trial merge: the German branch changes neither `writer-prompts.ts` nor `writer.ts` nor `continuity.ts`; holds.
+- Trial merge of `bd04687` with az55si (2026-12-11): conflicts only in `state-validator.ts` and `claude-code.flow.test.ts`; full check then fails on 3 German gate tests (setup: system prompt now in a file). Task 5.
 - Not as the spec says: "references of `inkos-long-writing` load on demand". Every activation searches all of the skill's files against the prompt (`agent/skill-tool.ts:221-246`, `retrieveSkillResources`); a probe file placed in its `references/` reached the draft and review requests. Deviation 1; the plan uses a separate skill.
 
 ## Review focus
 
-- A chapters-mode reply headed `## Exemplars (provisional)` passes the shape check (prefix match). Test in Task 2.
-- An exemplar blockquote with two paragraphs (`>` line, blank `>` line, `>` line): each paragraph is checked on its own, and a paragraph found in no chapter fails. Test in Task 2.
-- A refresh on a book with no guide yet: no backup, `backupPath` undefined, guide saved. Test in Task 4.
-- A guide still over the cap after the retry: saved, and the warning names the count and the cap. Test in Task 3.
-- `initBook` for a draft whose book directory already has `story/style_guide.md`: no style-guide request and the file unchanged. Test in Task 3.
+- A German guide whose exemplar uses »…« or straight quotes while the chapter uses „…“: passes the quote check. Test in Task 6.
+- `--chapters " 1 - 3 , 7"` (spaces) parses to `[1, 2, 3, 7]`; `--chapters 3-1` fails before any model call. Test in Task 11.
+- Recovery of an imitation draft makes only the reference call, not a second guide call. Test in Task 10.
+- An explicit revise after a `voice-drift` note still hands the note to the reviser (D-15). Test in Task 9.
+- A refresh on a German book keeps the seven English headings (the shape check is unchanged and the directive keeps specified headings). Test in Task 6 (the refresh run saves `GUIDE_OK`).
 
 ## Tasks
 
-### Task 1: Goal gate
+Wave 1 (Tasks 1-4) is in the record file (`records/2026-12-11-style-guide-voice.md`). Wave 2 starts at Task 5.
 
-**Depends on:** none
-**Rests on:** none
-**Covers:** C-7, G-1, G-2, G-4
-**Files:** modify `packages/core/src/__tests__/helpers/state-flag-book.ts`, create `packages/core/src/__tests__/style-guide-gate.flow.test.ts`
+### Task 5: Merge the German branch
 
-**Interfaces:**
-- Consumes: `startModelStub`, `seedBookAtChapter3`, `gateRunner`, `BOOK_ID` (`helpers/state-flag-book.ts`); `gateTest`, `markedGateTest`, `gateAssertions` (`helpers/gate.ts`); `ArchitectAgent`, `ArchitectOutput` (`agents/architect.ts`); `BookRulesSchema`; `pickReviseMode`, `readStoredChapterContent` (`pipeline/revise-mode.ts`); `chapterReviewContentHash` (`utils/chapter-review-hash.ts`).
-- Produces, in `helpers/state-flag-book.ts`:
-  - `ModelStub.scriptText(replies: ReadonlyArray<string>): void`: the k-th request without tools answers `{ choices: [{ finish_reason: "stop", message: { role: "assistant", content: replies[k] } }] }`; past the list, the last reply; before any call, tool-less requests keep today's answer. The request is still recorded with `tool: "text"`, kind `"other"`.
-  - `ModelStub.reviewFindings(list: ReadonlyArray<{ code: string; assessment: "issue" | "observation"; repairScope?: "local" | "structural" }> | null): void`: the review stub's first response records one `record_review_observation` per entry (with `repairScope` when given; the rest as `reviewFinding` does), the next submits all their codes. `reviewFinding` and `reviewObservation` stay as they are.
-  - `seedBookAtChapter3(root, { styleGuide?: string })`: written as `story/style_guide.md` before the final sync.
-  - `export const CHAPTER_BODIES` (today's private constant, exported unchanged).
-  - `export function stubClient(stub: ModelStub): LLMClient` (the client `gateRunner` builds today; `gateRunner` uses it).
-
-- [x] Extend the helper as under Produces. Existing gate files must still pass: run `env -u HTTPS_PROXY -u https_proxy -u HTTP_PROXY -u http_proxy pnpm --filter @actalk/inkos-core exec vitest run src/__tests__/state-flags-gate.flow.test.ts src/__tests__/review-cycle-gate.flow.test.ts`; expect PASS.
-- [x] Spec G-1 (quoted under "Goal gate", G-1). Write the ten G-1 gate tests in `style-guide-gate.flow.test.ts` exactly as listed there: `no chapter exists` and `imitation makes one tool-less request` with `gateTest`, the other eight with `markedGateTest`. Restore the architect spy in `afterAll`.
-- [x] Spec G-2 (quoted under "Goal gate", G-2). Write the five G-2 gate tests as listed: `the review request holds the guide once` and `only the style-guide call carries the outline` with `gateTest`, the other three with `markedGateTest`.
-- [x] Spec G-4 (quoted under "Goal gate", G-4). Write the three G-4 gate tests as listed, all `markedGateTest`.
-- [x] Run `env -u HTTPS_PROXY -u https_proxy -u HTTP_PROXY -u http_proxy pnpm --filter @actalk/inkos-core exec vitest run src/__tests__/style-guide-gate.flow.test.ts`; expect PASS with every marked test red inside its zone. Repair any setup failure (setup only) until it is. Record each marked test's failing line under "Fails today with" (expected: draft count 2, settle 1, voice-drift false, two drift codes, mode `spot-fix`).
-- [x] Verify the unmarked tests on their planted violations (G-1 and G-2 "Planted violation"): each fails, then revert.
-- [x] Commit `test: style guide goal gate G-1, G-2, G-4`.
-
-### Task 2: Build step 1a: outline skill and `composeStyleGuide`
-
-**Depends on:** Task 1
-**Rests on:** none
-**Covers:** D-1, D-2, D-7 (`unquotedExemplars`), D-13 (host length count), C-1, C-2
-**Files:** create `packages/core/skills/inkos-style-guide/SKILL.md`, modify `packages/core/src/agents/style-guide.ts`, modify `packages/core/src/__tests__/external-skill-loader.test.ts` (add `"inkos-style-guide"` to `BUILTIN_SKILL_IDS` in the order the loader returns), test `packages/core/src/__tests__/style-guide-compose.test.ts`
+**Depends on:** none (wave 1 is built)
+**Rests on:** row 2, row 3
+**Covers:** ruling 19:46 UTC (merge first); none of this spec's ids
+**Files:** modify `packages/core/src/agents/state-validator.ts` (merge conflict), modify `packages/cli/src/__tests__/claude-code.flow.test.ts` (merge conflict; German gate helpers at the two `const sys =` lines and the fixture test's `observed`), create `packages/cli/src/__tests__/fixtures/german-prose-en-system-prompts.json` (arrives with the merge, then recorded again), create `.planning/plans/2026-12-11-german-prose-manual-run.md` (arrives with the merge, unchanged)
 
 **Interfaces:**
-- Consumes: `stubClient`, `startModelStub` + `scriptText` (Task 1); `runWorkerAgent`, `prepareWorkerMessages`, `loadAvailableAgentSkills`, `mergeActivatedSkillGuidance` (as `compileStyleGuide` uses them); `countChapterLength`, `resolveLengthCountingMode`.
-- Produces, in `packages/core/src/agents/style-guide.ts` (exported from the core index the way `compileStyleGuide` is):
-  - `STYLE_GUIDE_HEADINGS: readonly ["Narrator", "Register", "Voices", "Rhythm", "Callbacks", "Self-check", "Exemplars"]`
-  - `STYLE_GUIDE_CAP: Readonly<Record<LengthCountingMode, number>>` = `{ en_words: 1200, zh_chars: 2000 }`
-  - `STYLE_GUIDE_SKILL_ID = "inkos-style-guide"`
-  - `unquotedExemplars(guide: string, chapters: string): string[]`
-  - `composeStyleGuide(input: { client: LLMClient; model: string; projectRoot: string; language?: "zh" | "en"; signal?: AbortSignal; activeSkills?: ReadonlyArray<ActivatedSkillGuidance>; source: { kind: "foundation"; foundation: string } | { kind: "chapters"; chapters: string; currentGuide?: string } }): Promise<{ guide: string; overCap: boolean }>`; `language` defaults to `"zh"` as in `compileStyleGuide`. `compileStyleGuide` is not changed.
+- Consumes: `origin/claude/project-thread-az55si` (PR 5); `FakeInvocation.systemPrompt` (`packages/cli/src/__tests__/helpers/fake-claude.ts:32`, the prompt the fake read from `--system-prompt-file`); `setupGateProject`, `GATE_WRITE_SCRIPT`, `readFakeLog` (claude-code.flow.test.ts).
+- Produces: on this branch, `BookConfig.proseLanguage?: string`, `utils/prose-language.ts` (`proseLanguageName(code): string | undefined`, `outputLanguageDirective(name): string`), `compileStyleGuide` input `proseLanguage?: string`, `loadProseLanguageName(ctx)` (`agents/base.ts`), the `--prose-lang` option of `book create`, and the German run sheet `.planning/plans/2026-12-11-german-prose-manual-run.md`.
 
-- [x] Write the failing tests in `style-guide-compose.test.ts` (stub + `stubClient`, temp `projectRoot`):
-  - foundation mode, valid reply: returns `{ guide: GUIDE_OK.trim(), overCap: false }`; one `text` request; it contains `OUTLINE_LINE`, `provisional`, `1200` and the foundation text.
-  - shape retry: replies `[guide without "## Rhythm", GUIDE_OK]` → returns `GUIDE_OK.trim()`; 2 requests; the second request's last user message contains `## Rhythm`.
-  - shape failure: two replies without `## Rhythm` → rejects with `code: "STYLE_GUIDE_SHAPE"`; 2 requests.
-  - chapters mode: exemplar `The keeper trimmed the wick.` in chapters `"## Chapter 2\n\nThe keeper trimmed the wick."` → resolves; request contains the chapters and, with `currentGuide: "OLD"`, contains `OLD`.
-  - chapters mode, `## Exemplars (provisional)` heading with a quoted exemplar → resolves.
-  - chapters mode, unquoted twice → rejects `STYLE_GUIDE_EXEMPLAR_UNQUOTED`; 2 requests; no blockquote under Exemplars counts as unquoted.
-  - over cap: two replies of `GUIDE_OK` plus 1,250 extra words → `{ overCap: true }`; 2 requests; the second names `1200`. zh: 2,100 extra characters with `language: "zh"` → `overCap: true`.
-  - `unquotedExemplars`: curly quotes, `—`/`–`, `…`, `*`/`_` and whitespace runs normalise on both sides; a two-paragraph blockquote returns only the paragraph not found; a guide whose Exemplars section has no blockquote returns `["(no exemplar)"]`.
-- [x] Run `env -u HTTPS_PROXY -u https_proxy -u HTTP_PROXY -u http_proxy pnpm --filter @actalk/inkos-core exec vitest run src/__tests__/style-guide-compose.test.ts`; expect FAIL with `composeStyleGuide is not a function` (or the matching import error).
-- [x] Write `packages/core/skills/inkos-style-guide/SKILL.md`: front matter `name: inkos-style-guide`, `description: Outline and rules for a book's style guide (story/style_guide.md). Used by InkOS when it composes or refreshes a guide.`; body: what each of the seven sections must say (spec D-1: Narrator = whose mind narrates and the domain its comparisons come from; Register = which register belongs to narration and which only to dialogue; Voices = a few lines per recurring voice, with sample lines; Rhythm; Callbacks = how much reminder a callback to an earlier chapter needs; Self-check = a short list; Exemplars = two or three passages as Markdown blockquotes), the line `OUTLINE_LINE` verbatim, and no `references/` link.
-- [x] Implement in `style-guide.ts`:
-  - The skill activation: `inkos-style-guide` with `resources: []`, merged with `input.activeSkills` (throw `Style guide requires unavailable skill: inkos-style-guide` when missing), worker label `"style-guide"`.
-  - System prompt (en; zh equivalent): `Write the book's style guide with the seven sections of the activated inkos-style-guide skill, in that order. Keep it under ${cap} words. Return Markdown only.` (zh: `… 全文不超过 ${cap} 字 …`). Foundation mode adds: `There are no chapters yet: write two or three short exemplar passages yourself, in the voice the foundation implies, under the heading "## Exemplars (provisional)".` Chapters mode adds: `Every exemplar must be a word-for-word quote from the chapters. Keep the current guide's rules where the chapters support them.`
-  - User message: foundation mode `Foundation:\n\n${foundation}`; chapters mode `Chapters:\n\n${chapters}` plus `\n\nCurrent guide:\n\n${currentGuide}` when given.
-  - Checks after each reply, in order: shape (every heading as a line starting `## <heading>`), quote (`unquotedExemplars`, chapters mode only), length (`countChapterLength(guide, resolveLengthCountingMode(language))` against `STYLE_GUIDE_CAP`). Any failure → one retry: the first messages, the assistant reply, and a user message `Fix these problems and return the whole guide again:` followed by one `- ` line per failure (`missing section: ## <h>`; `exemplar not found in the chapters: "<paragraph>"`; `length <n> words, cap <cap>`). After the retry: shape → throw `STYLE_GUIDE_SHAPE`; quote → throw `STYLE_GUIDE_EXEMPLAR_UNQUOTED`; over cap → `overCap: true`. Empty reply → throw `Style guide composition returned an empty guide.`
-  - `unquotedExemplars`: the Exemplars section is from the `## Exemplars` line to the next `## ` line; a paragraph is a run of `>` lines between blank `>` lines or non-`>` lines, prefix `> ` / `>` stripped; normalise as D-7 says (whitespace runs to one space and trimmed; `“”„″` to `"`, `‘’‚′` to `'`; `–—` to `-`; `…` to `...`; remove `*` and `_`); a paragraph that is not a substring of the normalised chapters is returned as written.
-- [x] Run the test file and `src/__tests__/external-skill-loader.test.ts`; expect PASS.
-- [x] Commit `feat: composeStyleGuide with the fixed outline skill`.
+Found on a trial merge of `bd04687` with az55si (2026-12-11): conflicts only in the two files below; with them resolved, `pnpm check` fails on exactly 3 tests, all in the German gate of `claude-code.flow.test.ts`: G-1 "every German step's system prompt holds the directive" (`missing: 5`), G-1 "English prompts are unchanged" (received `undefined` ×5), G-5 "the architect is told German" (`missing: 4`). Cause: this branch passes the system prompt through `--system-prompt-file` (`core/src/llm/claude-code/spawn.ts:119`), so `argValue(argv, "--system-prompt")` is undefined. With the helpers reading `invocation.systemPrompt`, 10 of the 11 German tests pass; the fixture test then fails on prompt text the token-usage branch changed (for example the validator's `unchangedActive` sentence).
 
-### Task 3: Build step 1b: a guide at book creation
+- [ ] Record the fixture before merging, on this branch as it is: add a temporary `it` in `claude-code.flow.test.ts` that runs `setupGateProject(GATE_WRITE_SCRIPT)`, then `run(["write", "next", "gate"], {}, 120_000)`, and writes `JSON.stringify(readFakeLog(logPath).map((i) => i.systemPrompt), null, 2) + "\n"` to `/tmp/german-prose-en-system-prompts.json`. Run it alone (`-t` its name), then delete the temporary test. Nothing is committed in this step. Match the layout of the az55si fixture (`git show origin/claude/project-thread-az55si:packages/cli/src/__tests__/fixtures/german-prose-en-system-prompts.json | head -c 200`).
+- [ ] `git merge --no-ff origin/claude/project-thread-az55si`. Resolve `state-validator.ts`: imports `validatorOutputCap` (HEAD) and `{ BaseAgent, loadProseLanguageName }` (az55si); the system message is HEAD's (with `unchangedActive`, `${SEVERITY_LINE}`, the `REPAIR_RECHECK` line and the `repairTargets`/`promptTargets` user content) with its `'Respond in English.'` replaced by az55si's `` `Respond in ${(await loadProseLanguageName(this.ctx))??'English'}.` ``. Resolve `claude-code.flow.test.ts`: keep both sides whole, HEAD's state-flags part 7 blocks first (close its last `describe`), then the German blocks from `const DIRECTIVE_DE`.
+- [ ] Setup repair of the German gate (allowed edit 2: the zones, cases and inputs stay): both `const sys = (invocation: FakeInvocation): string => …` become `invocation.systemPrompt ?? ""`, and the fixture test's observed becomes `englishLog.map((i) => i.systemPrompt)`. Copy `/tmp/german-prose-en-system-prompts.json` over the fixture.
+- [ ] Run `env -u HTTPS_PROXY -u https_proxy -u HTTP_PROXY -u http_proxy pnpm -C packages/cli exec vitest run src/__tests__/claude-code.flow.test.ts -t german` (build core first, `pnpm --filter @actalk/inkos-core build`, if the run cannot resolve it); expect 11 PASS. If "English prompts are unchanged" still fails, the German code changed an English prompt that exists only on the token-usage branch: fix that code so the English text is the recorded one; in this task the fixture is never edited by hand.
+- [ ] Run `pnpm check`; expect PASS. Commit the merge as `merge: German prose support (PR 5) into the style guide branch`.
 
-**Depends on:** Task 2
-**Rests on:** none
-**Covers:** D-3, D-4, D-5, D-2 (caller warning)
-**Files:** modify `packages/core/src/pipeline/runner.ts` (`InitBookOptions` at 224-228, `initBook` at 548-640, `initImitationBook` at 883-913), test `packages/core/src/__tests__/style-guide-create.test.ts`
+### Task 6: The guide in the book's prose language
+
+**Depends on:** Task 5
+**Rests on:** row 2
+**Covers:** C-1 (prose language)
+**Files:** modify `packages/core/src/agents/style-guide.ts` (`compileStyleGuide` directive block, `composeStyleGuide`, `normaliseQuote`), modify `packages/core/src/pipeline/runner.ts` (`composeFoundationStyleGuide`, `refreshStyleGuide`), test `packages/core/src/__tests__/style-guide-compose.test.ts`, `packages/core/src/__tests__/style-guide-create.test.ts`, `packages/core/src/__tests__/style-guide-refresh.test.ts`
 
 **Interfaces:**
-- Consumes: `composeStyleGuide`, `STYLE_GUIDE_CAP` (Task 2); `isStateValidationStopError` (`pipeline/state-validation-stop.ts`); `this.logWarn`, `this.currentActivatedSkills("style-guide")`, `this.currentAbortSignal()` (runner).
+- Consumes: `proseLanguageName`, `outputLanguageDirective` (Task 5); `composeStyleGuide`, `unquotedExemplars` (wave 1); `stubClient`, `scriptText`, `seedBookAtChapter3`, `textOf` as in the wave-1 tests.
 - Produces:
-  - `InitBookOptions.skipStyleGuide?: boolean`
-  - `private async styleGuideFoundationText(storyDir: string): Promise<string>`: `story/brief.md` (when present), `outline/story_frame.md`, `outline/volume_map.md`, `book_rules.md`, then every file under `roles/` (recursive, paths sorted), each as `## <path relative to storyDir>\n<content>`, joined with `\n\n`.
-  - `private async composeFoundationStyleGuide(book: BookConfig, storyDir: string): Promise<string | undefined>`: calls `composeStyleGuide({ client: this.config.client, model: this.config.model, projectRoot, language: book.language, activeSkills: this.currentActivatedSkills("style-guide"), signal: this.currentAbortSignal(), source: { kind: "foundation", foundation } })`. Over cap → `logWarn` en `style guide is <n> words, over the <cap>-word cap; saved anyway.` (zh `文风指南 <n> 字，超过 <cap> 字上限，仍已保存。`) and returns the guide. A throw where `isStateValidationStopError(error)` or `error.code === "CLAUDE_CODE_NOT_SUBSCRIPTION"` is rethrown; any other throw → `logWarn` en ``style guide not written (<message>); run `inkos style refresh <bookId>` once the first chapters are good.`` (zh equivalent) and returns `undefined`.
+  - `composeStyleGuide` input gains `readonly proseLanguage?: string`.
+  - module-private `proseLanguageMessages(code: string | undefined): ReadonlyArray<{ readonly role: "system"; readonly content: string }>` in `style-guide.ts`: `[]` for undefined; unknown code throws `Unknown prose language code <code> in book.json` (the text `compileStyleGuide` throws today); otherwise one system message `outputLanguageDirective(name)`. `compileStyleGuide` uses it in place of its inline block, behaviour unchanged.
+  - `normaliseQuote` also maps `«` `»` to `"` and `‹` `›` to `'`.
 
-- [x] Write the failing tests in `style-guide-create.test.ts` (architect mocked as in G-1, stub + `gateRunner`, a logger that records `warn` lines):
-  - over cap: `scriptText([long, long])` with 1,250 extra words → guide file saved, one warning containing `1200` and the count.
-  - existing guide: `prepareDraftBook(book)`, write `story/style_guide.md` = `KEEP` into the book directory, then `initBook(book)` → no `text` request; file still `KEEP`.
-  - failure: `scriptText(["no headings", "no headings"])` → book created (`isCompleteBookDirectory` true), no guide file, one warning containing `inkos style refresh`.
-  - stop error: a client whose tool-less call rejects with `Object.assign(new Error("CLAUDE_CODE_USAGE_LIMIT: x"), { code: "CLAUDE_CODE_USAGE_LIMIT" })` (wrap `stubClient` and override the call `runWorkerAgent` uses) → `initBook` rejects with that code. Same for `CLAUDE_CODE_NOT_SUBSCRIPTION`.
-  - `skipStyleGuide: true` → no `text` request, no guide.
-- [x] Run `env -u HTTPS_PROXY -u https_proxy -u HTTP_PROXY -u http_proxy pnpm --filter @actalk/inkos-core exec vitest run src/__tests__/style-guide-create.test.ts`; expect FAIL with the over-cap test finding no `style_guide.md`.
-- [x] Implement: in `initBook`, after `snapshotStateAt(stagingBookDir, 0)` and before the `writes` collection, when `!options.skipStyleGuide` and `story/style_guide.md` does not exist in `this.state.bookDir(book.id)`: `const guide = await this.composeFoundationStyleGuide(book, join(stagingBookDir, "story"))`; when defined, write it to `join(stagingBookDir, "story", "style_guide.md")`. Log stage en `writing style guide` / zh `生成文风指南` before the call. In `initImitationBook`, pass `skipStyleGuide: true` to its `initBook` call.
-- [x] Run the test file and `style-guide-gate.flow.test.ts`; expect the new tests PASS and the eight marked G-1 tests XPASS. Graduate them: remove the marker from those eight and nothing else (harness:build "Graduation"); run the planted violation for G-1 (drop the new step: the graduated tests fail), revert.
-- [x] Run `pnpm check`; expect PASS.
-- [x] Commit `feat: write a style guide when a book is created`.
+- [ ] Write the failing tests:
+  - compose, foundation mode, `proseLanguage: "de"`: the one `text` request contains `outputLanguageDirective("German")` exactly once and still contains `OUTLINE_LINE`.
+  - compose, `proseLanguage: "xx-nonsense!"`: rejects with `Unknown prose language code xx-nonsense! in book.json`; no request.
+  - compose without `proseLanguage`: no request contains `Output language:`.
+  - `unquotedExemplars("…## Exemplars\n\n> \"Trim it\", said the keeper. 'Now.'\n", "»Trim it«, said the keeper. ‹Now.›")` equals `[]`.
+  - create: `initBook({ ...book("beacon-de", "en"), proseLanguage: "de" }, { externalContext: "BRIEF-MARKER x" })` → the `text` request contains `outputLanguageDirective("German")`.
+  - refresh: `seedBookAtChapter3` with a guide, then `saveBookConfig` with `proseLanguage: "de"`, `refreshStyleGuide(BOOK_ID, [1, 2, 3])` with `scriptText([GUIDE_OK])` → the request contains `outputLanguageDirective("German")`.
+- [ ] Run the three files (`env -u … pnpm --filter @actalk/inkos-core exec vitest run src/__tests__/style-guide-compose.test.ts src/__tests__/style-guide-create.test.ts src/__tests__/style-guide-refresh.test.ts`); expect FAIL with the directive tests finding no `Output language:` line and the guillemet test returning one unquoted paragraph.
+- [ ] Implement: `composeStyleGuide` puts `proseLanguageMessages(input.proseLanguage)` before its own messages, as `compileStyleGuide` does; `composeFoundationStyleGuide` and `refreshStyleGuide` pass `proseLanguage: book.proseLanguage`; the guillemet mapping in `normaliseQuote`.
+- [ ] Run the three files and `style-guide-gate.flow.test.ts`; expect PASS. Run `pnpm check`; expect PASS.
+- [ ] Commit `feat: style guide follows the book's prose language`.
 
-### Task 4: Build step 1c: refresh from named chapters, and the import backup
+### Task 7: The writer gets the guide once, the settler never
 
-**Depends on:** Task 3
-**Rests on:** none
-**Covers:** D-6, D-7 (in refresh), D-8, D-14, D-9 (the tool; the command is wave 2), G-3 (a, a2, b)
-**Files:** modify `packages/core/src/pipeline/runner.ts` (new methods next to `generateStyleGuide` at 1717-1739), modify `packages/core/src/harness/tools/longform-production.ts` (next to `createGenerateStyleGuideTool` at 325-354), modify `packages/core/src/harness/index.ts:77`, modify `packages/core/src/__tests__/style-guide-gate.flow.test.ts`, test `packages/core/src/__tests__/style-guide-refresh.test.ts`
+**Depends on:** Task 5
+**Rests on:** row 1
+**Covers:** C-3, G-2 (draft, settle)
+**Files:** modify `packages/core/src/agents/writer.ts` (`buildGovernedUserPrompt` at the `otherEntries` filter, about line 528; `buildSettlerGovernedControlBlock`, about line 592), modify `packages/core/src/__tests__/style-guide-gate.flow.test.ts` (graduation only)
 
 **Interfaces:**
-- Consumes: `composeStyleGuide`, `STYLE_GUIDE_CAP` (Task 2); `readStoredChapterContent` (`pipeline/revise-mode.ts`); `syncWorkSourceArtifacts`; `executeExplicitCapabilityTool`; `LongformToolOptions`, `runPipeline`, `activatedSkills`, `resolveBookId`, `textResult` (`longform-production.ts`).
-- Produces:
-  - `PipelineRunner.refreshStyleGuide(bookId: string, chapters: ReadonlyArray<number>): Promise<{ guide: string; backupPath?: string }>`
-  - `private async backupStyleGuide(bookId: string): Promise<string | undefined>`: when `story/style_guide.md` exists, copies it to `<projectRoot>/.inkos/style-guide-backups/<bookId>/<new Date().toISOString().replace(/[:.]/g, "-")>.md` and returns that absolute path.
-  - `createRefreshStyleGuideTool(pipeline: PipelineRunner, activeBookId: string, options?: LongformToolOptions): AgentTool<typeof RefreshStyleGuideParams>`; name `refresh_style_guide`, label `Refresh style guide`; `RefreshStyleGuideParams = Type.Object({ chapters: Type.Array(Type.Integer({ minimum: 1 }), { minItems: 1 }) })`; details `{ kind: "style_guide_refreshed", workId, bookId, chapters, guidePath: "story/style_guide.md", backupPath?: string, guideLength: number }`. Exported where `createGenerateStyleGuideTool` is.
-  - Error codes: `STYLE_GUIDE_CHAPTERS_TOO_MANY` (more than 8 distinct numbers, checked first), `STYLE_GUIDE_CHAPTERS_MISSING` (message lists the missing numbers).
+- Consumes: the context entry `source: "story/style_guide.md"` (`agents/composer.ts`, `maybeContextSource(storyDir, "style_guide.md", …)`, which sets `source: \`story/${fileName}\``).
+- Produces: `export const STYLE_GUIDE_SOURCE = "story/style_guide.md"` in `agents/writer.ts`.
 
-- [x] Add `refreshStyleGuide` and `createRefreshStyleGuideTool` with these signatures and a body that throws `Error("not built")`, so the gate's setup can run.
-- [x] Spec G-3 (a), (a2), (b) (quoted under "Goal gate", G-3). Write the seven G-3 gate tests as listed: `G-3b: the guide is unchanged` with `gateTest`, the other six with `markedGateTest`. Run the gate file; expect PASS with the six red inside their zones; record their lines under "Fails today with". Planted violation for the unmarked one comes after the implementation (next steps).
-- [x] Write the failing tests in `style-guide-refresh.test.ts` (seeded book, stub): no current guide → saved, `backupPath` undefined, no backup directory; 9 chapters → rejects `STYLE_GUIDE_CHAPTERS_TOO_MANY` with no `text` request; `[2, 9]` → rejects `STYLE_GUIDE_CHAPTERS_MISSING`, message names `9`, no `text` request; over cap → saved and one warning with the count; `generateStyleGuide` on a book with a guide → one backup holding the old guide, then the new guide saved.
-- [x] Run `env -u HTTPS_PROXY -u https_proxy -u HTTP_PROXY -u http_proxy pnpm --filter @actalk/inkos-core exec vitest run src/__tests__/style-guide-refresh.test.ts`; expect FAIL with `not built`.
-- [x] Implement `refreshStyleGuide`: check the count (distinct, sorted), then the numbers against `loadChapterIndex`; chapters text = `## Chapter <n>\n\n<readStoredChapterContent(bookDir, n)>` joined `\n\n`; `currentGuide` = `story/style_guide.md` (missing or blank → undefined); `composeStyleGuide({ … source: { kind: "chapters", chapters, currentGuide } })` with the runner's client, model, `book.language`, `currentActivatedSkills("style-guide")` and signal; over cap → the same warning as Task 3; then `backupStyleGuide`, then write through `syncWorkSourceArtifacts` exactly as `generateStyleGuide` does. Nothing is written or backed up when compose throws.
-- [x] Implement the tool (as `createGenerateStyleGuideTool`, calling `pipeline.refreshStyleGuide(bookId, params.chapters)` inside `runPipeline`), and call `backupStyleGuide(bookId)` in `generateStyleGuide` right before its write (D-14; its output is otherwise unchanged).
-- [x] Run the refresh tests and the gate file; expect PASS and the six marked G-3 tests XPASS. Graduate them (remove the marker only). Planted violations: skip the quote check → `G-3b: the guide is unchanged` fails; skip the normalisation → `G-3a2` fails. Revert both.
-- [x] Run `pnpm check`; expect PASS.
-- [x] Commit `feat: style guide refresh from named chapters, backups before every replace`.
+- [ ] Run `env -u … pnpm --filter @actalk/inkos-core exec vitest run src/__tests__/style-guide-gate.flow.test.ts -t G-2`; expect `G-2: the draft request holds the guide once` and `G-2: no settle request holds the guide` XFAIL with the lines recorded under G-2.
+- [ ] Implement: `otherEntries` also drops entries whose `source === STYLE_GUIDE_SOURCE`; the settler's `entries` drop `runtime/chapter_memo` and `STYLE_GUIDE_SOURCE`. The writer system prompt keeps its `authorityBlock("Style guide", styleGuide)`; `composer.ts` is unchanged, so the auditor, reviser and planner still get the guide.
+- [ ] Run the G-2 tests; expect both XPASS. Graduate them (remove the marker only). Planted violation: drop the `otherEntries` filter → the draft test fails with `{ draft: 2 }`; revert.
+- [ ] Run `pnpm check`; expect PASS.
+- [ ] Commit `fix: send the style guide to the writer once and not to the settler`.
+
+### Task 8: One writer line on memo versus guide
+
+**Depends on:** Task 5
+**Rests on:** row 3 (checked: the German branch does not touch `writer-prompts.ts`)
+**Covers:** D-10, D-13 (writer sentence)
+**Files:** modify `packages/core/src/agents/writer-prompts.ts` (`governedContract`, lines 39-45), modify `packages/cli/src/__tests__/fixtures/german-prose-en-system-prompts.json`, test `packages/core/src/__tests__/writer-prompts.test.ts` (create)
+
+**Interfaces:**
+- Consumes: `buildWriterSystemPrompt(book, bookRules, bookRulesBody, styleGuide, languageOverride?, lengthSpec?)` (`agents/writer-prompts.ts:7`).
+- Produces: nothing new.
+
+- [ ] Write the failing tests: `buildWriterSystemPrompt(enBook, null, "", "")` contains `The chapter memo decides what happens; the style guide decides how it sounds.`, placed after `Satisfy every populated memo requirement in the prose; do not duplicate or rename an existing narrative promise.`; the zh prompt contains `chapter memo 决定发生什么，文风指南决定怎么写。` after the existing memo sentence.
+- [ ] Run `env -u … pnpm --filter @actalk/inkos-core exec vitest run src/__tests__/writer-prompts.test.ts`; expect FAIL with the prompt not containing `The chapter memo decides what happens`.
+- [ ] Implement: append the sentence, space-separated, at the end of each language's `governedContract` paragraph.
+- [ ] The German gate's "English prompts are unchanged" now fails on the writer prompt only. Insert the same sentence, at the same place, into the writer prompt entry of the fixture. `git diff` of the fixture must show only that sentence added. Run the German tests (Task 5's command); expect 11 PASS.
+- [ ] Run `pnpm check`; expect PASS.
+- [ ] Commit `feat: writer contract says the memo decides what happens, the guide how it sounds`.
+
+### Task 9: Voice drift is one observation
+
+**Depends on:** Task 5
+**Rests on:** row 1
+**Covers:** D-11, D-15, C-4, G-4, G-2 (voice-drift)
+**Files:** modify `packages/core/src/agents/continuity.ts` (the `observations: result.observations.map(…)` return, about line 154), modify `packages/core/skills/inkos-long-writing/SKILL.md` (the "In a review, a finding is an issue …" line, line 18), modify `packages/core/src/__tests__/style-guide-gate.flow.test.ts` (graduation only), test `packages/core/src/__tests__/voice-drift.test.ts` (create)
+
+**Interfaces:**
+- Consumes: `Observation` (`models/observation.ts`: `code`, `assessment`, `repairScope?: "local" | "structural" | "unknown"`).
+- Produces, exported from `agents/continuity.ts`:
+  - `VOICE_DRIFT_CODE = "voice-drift"`
+  - `foldVoiceDrift<T extends Observation>(observations: ReadonlyArray<T>): T[]`: the first observation whose code starts with `voice-drift` stays at its index with `code: "voice-drift"`, `assessment: "observation"` and no `repairScope` key; every later one is dropped; all others unchanged.
+
+- [ ] Write the failing tests in `voice-drift.test.ts`: two findings `voice-drift` (issue, local) and `voice-drift-2` (issue, local) around a `continuity` issue → `[continuity issue, { code: "voice-drift", assessment: "observation" }]` in their order, `"repairScope" in drift` false; a list without drift is returned equal; a lone `voice-drift-x` observation becomes `voice-drift`.
+- [ ] Run `env -u … pnpm --filter @actalk/inkos-core exec vitest run src/__tests__/voice-drift.test.ts src/__tests__/style-guide-gate.flow.test.ts`; expect FAIL with `foldVoiceDrift` not exported, and the three G-4 tests plus `G-2: the review request names voice-drift` XFAIL.
+- [ ] Implement `foldVoiceDrift` and apply it in the return: `observations: foldVoiceDrift(result.observations).map(…targetHash…)`. Add to the SKILL.md line, after "Only issues start a revision.": `When the governed context has a style guide, compare the narration with its rules and exemplars and report drift as at most one observation with code voice-drift that quotes the guide rule and the worst passage, never as an issue.` Do not put the outline text there. Explicit revise (`pipeline/runner.ts`, observations passed to the reviser) is not changed (D-15).
+- [ ] Write the D-15 test in `voice-drift.test.ts`: `seedBookAtChapter3(root)`, `stub.reviewFindings([{ code: "voice-drift", assessment: "observation" }])`, `reviewChapter(BOOK_ID, 3)`; then `reviseDraft(BOOK_ID, 3, "spot-fix", "Fix the narrator's register.")` → the reviser's request (the stub's revise kind, `helpers/state-flag-book.ts`) contains `voice-drift`; on a fresh seed, `reviseDraft(BOOK_ID, 3)` without context makes no reviser request. It holds today and must keep holding.
+- [ ] Run both files; expect PASS and the four marked tests XPASS. Graduate them (remove the marker only). Planted violations: skip `foldVoiceDrift` → G-4 fails with two codes and `spot-fix`; remove the SKILL.md sentence → `G-2: the review request names voice-drift` fails. Revert both.
+- [ ] Run `pnpm check` (`external-skill-loader` and token-usage skill tests read skill files); expect PASS.
+- [ ] Commit `feat: voice drift is reported as one observation and never starts a revise`.
+
+### Task 10: A guide on draft recovery
+
+**Depends on:** Task 6
+**Rests on:** none
+**Covers:** D-12, D-5 (recovery)
+**Files:** modify `packages/core/src/pipeline/runner.ts` (`recoverDraftFoundation`, after `writeFoundationFiles` and the imitation branch), test `packages/core/src/__tests__/style-guide-create.test.ts`
+
+**Interfaces:**
+- Consumes: `composeFoundationStyleGuide(book: BookConfig, storyDir: string): Promise<string | undefined>` (wave 1, with `proseLanguage` from Task 6); `this.pathExists`. The guide file is written into `bookDir/story/` before the existing `syncWorkSourceArtifacts` call, which accepts the changed paths.
+- Produces: nothing new.
+
+- [ ] Write the failing tests (reach recovery the way `foundation-revision.flow.test.ts` does, a preserved draft without chapters, architect mocked as in G-1, stub `scriptText([GUIDE_OK])`):
+  - a plain draft with no guide → after recovery `story/style_guide.md` has every outline heading; one `text` request.
+  - a draft that already has `story/style_guide.md` = `KEEP` → no `text` request; file still `KEEP`.
+  - a draft with `parent_canon.md` (and one with `fanfic_canon.md`) → no `text` request, no guide.
+  - a draft with `imitation_reference.md` → exactly one `text` request (the existing reference call), none from compose.
+  - compose failing twice on shape → recovery completes, no guide, one warning containing `inkos style refresh`.
+- [ ] Run `env -u … pnpm --filter @actalk/inkos-core exec vitest run src/__tests__/style-guide-create.test.ts`; expect FAIL with the plain-draft test finding no `story/style_guide.md`.
+- [ ] Implement: after the imitation branch, when none of `story/style_guide.md`, `story/imitation_reference.md`, `story/parent_canon.md`, `story/fanfic_canon.md` exists, `const guide = await this.composeFoundationStyleGuide(book, join(bookDir, "story"))` and, when defined, write it to `story/style_guide.md`. Its errors follow D-5 inside `composeFoundationStyleGuide`; stop errors reach the existing `catch` and `preserveFailedWork`.
+- [ ] Run the file and `foundation-revision.flow.test.ts`; expect PASS. Run `pnpm check`; expect PASS.
+- [ ] Commit `feat: write a style guide when a draft book is recovered`.
+
+### Task 11: `inkos style refresh`
+
+**Depends on:** Task 6
+**Rests on:** none
+**Covers:** D-9, G-3 (c)
+**Files:** modify `packages/cli/src/commands/style.ts`, modify `scripts/audit-semantic-patterns.mjs` (`FORBIDDEN_ENTRY_CALLS`, line 77), modify `packages/cli/src/__tests__/claude-code.flow.test.ts` (new describe for G-3 (c), after the state-flags part 7 blocks), test `packages/cli/src/__tests__/style-refresh.test.ts` (create; parser only)
+
+**Interfaces:**
+- Consumes: `createRefreshStyleGuideTool` (details `{ kind: "style_guide_refreshed", workId, bookId, chapters, guidePath, backupPath?, guideLength, skillIds }`), `executeExplicitCapabilityTool` (returns `ActionResult`; the CLI reads `action.data` as `revise.ts:74` does); `sfProject`, `sfCleanChapter`, `readFakeLog` (claude-code.flow.test.ts); `gateTest`, `markedGateTest`, `gateAssertions` (cli `helpers/gate.ts`).
+- Produces:
+  - `export function parseChapterList(text: string): number[]` in `commands/style.ts`: `"1-3,7"` → `[1, 2, 3, 7]`; sorted, distinct; spaces ignored; an empty part, a range whose end is below its start, or a number below 1 throws `invalid --chapters list: <text>`.
+  - Command `inkos style refresh [book-id] [--chapters <list>] [--json]`, default list `1-3`, action id `refresh_style_guide`, binding as `style import` (`capabilityId: "longform"`, `profileId: "longform-novel"`, `risk: "recoverable-write"`), skills `resolveCliProfileSkills(root, "longform-novel")`. Text output: `Style guide refreshed for "<bookId>" from chapters <n, n, n>`, then `Guide: works/<bookId>/source/story/style_guide.md`, then `Backup: <backupPath>` when present. `--json`: `{ bookId, chapters, styleGuide: "story/style_guide.md", backupPath? }`. Errors as `style import` (`Refresh failed: <error>`, exit 1).
+
+Spec G-3 (c): "`inkos style refresh --chapters 2-9` on that book fails with `STYLE_GUIDE_CHAPTERS_MISSING` and makes no model call."
+
+- [ ] Write G-3 (c) first, in `describe("style-guide gate, G-3 (c)")`: setup `sfProject([...sfCleanChapter(), ...sfCleanChapter(), ...sfCleanChapter()])`, `run(["write", "next", "gate", "--count", "3"], {}, 180_000)` (a non-zero exit is a setup failure, thrown before the zone), `before = readFakeLog(logPath).length`, `refresh = run(["style", "refresh", "gate", "--chapters", "2-9"])`, `after = readFakeLog(logPath).length`. Gate tests, both `markedGateTest`:
+  - `G-3c: refresh of missing chapters fails with the code`: `{ nonZero: exitedNonZero(refresh.code), code: (refresh.stdout + refresh.stderr).includes("STYLE_GUIDE_CHAPTERS_MISSING") }` equals `{ nonZero: true, code: true }`
+  - `G-3c: refresh of missing chapters makes no model call`: `{ calls: after - before }` equals `{ calls: 0 }` — this one holds before the command exists (commander refuses `refresh`), so write it with `gateTest`, and verify it on the planted violation below.
+- [ ] Run `env -u … pnpm -C packages/cli exec vitest run src/__tests__/claude-code.flow.test.ts -t "G-3 \\(c\\)"`; expect the marked test XFAIL (no code in the output) and the unmarked one PASS. Record the marked test's line under G-3 "Fails today with".
+- [ ] Write the failing tests for `parseChapterList` in `style-refresh.test.ts` (the examples under Produces, plus `"2-9"` → `[2, …, 9]` and `"3-1"` throws). Run `env -u … pnpm -C packages/cli exec vitest run src/__tests__/style-refresh.test.ts`; expect FAIL with `parseChapterList` not exported.
+- [ ] Implement `parseChapterList` and the command. Add `"pipeline.refreshStyleGuide("` to `FORBIDDEN_ENTRY_CALLS`.
+- [ ] Run both files; expect PASS and the marked G-3 (c) test XPASS. Graduate it (remove the marker only). Planted violation: in the command, call the model before the check (for a moment, call `executeExplicitCapabilityTool` with `chapters: [1]` first) → `makes no model call` fails; revert.
+- [ ] Run `pnpm check` (runs the semantic audit); expect PASS.
+- [ ] Commit `feat: inkos style refresh --chapters`.
+
+### Task 12: Skill texts
+
+**Depends on:** Task 9, Task 11
+**Rests on:** none
+**Covers:** C-5, C-6, D-16
+**Files:** modify `packages/core/skills/inkos-long-writing/references/foundation-design.md`, modify `packages/cli/assets/skills/inkos/SKILL.md`, modify `.claude/skills/inkos/SKILL.md` (byte-identical copy, `token-usage-skill-gate.test.ts:20-23`)
+
+**Interfaces:**
+- Consumes: the command and output of Task 11; the `voice-drift` code of Task 9.
+- Produces: nothing new.
+
+- [ ] `foundation-design.md`: a `## Prose voice` section after `## Characters`, two or three sentences: the book's narrator voice, register and rhythm are fixed in `story/style_guide.md`, written by the `inkos-style-guide` skill's outline at book creation; foundation documents describe characters' speech so the guide can quote it. No link into `references/`, no outline text (G-2's last test guards this).
+- [ ] Asset SKILL.md, as C-6 says: step 5 becomes "The style guide `story/style_guide.md` is written at book creation. Go through it with the user and edit it. After the first good chapters, offer `inkos style refresh <book-id> --chapters 1-3`. `inkos style import <sample.txt>` still replaces it from a prose sample." Step 6 lists `style_guide.md`. "Writing in another language" gains: the guide is written in the prose language, with its seven headings in English. "Running" gains the C-6 lines: on a `voice-drift` observation, tell the user, quote it, suggest a spot-fix revise of the passage or `--context` for the next chapters, never revise on your own; after `book create`, check that `story/style_guide.md` exists and tell the user when it does not (the warning names `inkos style refresh`); after a refresh, show the user the changes against the backup it printed, so dropped rules are seen; run `style refresh` only between chapters, because it discards the saved draft of an interrupted chapter. The command table gets a row: "a new style guide from good chapters | `inkos style refresh <book-id> --chapters 1-3,7`".
+- [ ] Copy the asset to `.claude/skills/inkos/SKILL.md`. Run `env -u … pnpm -C packages/cli exec vitest run src/__tests__/token-usage-skill-gate.test.ts` and the G-2 gate tests; expect PASS.
+- [ ] Run `pnpm check`; expect PASS. Commit `docs: inkos skill and foundation craft know the style guide`.
+- [ ] Build report (D-16): give the operator the one-line copy command for an existing project (it is step 2 of the run sheet, Task 13).
+
+### Task 13: One run sheet for the German trial
+
+**Depends on:** Task 12
+**Rests on:** none
+**Covers:** ruling 19:46 UTC (one combined run); the German plan's run sheet is folded in
+**Files:** create `.planning/plans/2026-12-11-german-style-guide-run.md`, modify `.planning/plans/2026-12-11-german-prose-manual-run.md` (first line points to the new sheet)
+
+**Interfaces:**
+- Consumes: the German run sheet (Task 5), the commands and outputs of Tasks 6-12.
+- Produces: the run sheet.
+
+- [ ] Write the sheet in the German sheet's form (plain steps, a "Check" list and a "Report back if" list per step), with no names of people. It names this build's branch. Steps:
+  1. Get the build (`git fetch`, `git checkout <build branch>`, `pnpm install`, `pnpm build`).
+  2. Replace the project's skill copy (the D-16 copy command); check: `Select-String "style refresh" .claude\skills\inkos\SKILL.md` finds a line.
+  3. Create the German book (the German sheet's command, `--prose-lang de --genre children --platform other --chapter-words 950 --target-chapters 16 --brief brief.md`). The German sheet's four checks, plus: `story\style_guide.md` exists, has the seven English headings with German text, `## Exemplars (provisional)` with German passages, and is at most about 1,200 words (a cap warning is a report, not a failure). Report back: no guide plus the warning line.
+  4. Read and edit the guide together with Claude before chapter 1.
+  5. Write chapter 1: the German sheet's checks, plus: the review lists at most one `voice-drift` observation, and none of them started a revise.
+  6. Write chapter 2: the German sheet's checks.
+  7. Refresh the guide from the good chapters: `inkos style refresh <id> --chapters 1-2`. Checks: the command prints `Guide:` and `Backup:`; the backup holds the guide from step 4; the new guide is German with the seven English headings; every exemplar is a sentence that is in chapter 1 or 2 word for word (quote marks may differ). Report back: `STYLE_GUIDE_EXEMPLAR_UNQUOTED` (paste the guide the error names), or rules from step 4 that the refresh dropped.
+  8. The German sheet's "Which English is expected" list, plus: the guide's seven headings stay English by design.
+  9. Optional, for the existing English book: `inkos style refresh <old-id> --chapters <the good chapters>`; the hand-written guide is in the backup.
+  The summary table maps the German sheet's risks plus: guide in German (3, 7), exemplars real quotes (7), voice drift is only a note (5, 6).
+- [ ] Put `Superseded for the combined trial by 2026-12-11-german-style-guide-run.md.` as the first line of the German sheet.
+- [ ] Commit `docs: one run sheet for the German style guide trial`.
 
 ## Later waves
 
-| Wave | Scope | Covers | Depends on | Written when this is known |
-| --- | --- | --- | --- | --- |
-| 2 | `inkos style refresh [book-id] [--chapters <list>] [--json]` (list `1-3,7`, default `1-3`; prints guide and backup path from `action.data`) through `executeExplicitCapabilityTool`; add `pipeline.refreshStyleGuide(` to `FORBIDDEN_ENTRY_CALLS` in `scripts/audit-semantic-patterns.mjs`; G-3 (c) in `packages/cli/src/__tests__/style-refresh.test.ts` (fake `claude` via `installFakeClaude`, log empty) | D-9, G-3 (c) | Task 4 (`createRefreshStyleGuideTool`, its details shape) | wave 1 built; the tool's `data` as the CLI receives it |
-| 2 | Draft recovery: `recoverDraftFoundation` runs `composeFoundationStyleGuide` after `writeFoundationFiles` when the book has no guide, no `imitation_reference.md`, `parent_canon.md` or `fanfic_canon.md`; failure per D-5 | D-12 | Task 3 (`composeFoundationStyleGuide`) | wave 1 built |
-| 2 | Writer and settler filter: `STYLE_GUIDE_SOURCE` in `agents/writer.ts`, left out of `buildGovernedUserPrompt`'s `otherEntries` and `buildSettlerGovernedControlBlock`'s `entries`; graduates G-2 draft and settle | C-3, G-2 | none (wave cut only) | wave 1 built |
-| 2 | Writer contract line in `governedContract` (en sentence of D-10, zh equivalent) | D-10 | none (wave cut only) | wave 1 built; German `writer-prompts.ts` state (row 3) |
-| 2 | Voice drift: `VOICE_DRIFT_CODE` and the mapping in `ContinuityAuditor` (codes starting `voice-drift`, first kept, saved as `voice-drift`, `assessment: "observation"`, no `repairScope`); the D-11 line in `inkos-long-writing/SKILL.md`; graduates G-4 and G-2 voice-drift | D-11, D-15, C-4, G-4 | none (wave cut only) | wave 1 built (codes by prefix: ruling 18:06 UTC) |
-| 2 | Skill texts: C-5 "Prose voice" paragraph in `foundation-design.md` (pointing to the `inkos-style-guide` skill, no `references/` link to it); C-6 in the CLI asset and `.claude/skills/inkos/SKILL.md` (byte-identical); build report with the one-line copy command (D-16) | C-5, C-6, D-16 | the CLI command | wave 2 CLI task written |
-| 2 | German wiring: `proseLanguage?: string` on `composeStyleGuide`, passed by `initBook`, recovery and refresh, if `utils/prose-language.ts` is on the base by then | C-1 (prose language) | the German build | whether the German build has landed (row 2) |
-
-## Wave 1 result
-
-- **Names**:
-  - `packages/core/src/agents/style-guide.ts`: `STYLE_GUIDE_HEADINGS = ["Narrator", "Register", "Voices", "Rhythm", "Callbacks", "Self-check", "Exemplars"] as const`
-  - `packages/core/src/agents/style-guide.ts`: `STYLE_GUIDE_CAP: Readonly<Record<LengthCountingMode, number>>` (`{ en_words: 1200, zh_chars: 2000 }`)
-  - `packages/core/src/agents/style-guide.ts`: `STYLE_GUIDE_SKILL_ID = "inkos-style-guide"`
-  - `packages/core/src/agents/style-guide.ts`: `unquotedExemplars(guide: string, chapters: string): string[]`
-  - `packages/core/src/agents/style-guide.ts`: `composeStyleGuide(input: { client: LLMClient; model: string; projectRoot: string; language?: "zh" | "en"; signal?: AbortSignal; activeSkills?: ReadonlyArray<ActivatedSkillGuidance>; source: { kind: "foundation"; foundation: string } | { kind: "chapters"; chapters: string; currentGuide?: string } }): Promise<{ guide: string; overCap: boolean }>` (all five exported from `packages/core/src/index.ts`)
-  - `packages/core/skills/inkos-style-guide/SKILL.md`: `name: inkos-style-guide` (outline skill; holds OUTLINE_LINE verbatim)
-  - `packages/core/src/pipeline/runner.ts`: `InitBookOptions.skipStyleGuide?: boolean`
-  - `packages/core/src/pipeline/runner.ts`: `function ignoreMissing<T>(fallback: T): (error: unknown) => T` (module-private)
-  - `packages/core/src/pipeline/runner.ts`: `function readFileIfPresent(path: string): Promise<string | undefined>` (module-private)
-  - `packages/core/src/pipeline/runner.ts`: `private async writeFoundationStyleGuide(book: BookConfig, stagingBookDir: string, options: InitBookOptions, stageLanguage: LengthLanguage): Promise<void>`
-  - `packages/core/src/pipeline/runner.ts`: `private async styleGuideFoundationText(storyDir: string): Promise<string>`
-  - `packages/core/src/pipeline/runner.ts`: `private async composeFoundationStyleGuide(book: BookConfig, storyDir: string): Promise<string | undefined>`
-  - `packages/core/src/pipeline/runner.ts`: `async refreshStyleGuide(bookId: string, chapters: ReadonlyArray<number>): Promise<{ guide: string; backupPath?: string }>`
-  - `packages/core/src/pipeline/runner.ts`: `private async backupStyleGuide(bookId: string): Promise<string | undefined>` (writes `<projectRoot>/.inkos/style-guide-backups/<bookId>/<ISO time, : and . as ->.md`)
-  - `packages/core/src/pipeline/runner.ts`: `private async writeStyleGuide(bookId: string, guide: string): Promise<void>`
-  - `packages/core/src/pipeline/runner.ts`: `private warnStyleGuideOverCap(language: "zh" | "en", guide: string): void`
-  - `packages/core/src/harness/tools/longform-production.ts`: `createRefreshStyleGuideTool(pipeline: PipelineRunner, activeBookId: string, options?: LongformToolOptions): AgentTool<typeof RefreshStyleGuideParams>` (exported from `packages/core/src/harness/index.ts`; tool name `refresh_style_guide`; details `{ kind: "style_guide_refreshed", workId, bookId, chapters, guidePath: "story/style_guide.md", backupPath?, guideLength, skillIds }`; `RefreshStyleGuideParams` is not exported)
-  - `packages/core/src/agents/style-guide.ts`: `STYLE_GUIDE_SHAPE`, `STYLE_GUIDE_EXEMPLAR_UNQUOTED` (error codes thrown by composeStyleGuide)
-  - `packages/core/src/pipeline/runner.ts`: `STYLE_GUIDE_CHAPTERS_TOO_MANY`, `STYLE_GUIDE_CHAPTERS_MISSING` (error codes thrown by refreshStyleGuide)
-  - `packages/core/src/__tests__/helpers/state-flag-book.ts`: `ModelStub.scriptText(replies: ReadonlyArray<string>): void`
-  - `packages/core/src/__tests__/helpers/state-flag-book.ts`: `ModelStub.reviewFindings(list: ReadonlyArray<{ code: string; assessment: "issue" | "observation"; repairScope?: "local" | "structural" }> | null): void`
-  - `packages/core/src/__tests__/helpers/state-flag-book.ts`: `seedBookAtChapter3(root: string, options?: { pendingChapter4?: boolean; facts?: …; styleGuide?: string })`
-  - `packages/core/src/__tests__/helpers/state-flag-book.ts`: `export const CHAPTER_BODIES: string[]`
-  - `packages/core/src/__tests__/helpers/state-flag-book.ts`: `export function stubClient(stub: ModelStub): LLMClient`
-- **Found**:
-  - German build landed as PR 5 on branch `claude/project-thread-az55si` (off master, which lacks this plan's base `e4550c2`, the token-usage cc branch, 106 commits). `utils/prose-language.ts` exists there. A trial merge of az55si into this branch conflicts in `packages/core/src/agents/state-validator.ts` and `packages/cli/src/__tests__/claude-code.flow.test.ts`, neither touched by wave 1 (base difference). The operator wants both merged together for one real run. Affects the wave-2 "German wiring" stub: it now applies (row 2 fires), and wave 2 needs a merge step with az55si first.
-  - `pickReviseMode([], hash)` is `rewrite`, not `spot-fix`; G-4 compares against it, so nothing changes. Affects the voice-drift stub only as a fact.
-  - G-2 sees two settle requests per chapter (settle count 2 today); the filter stub must clear both.
-  - Planting a file into `inkos-long-writing/references/` leaks only when it shares words with the prompt (skill retrieval scores it); a bare one-line file did not leak. Relevant to the skill-texts stub: keep the outline out of that skill entirely.
-- **Mechanisms**:
-  - `packages/core/src/index.ts` edited to export the five new names (the task said "exported from the core index"; the file is not on its Files line).
-  - Private helpers in `style-guide.ts`: `normaliseQuote`, `composePrompts`, `checkGuide`, `codedError`, type `ComposeSource` (function-size rule).
-  - The quote check runs whenever an `## Exemplars` heading is present (fixed after the wave review), so one retry names shape and quote problems together; `## Chapter <n>` header lines split the chapters and a quote must sit inside one chapter (found by the review).
-  - Module helpers `ignoreMissing` and `readFileIfPresent` in `runner.ts`: guide reads treat only ENOENT as "no guide" and rethrow the rest, so a backup is never skipped silently (found by the review, major).
-  - `skillIds` in the `style_guide_refreshed` details, copied from `createGenerateStyleGuideTool` (found by the review, internal).
-  - `unquotedExemplars` returns `["(no exemplar)"]` also when the Exemplars heading is missing; the zh length failure line reads `length <n> chars, cap <cap>`; the zh prompt wording is the builder's translation.
-  - The over-cap warning recomputes the count with `countChapterLength` (compose returns only `overCap`); warnings use `book.language`, non-`en` as zh.
-  - `writeStyleGuide` and `warnStyleGuideOverCap` shared by refresh, `generateStyleGuide` and `composeFoundationStyleGuide`.
-  - `packages/core/src/__tests__/pi-stream.test.ts`: the chat-front-end initialization test's fetch mock counted the new tool-less style-guide request as an extra main call; it now answers tool-less requests with a synthetic guide, and a new assertion checks `story/style_guide.md` holds `## Rhythm`. No assertion removed.
-- **Fallout**: 0 files edited only to follow a moved name (`git diff --stat 642fe5c..HEAD`).
-- **Open**: the harness gate check (`check_gate.py`) runs on pytest logs and cannot run on this vitest project; gate graduation was judged by the vitest runs (XPASS → planted violation XFAIL → XPASS → unmarked pass).
+none: wave 2 is the last wave.
 
 ## Blocks
 
-- Gate check: `check_gate.py` cannot run, the project's tests run on vitest, not pytest.
-
-<!-- harness-check: plan ok 31a7efdd spec 3a2ac58d 2026-12-11 -->
+<!-- harness-check: plan ok e1cdb024 spec 3a2ac58d 2026-12-11 -->
