@@ -289,6 +289,47 @@ Checked 2026-12-11 on `ea941ca` (= `e4550c2` plus the spec):
 | 2 | Skill texts: C-5 "Prose voice" paragraph in `foundation-design.md` (pointing to the `inkos-style-guide` skill, no `references/` link to it); C-6 in the CLI asset and `.claude/skills/inkos/SKILL.md` (byte-identical); build report with the one-line copy command (D-16) | C-5, C-6, D-16 | the CLI command | wave 2 CLI task written |
 | 2 | German wiring: `proseLanguage?: string` on `composeStyleGuide`, passed by `initBook`, recovery and refresh, if `utils/prose-language.ts` is on the base by then | C-1 (prose language) | the German build | whether the German build has landed (row 2) |
 
+## Wave 1 result
+
+- **Names**:
+  - `packages/core/src/agents/style-guide.ts`: `STYLE_GUIDE_HEADINGS = ["Narrator", "Register", "Voices", "Rhythm", "Callbacks", "Self-check", "Exemplars"] as const`
+  - `packages/core/src/agents/style-guide.ts`: `STYLE_GUIDE_CAP: Readonly<Record<LengthCountingMode, number>>` (`{ en_words: 1200, zh_chars: 2000 }`)
+  - `packages/core/src/agents/style-guide.ts`: `STYLE_GUIDE_SKILL_ID = "inkos-style-guide"`
+  - `packages/core/src/agents/style-guide.ts`: `unquotedExemplars(guide: string, chapters: string): string[]`
+  - `packages/core/src/agents/style-guide.ts`: `composeStyleGuide(input: { client: LLMClient; model: string; projectRoot: string; language?: "zh" | "en"; signal?: AbortSignal; activeSkills?: ReadonlyArray<ActivatedSkillGuidance>; source: { kind: "foundation"; foundation: string } | { kind: "chapters"; chapters: string; currentGuide?: string } }): Promise<{ guide: string; overCap: boolean }>` (all five exported from `packages/core/src/index.ts`)
+  - `packages/core/skills/inkos-style-guide/SKILL.md`: the outline skill; holds `OUTLINE_LINE` verbatim
+  - `packages/core/src/pipeline/runner.ts`: `InitBookOptions.skipStyleGuide?: boolean`
+  - `packages/core/src/pipeline/runner.ts`: `private async styleGuideFoundationText(storyDir: string): Promise<string>`
+  - `packages/core/src/pipeline/runner.ts`: `private async composeFoundationStyleGuide(book: BookConfig, storyDir: string): Promise<string | undefined>`
+  - `packages/core/src/pipeline/runner.ts`: `async refreshStyleGuide(bookId: string, chapters: ReadonlyArray<number>): Promise<{ guide: string; backupPath?: string }>`
+  - `packages/core/src/pipeline/runner.ts`: `private async backupStyleGuide(bookId: string): Promise<string | undefined>` (writes `<projectRoot>/.inkos/style-guide-backups/<bookId>/<ISO time, : and . as ->.md`)
+  - `packages/core/src/pipeline/runner.ts`: `private async writeStyleGuide(bookId: string, guide: string): Promise<void>`
+  - `packages/core/src/pipeline/runner.ts`: `private warnStyleGuideOverCap(language: "zh" | "en", guide: string): void`
+  - `packages/core/src/harness/tools/longform-production.ts`: `createRefreshStyleGuideTool(pipeline: PipelineRunner, activeBookId: string, options?: LongformToolOptions): AgentTool<typeof RefreshStyleGuideParams>` (exported from `packages/core/src/harness/index.ts`; tool name `refresh_style_guide`; details `{ kind: "style_guide_refreshed", workId, bookId, chapters, guidePath: "story/style_guide.md", backupPath?, guideLength }`; `RefreshStyleGuideParams` is not exported)
+  - Error codes: `STYLE_GUIDE_SHAPE`, `STYLE_GUIDE_EXEMPLAR_UNQUOTED`, `STYLE_GUIDE_CHAPTERS_TOO_MANY`, `STYLE_GUIDE_CHAPTERS_MISSING`
+  - `packages/core/src/__tests__/helpers/state-flag-book.ts`: `ModelStub.scriptText(replies: ReadonlyArray<string>): void`
+  - `packages/core/src/__tests__/helpers/state-flag-book.ts`: `ModelStub.reviewFindings(list: ReadonlyArray<{ code: string; assessment: "issue" | "observation"; repairScope?: "local" | "structural" }> | null): void`
+  - `packages/core/src/__tests__/helpers/state-flag-book.ts`: `seedBookAtChapter3(root: string, options?: { pendingChapter4?: boolean; facts?: …; styleGuide?: string })`
+  - `packages/core/src/__tests__/helpers/state-flag-book.ts`: `export const CHAPTER_BODIES: string[]`
+  - `packages/core/src/__tests__/helpers/state-flag-book.ts`: `export function stubClient(stub: ModelStub): LLMClient`
+- **Found**:
+  - German build landed as PR 5 on branch `claude/project-thread-az55si` (off master, which lacks this plan's base `e4550c2`, the token-usage cc branch, 106 commits). `utils/prose-language.ts` exists there. A trial merge of az55si into this branch conflicts in `packages/core/src/agents/state-validator.ts` and `packages/cli/src/__tests__/claude-code.flow.test.ts`, neither touched by wave 1 (base difference). The operator wants both merged together for one real run. Affects the wave-2 "German wiring" stub: it now applies (row 2 fires), and wave 2 needs a merge step with az55si first.
+  - `pickReviseMode([], hash)` is `rewrite`, not `spot-fix`; G-4 compares against it, so nothing changes. Affects the voice-drift stub only as a fact.
+  - G-2 sees two settle requests per chapter (settle count 2 today); the filter stub must clear both.
+  - Planting a file into `inkos-long-writing/references/` leaks only when it shares words with the prompt (skill retrieval scores it); a bare one-line file did not leak. Relevant to the skill-texts stub: keep the outline out of that skill entirely.
+- **Mechanisms**:
+  - `packages/core/src/index.ts` edited to export the five new names (the task said "exported from the core index"; the file is not on its Files line).
+  - Private helpers in `style-guide.ts`: `normaliseQuote`, `composePrompts`, `checkGuide`, `codedError`, type `ComposeSource` (function-size rule).
+  - The quote check runs only after the shape check passes, so one retry message never lists both kinds.
+  - `unquotedExemplars` returns `["(no exemplar)"]` also when the Exemplars heading is missing; the zh length failure line reads `length <n> chars, cap <cap>`; the zh prompt wording is the builder's translation.
+  - The over-cap warning recomputes the count with `countChapterLength` (compose returns only `overCap`); warnings use `book.language`, non-`en` as zh.
+  - `writeStyleGuide` and `warnStyleGuideOverCap` shared by refresh, `generateStyleGuide` and `composeFoundationStyleGuide`.
+  - `packages/core/src/__tests__/pi-stream.test.ts`: the chat-front-end initialization test's fetch mock counted the new tool-less style-guide request as an extra main call; it now answers tool-less requests with a synthetic guide, and a new assertion checks `story/style_guide.md` holds `## Rhythm`. No assertion removed.
+- **Fallout**: 0 files edited only to follow a moved name (`git diff --stat 642fe5c..HEAD`).
+- **Open**: the harness gate check (`check_gate.py`) runs on pytest logs and cannot run on this vitest project; gate graduation was judged by the vitest runs (XPASS → planted violation XFAIL → XPASS → unmarked pass).
+
 ## Blocks
+
+- Gate check: `check_gate.py` cannot run, the project's tests run on vitest, not pytest.
 
 <!-- harness-check: plan ok 31a7efdd spec 3a2ac58d 2026-12-11 -->
