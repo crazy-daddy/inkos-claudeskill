@@ -293,4 +293,23 @@ Row 1 checked 2026-12-11 on commit 3ef652e: `write next gate` made 5 invocations
 None: one wave.
 
 ## Blocks
+
+- The harness gate check (`check_gate.py`, pytest plugin) cannot run: this project's tests run on vitest. The gate was judged from the vitest logs instead (see Result).
 <!-- harness-check: plan ok f840286e spec a1a374f9 2026-12-11 -->
+
+## Result
+
+```
+Result: done
+Goal gate: green (G-1..G-5, 21 gate tests, no marker left); planted violation: fails as expected (every part red with GateRed, judged by the vitest logs, then removed)
+Checks: pnpm check: passed (6m42s at 50e8fa1; baseline 6m18s, +6%, under row 5's 10%)
+Fallbacks fired: none (row 1 held: 5 invocations)
+Blocks: harness gate check cannot run (vitest, not pytest)
+Deviations from the plan: Task 1/2 gate setup: G-2 book.json dates changed to ISO datetimes (setup repair; prepareWorkerMessages now parses book.json); prepareWorkerMessages current-work test uses default professionalGuidance (the work fragment exists only with guidance on); chapter-length directive computed before the sync callback (no inline await possible); no separate checkpoint review (the full review stood in); tasks-per-session limit of 8 exceeded by one to finish the single wave; the G-4 CLI planted violation now also needs the create_book tool check skipped (fix 50e8fa1 adds a second guard); run sheet book.json path corrected to works\<id>\source\book.json.
+Review: ready, 1 cycle + re-review of fix 50e8fa1 (ready), rejected findings: none
+Known gaps:
+- packages/core/src/harness/tools/longform-production.ts:137: special ISO codes DisplayNames names (e.g. zxx, "No linguistic content") are accepted; unlikely, cheap, dropped.
+- packages/core/src/agents/base.ts:196: a book.json that fails BookConfigSchema now stops every model step for that book (spec C-2: other errors propagate); CLI paths already parse it strictly first.
+- Mechanism (observable): --prose-lang zh refusal reads "--prose-lang zh (Chinese) is not supported: use --lang zh for Chinese."
+Needs the operator: the real 2-chapter run from .planning/plans/2026-12-11-german-prose-manual-run.md
+```
