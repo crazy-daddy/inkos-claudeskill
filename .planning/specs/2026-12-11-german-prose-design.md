@@ -9,3 +9,7 @@ Original request (Operator, 2026-12-11 16:27 UTC):
 Answer to "should the story bible and state files be in German too?" (Operator, 2026-12-11 16:31 UTC):
 
 > Yes, all the internal saving files should also be in German then, like Story Bible, the characterizations probably as well, the summaries might also make sense. As for the EPUB, as of now, that's pretty much irrelevant. I only wanted to be able to write a short novel for my kids, and as they can't read yet, it's basically for me to read, so just markdown files are completely okay for that.
+
+Answer to "which kind of book: 1 the normal book pipeline, 2 the short-fiction chain?" (Operator, 2026-12-11 16:33 UTC):
+
+> 1
