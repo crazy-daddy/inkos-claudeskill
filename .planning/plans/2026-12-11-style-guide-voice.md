@@ -376,3 +376,17 @@ none: wave 2 is the last wave.
 ## Blocks
 
 <!-- harness-check: plan ok e1cdb024 spec 3a2ac58d 2026-12-11 -->
+
+## Build notes (for the final report)
+
+- Task 7: G-2 draft and settle tests graduated; planted violation used: both style-guide filters in `writer.ts` removed (draft + settler).
+- Task 9: G-2 "review names voice-drift" and the three G-4 tests graduated; planted violations: `foldVoiceDrift` skipped, and the D-11 SKILL.md sentence removed.
+- Deviation, Task 9 (D-15): the plan's premise "explicit revise already passes every observation" was false on this base (token-usage branch: `runner.ts` explicit path keeps only saved `issue` observations). To honour D-15, the explicit-revise filter in `runner.ts` now also keeps saved `voice-drift` observations for the current hash; nothing else widened. The D-15 test spies on `ReviserAgent.prototype.reviseChapter` (the stub's range answers do not fit the one-line seeded chapter), and its no-context case uses `reviseDraft(BOOK_ID, 3, "spot-fix")`. Confirm item for the operator.
+- Deviation, Task 9: the D-11 SKILL.md sentence is part of every English longform system prompt, so the German gate fixture `german-prose-en-system-prompts.json` gained exactly that sentence in 3 entries (word-diff: pure addition), as Task 8 did for D-10.
+- Open: `claude-code-usage-ledger.test.ts` "a killed silent run adds one failed step with its silence" is timing-flaky (`expected 221/246 >= 250`), seen in 2 of 7 full checks; passes on rerun; not touched by this build.
+
+## Build state
+
+- Wave base: 5eddfde
+- Paused after Task 9
+- Date: 2026-12-11
