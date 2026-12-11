@@ -85,6 +85,7 @@ const FORBIDDEN_ENTRY_CALLS = [
   "pipeline.importCanon(",
   "pipeline.importFanficCanon(",
   "pipeline.generateStyleGuide(",
+  "pipeline.refreshStyleGuide(",
   "runShortFictionProduction(",
   "runScriptCreation(",
   "runStoryboardCreation(",

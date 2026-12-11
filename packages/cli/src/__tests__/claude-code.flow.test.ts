@@ -633,6 +633,40 @@ describe("state-flags gate, part 7: --json", () => {
   });
 });
 
+describe("style-guide gate, G-3 (c)", () => {
+  let projectC: GateProject;
+  let refresh: RunResult;
+  let callsMade: number;
+
+  beforeAll(async () => {
+    projectC = await sfProject([...sfCleanChapter(), ...sfCleanChapter(), ...sfCleanChapter()]);
+    const seedC = projectC.run(["write", "next", "gate", "--count", "3"], {}, 180_000);
+    if (seedC.code !== 0) throw new Error(`Seed run C failed: ${seedC.stderr || seedC.stdout}`);
+    const before = readFakeLog(projectC.logPath).length;
+    refresh = projectC.run(["style", "refresh", "gate", "--chapters", "2-9"]);
+    callsMade = readFakeLog(projectC.logPath).length - before;
+  }, 600_000);
+
+  afterAll(async () => {
+    await projectC?.close();
+  });
+
+  gateTest("G-3c: refresh of missing chapters fails with the code", () => {
+    gateAssertions(() => {
+      expect({
+        nonZero: exitedNonZero(refresh.code),
+        code: (refresh.stdout + refresh.stderr).includes("STYLE_GUIDE_CHAPTERS_MISSING"),
+      }).toEqual({ nonZero: true, code: true });
+    });
+  });
+
+  gateTest("G-3c: refresh of missing chapters makes no model call", () => {
+    gateAssertions(() => {
+      expect({ calls: callsMade }).toEqual({ calls: 0 });
+    });
+  });
+});
+
 const DIRECTIVE_DE = "Output language: write all prose, names, titles, notes, summaries, findings and every other text you produce in German. Quote supplied text exactly as written; never translate a quotation. Keep supplied ids, codes, keys, subjects, predicates, tool names and field names exactly as given, and keep section headings, markers and delimiters that the requested output format specifies exactly as specified.";
 
 describe("german prose goal gate, G-1", () => {

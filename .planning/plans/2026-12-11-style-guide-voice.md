@@ -114,8 +114,8 @@ Literals written out in `packages/core/src/__tests__/style-guide-gate.flow.test.
   - `G-3a2: a normalised quote saves the guide`: holds today (graduated in Task 4; was received `{ saved: false }`; violation: `refreshStyleGuide` throwing `not built` as its first line)
   - `G-3b: an unquoted exemplar fails`: holds today (graduated in Task 4; was received `{ unquoted: false }`; violation: `refreshStyleGuide` throwing `not built` as its first line)
   - `G-3b: the guide is unchanged`: holds today (unmarked; verified red with the quote check skipped)
-  - `G-3c: refresh of missing chapters fails with the code`: written by Task 11.
-  - `G-3c: refresh of missing chapters makes no model call`: written by Task 11.
+  - `G-3c: refresh of missing chapters fails with the code`: holds today (graduated in Task 11; was received `{ nonZero: true, code: false }` (commander refused the unknown `refresh`); violation: the `style refresh` command unregistered)
+  - `G-3c: refresh of missing chapters makes no model call`: holds today (unmarked; verified red with a model call made before the chapter check)
 - Planted violation: skipping the quote check makes (b) replace the guide (`G-3b: the guide is unchanged` fails); skipping the normalisation makes (a2) fail.
 - Differs from the spec wording: no.
 
@@ -317,15 +317,15 @@ Found on a trial merge of `bd04687` with az55si (2026-12-11): conflicts only in 
 
 Spec G-3 (c): "`inkos style refresh --chapters 2-9` on that book fails with `STYLE_GUIDE_CHAPTERS_MISSING` and makes no model call."
 
-- [ ] Write G-3 (c) first, in `describe("style-guide gate, G-3 (c)")`: setup `sfProject([...sfCleanChapter(), ...sfCleanChapter(), ...sfCleanChapter()])`, `run(["write", "next", "gate", "--count", "3"], {}, 180_000)` (a non-zero exit is a setup failure, thrown before the zone), `before = readFakeLog(logPath).length`, `refresh = run(["style", "refresh", "gate", "--chapters", "2-9"])`, `after = readFakeLog(logPath).length`. Gate tests, both `markedGateTest`:
+- [x] Write G-3 (c) first, in `describe("style-guide gate, G-3 (c)")`: setup `sfProject([...sfCleanChapter(), ...sfCleanChapter(), ...sfCleanChapter()])`, `run(["write", "next", "gate", "--count", "3"], {}, 180_000)` (a non-zero exit is a setup failure, thrown before the zone), `before = readFakeLog(logPath).length`, `refresh = run(["style", "refresh", "gate", "--chapters", "2-9"])`, `after = readFakeLog(logPath).length`. Gate tests, both `markedGateTest`:
   - `G-3c: refresh of missing chapters fails with the code`: `{ nonZero: exitedNonZero(refresh.code), code: (refresh.stdout + refresh.stderr).includes("STYLE_GUIDE_CHAPTERS_MISSING") }` equals `{ nonZero: true, code: true }`
   - `G-3c: refresh of missing chapters makes no model call`: `{ calls: after - before }` equals `{ calls: 0 }` — this one holds before the command exists (commander refuses `refresh`), so write it with `gateTest`, and verify it on the planted violation below.
-- [ ] Run `env -u … pnpm -C packages/cli exec vitest run src/__tests__/claude-code.flow.test.ts -t "G-3 \\(c\\)"`; expect the marked test XFAIL (no code in the output) and the unmarked one PASS. Record the marked test's line under G-3 "Fails today with".
-- [ ] Write the failing tests for `parseChapterList` in `style-refresh.test.ts` (the examples under Produces, plus `"2-9"` → `[2, …, 9]` and `"3-1"` throws). Run `env -u … pnpm -C packages/cli exec vitest run src/__tests__/style-refresh.test.ts`; expect FAIL with `parseChapterList` not exported.
-- [ ] Implement `parseChapterList` and the command. Add `"pipeline.refreshStyleGuide("` to `FORBIDDEN_ENTRY_CALLS`.
-- [ ] Run both files; expect PASS and the marked G-3 (c) test XPASS. Graduate it (remove the marker only). Planted violation: in the command, call the model before the check (for a moment, call `executeExplicitCapabilityTool` with `chapters: [1]` first) → `makes no model call` fails; revert.
-- [ ] Run `pnpm check` (runs the semantic audit); expect PASS.
-- [ ] Commit `feat: inkos style refresh --chapters`.
+- [x] Run `env -u … pnpm -C packages/cli exec vitest run src/__tests__/claude-code.flow.test.ts -t "G-3 \\(c\\)"`; expect the marked test XFAIL (no code in the output) and the unmarked one PASS. Record the marked test's line under G-3 "Fails today with".
+- [x] Write the failing tests for `parseChapterList` in `style-refresh.test.ts` (the examples under Produces, plus `"2-9"` → `[2, …, 9]` and `"3-1"` throws). Run `env -u … pnpm -C packages/cli exec vitest run src/__tests__/style-refresh.test.ts`; expect FAIL with `parseChapterList` not exported.
+- [x] Implement `parseChapterList` and the command. Add `"pipeline.refreshStyleGuide("` to `FORBIDDEN_ENTRY_CALLS`.
+- [x] Run both files; expect PASS and the marked G-3 (c) test XPASS. Graduate it (remove the marker only). Planted violation: in the command, call the model before the check (for a moment, call `executeExplicitCapabilityTool` with `chapters: [1]` first) → `makes no model call` fails; revert.
+- [x] Run `pnpm check` (runs the semantic audit); expect PASS.
+- [x] Commit `feat: inkos style refresh --chapters`.
 
 ### Task 12: Skill texts
 
@@ -384,6 +384,8 @@ none: wave 2 is the last wave.
 - Deviation, Task 9 (D-15): the plan's premise "explicit revise already passes every observation" was false on this base (token-usage branch: `runner.ts` explicit path keeps only saved `issue` observations). To honour D-15, the explicit-revise filter in `runner.ts` now also keeps saved `voice-drift` observations for the current hash; nothing else widened. The D-15 test spies on `ReviserAgent.prototype.reviseChapter` (the stub's range answers do not fit the one-line seeded chapter), and its no-context case uses `reviseDraft(BOOK_ID, 3, "spot-fix")`. Confirm item for the operator.
 - Deviation, Task 9: the D-11 SKILL.md sentence is part of every English longform system prompt, so the German gate fixture `german-prose-en-system-prompts.json` gained exactly that sentence in 3 entries (word-diff: pure addition), as Task 8 did for D-10.
 - Open: `claude-code-usage-ledger.test.ts` "a killed silent run adds one failed step with its silence" is timing-flaky (`expected 221/246 >= 250`), seen in 2 of 7 full checks; passes on rerun; not touched by this build.
+
+- Task 11: G-3c "fails with the code" graduated; planted violation: the `style refresh` command unregistered. The unmarked "makes no model call" verified red with a model call made before the chapter check (`{ calls: 1 }`).
 
 ## Build state
 
