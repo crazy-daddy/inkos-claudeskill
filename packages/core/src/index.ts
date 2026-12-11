@@ -631,6 +631,6 @@ export { exportInk } from "./interactive-film/export-ink.js";
 export { buildPlayableHtml } from "./interactive-film/export-html.js";
 export { ingestMaterial, type IngestMaterialInput, type MaterialAsset } from "./materials/ingest.js";
 export { runWorkerAgent, type WorkerAgentOptions } from "./agent/worker-agent.js";
-export { compileStyleGuide } from "./agents/style-guide.js";
+export { compileStyleGuide, composeStyleGuide, unquotedExemplars, STYLE_GUIDE_HEADINGS, STYLE_GUIDE_CAP, STYLE_GUIDE_SKILL_ID } from "./agents/style-guide.js";
 export { LLM_API_FORMATS, isLLMApiFormat, toPiApi, type LLMApiFormat } from "./llm/api-format.js";
 export * from "./harness/index.js";
