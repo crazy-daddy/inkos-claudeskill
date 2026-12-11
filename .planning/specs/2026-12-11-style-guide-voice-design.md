@@ -24,8 +24,8 @@ Why (operator, 2026-12-11 16:58 UTC, answering "why does this matter to you now?
 - No further token saving beyond removing the duplicate guide sends (operator: "saving more tokens is not part of this spec"). No planner change (the planner keeps getting the guide through the context package).
 - Memo thinning (handoff change 6) is not built. The operator tries it by hand through `--context`.
 - No previous-chapter prose anchor for the writer (handoff change 5). The guide's exemplars are the only anchor.
-- No change to `inkos style import`, imitation, spinoff or fan-fiction guide behaviour, and no automatic refresh.
-- Nothing about German or prose language (owned by a separate thread), and nothing publishing-oriented (standing operator rule).
+- No change to what `inkos style import`, imitation, spinoff or fan-fiction guides contain (import only gains the D-14 backup), and no automatic refresh.
+- No prose-language work beyond passing `book.proseLanguage` through (C-1; owned by a separate thread), and nothing publishing-oriented (standing operator rule).
 
 This is a failure even if every check passes when:
 - a guide written at creation or by refresh routinely exceeds the length cap, and every writer, auditor and reviser call pays for it;
@@ -127,4 +127,4 @@ Kinds of case for guide creation: book through `initBook` (the commonest; one `c
 | Context compaction never drops the protected guide entry before the auditor | a gate run shows the review request without the guide marker | stop |
 | `utils/prose-language.ts` (German build) is not on the base when this is built | the file exists on the base | pass `book.proseLanguage` into `composeStyleGuide` and prepend the directive as `compileStyleGuide` does; otherwise leave it out, and the German build wires it |
 | The German thread has not changed `governedContract` when this is built | a merge conflict in `writer-prompts.ts` | keep both changes; the D-10 sentence goes after the existing memo sentence in each language |
-<!-- harness-check: spec ok 75994047 2026-12-11 -->
+<!-- harness-check: spec ok 903684a9 2026-12-11 -->
