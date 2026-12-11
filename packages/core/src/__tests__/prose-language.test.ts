@@ -8,6 +8,8 @@ import { loadProseLanguageName, prepareWorkerMessages } from "../agents/base.js"
 import { BookConfigSchema } from "../models/book.js";
 import { createWorkManifest, saveWorkManifest } from "../harness/work-store.js";
 import { StateManager } from "../state/manager.js";
+import { compileStyleGuide } from "../agents/style-guide.js";
+import { PipelineRunner } from "../pipeline/runner.js";
 import { StateValidatorAgent } from "../agents/state-validator.js";
 import { createLLMClient } from "../llm/provider.js";
 import type { LLMClient, LLMMessage } from "../llm/provider.js";
@@ -168,5 +170,63 @@ describe("prose language in the state validator", () => {
       server.closeAllConnections();
       await new Promise<void>((resolve, reject) => server.close((error) => (error ? reject(error) : resolve())));
     }
+  }, 15000);
+});
+
+describe("style import follows the prose language", () => {
+  let root: string;
+  beforeEach(async () => { root = await mkdtemp(join(tmpdir(), "inkos-prose-style-")); });
+  afterEach(async () => { await rm(root, { recursive: true, force: true }); });
+
+  async function withClient<T>(run: (client: LLMClient, requests: Array<{ messages: Array<{ role: string; content: string }> }>) => Promise<T>): Promise<T> {
+    const requests: Array<{ messages: Array<{ role: string; content: string }> }> = [];
+    const server = createServer(async (req, res) => {
+      const chunks: Buffer[] = [];
+      for await (const c of req) chunks.push(Buffer.from(c));
+      requests.push(JSON.parse(Buffer.concat(chunks).toString()));
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ choices: [{ finish_reason: "stop", message: { content: "# Style guide\n\n- short sentences" } }] }));
+    });
+    server.listen(0, "127.0.0.1");
+    await once(server, "listening");
+    try {
+      const client = createLLMClient({ service: "custom", provider: "openai", configSource: "studio", model: "fixture", apiKey: "fixture", baseUrl: `http://127.0.0.1:${(server.address() as { port: number }).port}/v1`, apiFormat: "chat", stream: false, thinkingBudget: 0 });
+      return await run(client, requests);
+    } finally {
+      server.closeAllConnections();
+      await new Promise<void>((resolve, reject) => server.close((error) => (error ? reject(error) : resolve())));
+    }
+  }
+
+  const system = (r: { messages: Array<{ role: string; content: string }> }) => r.messages.filter((m) => m.role === "system").map((m) => m.content).join("\n\n");
+
+  it("style guide compile sends the directive first, only with a prose language", async () => {
+    await withClient(async (client, requests) => {
+      const base = { client, model: "fixture", projectRoot: root, referenceText: "Es regnete.", language: "en" as const };
+      await compileStyleGuide(base);
+      await compileStyleGuide({ ...base, proseLanguage: "de" });
+      await compileStyleGuide(base);
+      expect(requests[0]!.messages).toEqual(requests[2]!.messages);
+      expect(system(requests[0]!)).not.toContain("Output language:");
+      expect(system(requests[1]!).startsWith(DIRECTIVE_DE)).toBe(true);
+      await expect(compileStyleGuide({ ...base, proseLanguage: "xx" })).rejects.toThrow("Unknown prose language code xx in book.json");
+    });
+  }, 15000);
+
+  it("style guide generation in the runner uses the book's prose language", async () => {
+    await withClient(async (client, requests) => {
+      const state = new StateManager(root);
+      for (const [id, extra] of [["de-book", { proseLanguage: "de" }], ["en-book", {}]] as const) {
+        const dir = state.bookDir(id);
+        await mkdir(dir, { recursive: true });
+        await writeFile(join(dir, "book.json"), JSON.stringify(bookJson(id, extra)), "utf-8");
+        await saveWorkManifest(root, createWorkManifest({ id, title: "T", profileId: "longform-novel", language: "en" }));
+      }
+      const runner = new PipelineRunner({ client, model: "fixture", projectRoot: root });
+      await runner.generateStyleGuide("de-book", "Es regnete.");
+      await runner.generateStyleGuide("en-book", "Es regnete.");
+      expect(system(requests[0]!).startsWith(DIRECTIVE_DE)).toBe(true);
+      expect(system(requests[1]!)).not.toContain("Output language:");
+    });
   }, 15000);
 });

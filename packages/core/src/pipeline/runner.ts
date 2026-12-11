@@ -1661,6 +1661,7 @@ export class PipelineRunner {
       referenceText: sample,
       sourceName,
       language,
+      proseLanguage: book.proseLanguage,
       activeSkills: this.currentActivatedSkills("style-guide"),
       signal: this.currentAbortSignal(),
     });
