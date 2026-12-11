@@ -61,7 +61,7 @@ For a book whose prose is not English or Chinese, add `--prose-lang de` (any lan
 - After a revise, report the audit notes and ask the user before running another revise for minor notes.
 - Every command that used Claude ends with a line starting `Claude Code usage:` (on stderr when you passed `--json`). Pass it on to the user.
 - If a command fails with `CLAUDE_CODE_USAGE_LIMIT`, stop and tell the user; do not retry. If it fails with `CLAUDE_CODE_NOT_SUBSCRIPTION`, tell the user to remove the API key it names; never work around it.
-- When the review lists a `voice-drift` observation, tell the user and quote it. Suggest a spot-fix revise of the passage, or `--context` for the next chapters. Never revise on your own.
+- When the review lists a `voice-drift` observation, tell the user and quote it. Suggest a spot-fix revise with `--brief` naming the passage and the guide rule (without `--brief` a revise is not explicit, and a voice-drift note alone starts no revision), or `--context` for the next chapters. Never revise on your own.
 - After `book create`, check that `story/style_guide.md` exists. When it does not, tell the user; the warning names `inkos style refresh`.
 - After `inkos style refresh`, show the user the changes against the backup it printed, so dropped rules are seen.
 - Run `inkos style refresh` only between chapters, because it discards the saved draft of an interrupted chapter.
