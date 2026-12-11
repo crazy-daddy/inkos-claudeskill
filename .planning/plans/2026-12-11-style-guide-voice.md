@@ -338,11 +338,11 @@ Spec G-3 (c): "`inkos style refresh --chapters 2-9` on that book fails with `STY
 - Consumes: the command and output of Task 11; the `voice-drift` code of Task 9.
 - Produces: nothing new.
 
-- [ ] `foundation-design.md`: a `## Prose voice` section after `## Characters`, two or three sentences: the book's narrator voice, register and rhythm are fixed in `story/style_guide.md`, written by the `inkos-style-guide` skill's outline at book creation; foundation documents describe characters' speech so the guide can quote it. No link into `references/`, no outline text (G-2's last test guards this).
-- [ ] Asset SKILL.md, as C-6 says: step 5 becomes "The style guide `story/style_guide.md` is written at book creation. Go through it with the user and edit it. After the first good chapters, offer `inkos style refresh <book-id> --chapters 1-3`. `inkos style import <sample.txt>` still replaces it from a prose sample." Step 6 lists `style_guide.md`. "Writing in another language" gains: the guide is written in the prose language, with its seven headings in English. "Running" gains the C-6 lines: on a `voice-drift` observation, tell the user, quote it, suggest a spot-fix revise of the passage or `--context` for the next chapters, never revise on your own; after `book create`, check that `story/style_guide.md` exists and tell the user when it does not (the warning names `inkos style refresh`); after a refresh, show the user the changes against the backup it printed, so dropped rules are seen; run `style refresh` only between chapters, because it discards the saved draft of an interrupted chapter. The command table gets a row: "a new style guide from good chapters | `inkos style refresh <book-id> --chapters 1-3,7`".
-- [ ] Copy the asset to `.claude/skills/inkos/SKILL.md`. Run `env -u … pnpm -C packages/cli exec vitest run src/__tests__/token-usage-skill-gate.test.ts` and the G-2 gate tests; expect PASS.
-- [ ] Run `pnpm check`; expect PASS. Commit `docs: inkos skill and foundation craft know the style guide`.
-- [ ] Build report (D-16): give the operator the one-line copy command for an existing project (it is step 2 of the run sheet, Task 13).
+- [x] `foundation-design.md`: a `## Prose voice` section after `## Characters`, two or three sentences: the book's narrator voice, register and rhythm are fixed in `story/style_guide.md`, written by the `inkos-style-guide` skill's outline at book creation; foundation documents describe characters' speech so the guide can quote it. No link into `references/`, no outline text (G-2's last test guards this).
+- [x] Asset SKILL.md, as C-6 says: step 5 becomes "The style guide `story/style_guide.md` is written at book creation. Go through it with the user and edit it. After the first good chapters, offer `inkos style refresh <book-id> --chapters 1-3`. `inkos style import <sample.txt>` still replaces it from a prose sample." Step 6 lists `style_guide.md`. "Writing in another language" gains: the guide is written in the prose language, with its seven headings in English. "Running" gains the C-6 lines: on a `voice-drift` observation, tell the user, quote it, suggest a spot-fix revise of the passage or `--context` for the next chapters, never revise on your own; after `book create`, check that `story/style_guide.md` exists and tell the user when it does not (the warning names `inkos style refresh`); after a refresh, show the user the changes against the backup it printed, so dropped rules are seen; run `style refresh` only between chapters, because it discards the saved draft of an interrupted chapter. The command table gets a row: "a new style guide from good chapters | `inkos style refresh <book-id> --chapters 1-3,7`".
+- [x] Copy the asset to `.claude/skills/inkos/SKILL.md`. Run `env -u … pnpm -C packages/cli exec vitest run src/__tests__/token-usage-skill-gate.test.ts` and the G-2 gate tests; expect PASS.
+- [x] Run `pnpm check`; expect PASS. Commit `docs: inkos skill and foundation craft know the style guide`.
+- [x] Build report (D-16): give the operator the one-line copy command for an existing project (it is step 2 of the run sheet, Task 13).
 
 ### Task 13: One run sheet for the German trial
 
@@ -355,7 +355,7 @@ Spec G-3 (c): "`inkos style refresh --chapters 2-9` on that book fails with `STY
 - Consumes: the German run sheet (Task 5), the commands and outputs of Tasks 6-12.
 - Produces: the run sheet.
 
-- [ ] Write the sheet in the German sheet's form (plain steps, a "Check" list and a "Report back if" list per step), with no names of people. It names this build's branch. Steps:
+- [x] Write the sheet in the German sheet's form (plain steps, a "Check" list and a "Report back if" list per step), with no names of people. It names this build's branch. Steps:
   1. Get the build (`git fetch`, `git checkout <build branch>`, `pnpm install`, `pnpm build`).
   2. Replace the project's skill copy (the D-16 copy command); check: `Select-String "style refresh" .claude\skills\inkos\SKILL.md` finds a line.
   3. Create the German book (the German sheet's command, `--prose-lang de --genre children --platform other --chapter-words 950 --target-chapters 16 --brief brief.md`). The German sheet's four checks, plus: `story\style_guide.md` exists, has the seven English headings with German text, `## Exemplars (provisional)` with German passages, and is at most about 1,200 words (a cap warning is a report, not a failure). Report back: no guide plus the warning line.
@@ -366,8 +366,8 @@ Spec G-3 (c): "`inkos style refresh --chapters 2-9` on that book fails with `STY
   8. The German sheet's "Which English is expected" list, plus: the guide's seven headings stay English by design.
   9. Optional, for the existing English book: `inkos style refresh <old-id> --chapters <the good chapters>`; the hand-written guide is in the backup.
   The summary table maps the German sheet's risks plus: guide in German (3, 7), exemplars real quotes (7), voice drift is only a note (5, 6).
-- [ ] Put `Superseded for the combined trial by 2026-12-11-german-style-guide-run.md.` as the first line of the German sheet.
-- [ ] Commit `docs: one run sheet for the German style guide trial`.
+- [x] Put `Superseded for the combined trial by 2026-12-11-german-style-guide-run.md.` as the first line of the German sheet.
+- [x] Commit `docs: one run sheet for the German style guide trial`.
 
 ## Later waves
 
@@ -386,6 +386,9 @@ none: wave 2 is the last wave.
 - Open: `claude-code-usage-ledger.test.ts` "a killed silent run adds one failed step with its silence" is timing-flaky (`expected 221/246 >= 250`), seen in 2 of 7 full checks; passes on rerun; not touched by this build.
 
 - Task 11: G-3c "fails with the code" graduated; planted violation: the `style refresh` command unregistered. The unmarked "makes no model call" verified red with a model call made before the chapter check (`{ calls: 1 }`).
+
+- Deviation, Task 12: the new `## Prose voice` section of `foundation-design.md` reaches every English longform system prompt that loads `inkos-long-writing` references, so the German gate fixture gained exactly that section in 3 entries plus the reference's range header (`0-2156` → `0-2449`); word-diff checked: pure addition. Fixture is not in Task 12's Files line (same pattern as Tasks 8 and 9).
+- D-16 copy command (run sheet step 2): `Copy-Item <inkos checkout>\packages\cli\assets\skills\inkos\SKILL.md <book project>\.claude\skills\inkos\SKILL.md -Force`
 
 ## Build state
 

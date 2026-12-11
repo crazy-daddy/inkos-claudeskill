@@ -16,6 +16,10 @@ Translate user-requested proportions between story lines into visible distributi
 
 Build characters from motive, constraint, history, relationship, contradiction, and cost. The protagonist arc needs a concrete starting condition, an internal and external destination, and an irreversible price. Supporting characters need independent reasons to cooperate, resist, misread, or leave.
 
+## Prose voice
+
+The narrator's voice, register and rhythm of the book are fixed in `story/style_guide.md`, which the `inkos-style-guide` skill's outline writes at book creation. Foundation documents describe how each character speaks, with enough concrete detail that the guide can quote it.
+
 ## Initial hooks
 
 Seed only facts and promises the story can carry. Distinguish dormant future seeds from hooks already active in prose. Dependencies and expected payoff regions should preserve causal order; only a small number of load-bearing hooks should govern the whole book.
