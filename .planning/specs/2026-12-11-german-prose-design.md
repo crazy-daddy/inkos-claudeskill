@@ -1,5 +1,7 @@
 # German prose support — design
 
+_Status: **Approved by the operator 2026-12-11 17:04 UTC** ("minute corrections only"; corrections applied: chapter numbers, softened upstream constraint). All four pre-approval checks done. Goal gate wording and values are frozen. Next: harness:plan in a fresh session._
+
 ## Goal (verbatim)
 
 Original request (Operator, 2026-12-11 16:27 UTC):
@@ -26,9 +28,13 @@ Follow-up (Operator, 2026-12-11 16:54 UTC):
 
 > This might also be something we can even take into the project memory coordinator so that future threads don't even have to spend mental capacity on parts of IncOS that I will never ever use.
 
+Approval message (Operator, 2026-12-11 17:04 UTC):
+
+> minute corrections only. I've already written a spec for the children's book, and it's 16 chapters with around about 900 to 1,000 words per chapter. But that shouldn't change a lot. Also, I loosened the mergeability constraint, as another session is writing a spec to improve writing quality by automatically generating a style guide. And that also further diverges from upstream. So the new constraint is more of a soft guideline, like if there are 2 possibilities to design something, rather go for the one that enables upstream to be merged in.
+
 ## After the build
 
-- The operator runs `inkos book create --title … --genre children --platform other --prose-lang de --chapter-words 800 --target-chapters 10 --brief brief.md` and then `inkos write next`. (`--genre` and `--platform` are free strings; without them the book gets the CLI defaults `xuanhuan` and `tomato`, a web-novel setup.) The foundation (story bible, characters, outline), the chapter memos, the chapters, the chapter summaries and the runtime state are written in German. The operator reads the chapters as markdown under the book's chapter folder.
+- The operator runs `inkos book create --title … --genre children --platform other --prose-lang de --chapter-words 950 --target-chapters 16 --brief <the operator's book spec>` and then `inkos write next`. (`--genre` and `--platform` are free strings; without them the book gets the CLI defaults `xuanhuan` and `tomato`, a web-novel setup.) The foundation (story bible, characters, outline), the chapter memos, the chapters, the chapter summaries and the runtime state are written in German. The operator reads the chapters as markdown under the book's chapter folder.
 - Any other language written with spaces between words works the same way (`--prose-lang fr`), untested. Codes whose script has no word spacing or is CJK (`zh`, `ja`, `ko`, `th`, …) are refused, because the word count cannot measure them.
 - The prose language is chosen at `book create` only. `inkos book update` cannot set it later, because the story bible already exists then (in English).
 - English and Chinese books behave exactly as today, except that English word counts now count words with accented letters or a curly apostrophe correctly (C-7).
@@ -48,7 +54,7 @@ Follow-up (Operator, 2026-12-11 16:54 UTC):
 
 ## Constraints
 
-- Keep the fork mergeable with upstream Narcooo/inkos: additive, optional field; small edits in shared files.
+- Upstream mergeability (Narcooo/inkos) is a soft guideline since 17:04 UTC: when two designs are otherwise equal, pick the one that keeps upstream merges easy (here: additive optional field, small edits in shared files).
 - Tests use the fake `claude` (`packages/core/src/__tests__/fixtures/fake-claude.mjs`, harness `packages/cli/src/__tests__/helpers/fake-claude.ts`); the operator's OAuth login never goes into cloud sessions; the real run is the operator's.
 - `pnpm check` (scripts/check.mjs) must stay green.
 - `BookConfigSchema` is `.strict()` (`packages/core/src/models/book.ts:22`): the new field must be declared there or every `book.json` holding it fails to parse.
@@ -93,7 +99,8 @@ Ids: `D-n` are the operator's decisions, `C-n` are my calls.
 - **C-7 Word counting** uses Unicode letters outside CJK: in `packages/core/src/utils/length-metrics.ts` the `en_words` pattern becomes a word char `W = (?:(?![\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}])[\p{L}\p{M}\p{N}])` matched as `W+(?:['’]W+)?` with the `u` flag. Checked: the G-3 German sentence 8, "It's a café." 3, "他走了。" 0, "Привет мир" 2, "rock'n'roll" 2 (as today). English-book counts change only for words holding non-ASCII letters ("naïve" 2→1, a Cyrillic word 0→1) and words with a curly apostrophe ("It’s" 2→1); all are corrections and are listed as expected. `zh_chars` and `packages/core/src/utils/source-text.ts` are not changed, so Chinese books are untouched.
 - **C-8 Engine-rendered headings stay English.** What the model writes under them follows C-3.
 - **C-9 The `inkos` Claude Code skill** gets `--genre children --platform other` in its example (installed into a project only when it has none, `packages/cli/src/claude-code-skill.ts:12`, so the run sheet tells the operator to replace their project's copy) (`packages/cli/assets/skills/inkos/SKILL.md`, and the repo copy `.claude/skills/inkos/SKILL.md`, kept identical) gets a short "Writing in another language" paragraph: `--prose-lang de`, choose `--chapter-words`/`--target-chapters` (create defaults are 3000 words and 200 chapters), German costs more tokens per word.
-- **C-10 Run sheet** `.planning/plans/2026-12-11-german-prose-manual-run.md`: replace the project's skill copy; create the operator's real book with the After-the-build command; write two chapters (the second reads the first's summary and state); check that the story bible, character files, chapter memos, both chapters, summaries and state are German, that review passed, and which lines are engine-written English (C-8). The build report lists the files touched and these open risks, each tied to the run-sheet step that shows it: directive adherence, headings kept, review of German prose.
+- **C-11 Style guides generated by other work** (another session is specifying an automatic style guide): any new caller of `compileStyleGuide` must pass `proseLanguage` as `PipelineRunner.generateStyleGuide` does (C-4), or the style guide comes out English.
+- **C-10 Run sheet** `.planning/plans/2026-12-11-german-prose-manual-run.md`: replace the project's skill copy; create the operator's real book with the After-the-build command; write two chapters (the second reads the first's summary and state); use the operator's own book spec as `--brief`; check that the story bible, character files, chapter memos, both chapters, summaries and state are German, that review passed, and which lines are engine-written English (C-8). The build report lists the files touched and these open risks, each tied to the run-sheet step that shows it: directive adherence, headings kept, review of German prose.
 
 ## Goal gate
 
@@ -120,4 +127,4 @@ Demonstration: `outputLanguageDirective` + the insert in `prepareWorkerMessages`
 | No deterministic check on the `en` branch rejects German prose (a search for English word lists and quote heuristics in `agents`, `pipeline`, `utils`, `state` found none) | the operator's run fails review on a chapter that reads correctly | stop: report the check |
 | The model writes German when told so in one system line among English prompts | the operator's run shows English text in a model-written file | stop: report the step; the next spec adds per-step wording |
 | Loading `book.json` once per call is cheap | the full check slows by more than 10% | cache per `(projectRoot, bookId)` for the process; no behaviour change |
-<!-- harness-check: spec ok 9d67c2b9 2026-12-11 -->
+<!-- harness-check: spec ok a1a374f9 2026-12-11 -->
