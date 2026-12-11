@@ -27,6 +27,7 @@ const BookCreateParams = Type.Object({
   genre: Type.Optional(Type.String()),
   platform: Type.Optional(Type.String({ minLength: 1 })),
   language: Type.Optional(Type.Union([Type.Literal("zh"), Type.Literal("en")])),
+  proseLanguage: Type.Optional(Type.String({ minLength: 2, maxLength: 35 })),
   targetChapters: Type.Optional(Type.Integer({ minimum: 1 })),
   chapterWordCount: Type.Optional(Type.Integer({ minimum: 1 })),
   minChapterLength: Type.Optional(Type.Integer({minimum:1,description:"Lower end of an explicitly requested per-chapter range. Preserve it as a Work constraint."})),
@@ -133,6 +134,7 @@ export function createBookFoundationTool(
         const skills = activatedSkills(options, "architect");
         const now = new Date().toISOString();
         progress(onUpdate, `Creating foundation for "${id}"...`);
+        const proseLanguage = payload?.proseLanguage ?? params.proseLanguage ?? existing?.proseLanguage;
         const book = {
           ...existing,
           id,
@@ -140,6 +142,7 @@ export function createBookFoundationTool(
           genre: payload?.genre ?? params.genre ?? existing?.genre ?? "other",
           platform: payload?.platform ?? params.platform ?? existing?.platform ?? "other",
           language,
+          ...(proseLanguage !== undefined ? { proseLanguage } : {}),
           status: "outlining",
           targetChapters: payload?.targetChapters ?? params.targetChapters ?? existing?.targetChapters ?? 200,
           chapterWordCount: payload?.chapterWordCount ?? params.chapterWordCount ?? existing?.chapterWordCount ?? defaultChapterLength(language),
