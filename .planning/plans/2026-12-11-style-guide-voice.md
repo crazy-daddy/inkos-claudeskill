@@ -252,12 +252,12 @@ Found on a trial merge of `bd04687` with az55si (2026-12-11): conflicts only in 
 - Consumes: `buildWriterSystemPrompt(book, bookRules, bookRulesBody, styleGuide, languageOverride?, lengthSpec?)` (`agents/writer-prompts.ts:7`).
 - Produces: nothing new.
 
-- [ ] Write the failing tests: `buildWriterSystemPrompt(enBook, null, "", "")` contains `The chapter memo decides what happens; the style guide decides how it sounds.`, placed after `Satisfy every populated memo requirement in the prose; do not duplicate or rename an existing narrative promise.`; the zh prompt contains `chapter memo 决定发生什么，文风指南决定怎么写。` after the existing memo sentence.
-- [ ] Run `env -u … pnpm --filter @actalk/inkos-core exec vitest run src/__tests__/writer-prompts.test.ts`; expect FAIL with the prompt not containing `The chapter memo decides what happens`.
-- [ ] Implement: append the sentence, space-separated, at the end of each language's `governedContract` paragraph.
-- [ ] The German gate's "English prompts are unchanged" now fails on the writer prompt only. Insert the same sentence, at the same place, into the writer prompt entry of the fixture. `git diff` of the fixture must show only that sentence added. Run the German tests (Task 5's command); expect 11 PASS.
-- [ ] Run `pnpm check`; expect PASS.
-- [ ] Commit `feat: writer contract says the memo decides what happens, the guide how it sounds`.
+- [x] Write the failing tests: `buildWriterSystemPrompt(enBook, null, "", "")` contains `The chapter memo decides what happens; the style guide decides how it sounds.`, placed after `Satisfy every populated memo requirement in the prose; do not duplicate or rename an existing narrative promise.`; the zh prompt contains `chapter memo 决定发生什么，文风指南决定怎么写。` after the existing memo sentence.
+- [x] Run `env -u … pnpm --filter @actalk/inkos-core exec vitest run src/__tests__/writer-prompts.test.ts`; expect FAIL with the prompt not containing `The chapter memo decides what happens`.
+- [x] Implement: append the sentence, space-separated, at the end of each language's `governedContract` paragraph.
+- [x] The German gate's "English prompts are unchanged" now fails on the writer prompt only. Insert the same sentence, at the same place, into the writer prompt entry of the fixture. `git diff` of the fixture must show only that sentence added. Run the German tests (Task 5's command); expect 11 PASS.
+- [x] Run `pnpm check`; expect PASS.
+- [x] Commit `feat: writer contract says the memo decides what happens, the guide how it sounds`.
 
 ### Task 9: Voice drift is one observation
 
