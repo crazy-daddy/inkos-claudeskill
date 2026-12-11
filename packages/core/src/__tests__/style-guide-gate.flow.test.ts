@@ -156,6 +156,8 @@ describe("style-guide gate, G-2", () => {
     await gateRunner(root, stub).writeNextChapter(BOOK_ID);
     draft = stub.requests.find((r) => r.kind === "draft");
     review = stub.requests.find((r) => r.kind === "review");
+    if (!draft) throw new Error("setup: the chapter write sent no draft request");
+    if (!review) throw new Error("setup: the chapter write sent no review request");
     settles = stub.requests.filter((r) => r.kind === "settle");
   }, 60_000);
 
@@ -277,7 +279,8 @@ describe("style-guide gate, G-4", () => {
     ]);
     await gateRunner(root, stub).reviewChapter(BOOK_ID, 3);
     entry3 = (await state.loadChapterIndex(BOOK_ID)).find((c) => c.number === 3);
-    drift = (entry3?.observations ?? []).filter((o) => o.code.startsWith("voice-drift"));
+    if (!entry3) throw new Error("setup: chapter 3 is missing from the chapter index after the review");
+    drift = (entry3.observations ?? []).filter((o) => o.code.startsWith("voice-drift"));
     hash = chapterReviewContentHash(await readStoredChapterContent(bookDir, 3), 3);
   }, 60_000);
 
