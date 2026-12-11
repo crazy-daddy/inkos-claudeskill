@@ -3,6 +3,8 @@ import { mkdir, mkdtemp, readdir, readFile, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, afterEach, describe, expect, it } from "vitest";
+import { outputLanguageDirective } from "../utils/prose-language.js";
+import { StateManager } from "../state/manager.js";
 import { PipelineRunner } from "../pipeline/runner.js";
 import type { Logger } from "../utils/logger.js";
 import { BOOK_ID, seedBookAtChapter3, startModelStub, stubClient, type ModelStub } from "./helpers/state-flag-book.js";
@@ -55,6 +57,15 @@ describe("style guide refresh", () => {
     expect(result.guide).toBe(GUIDE_OK.trim());
     expect((await readFile(guidePath, "utf8")).trim()).toBe(GUIDE_OK.trim());
     expect(await backupsOf(root)).toEqual([]);
+  });
+
+  it("refreshes in the book's prose language", async () => {
+    const { root, stub, runner } = await setup("OLD-GUIDE-MARKER");
+    const state = new StateManager(root);
+    await state.saveBookConfig(BOOK_ID, { ...(await state.loadBookConfig(BOOK_ID)), proseLanguage: "de" });
+    stub.scriptText([GUIDE_OK]);
+    await runner.refreshStyleGuide(BOOK_ID, [1, 2, 3]);
+    expect(JSON.stringify(texts(stub)[0]!.messages)).toContain(JSON.stringify(outputLanguageDirective("German")).slice(1, -1));
   });
 
   it("rejects more than eight chapters before any model call", async () => {

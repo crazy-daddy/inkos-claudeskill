@@ -212,17 +212,17 @@ Found on a trial merge of `bd04687` with az55si (2026-12-11): conflicts only in 
   - module-private `proseLanguageMessages(code: string | undefined): ReadonlyArray<{ readonly role: "system"; readonly content: string }>` in `style-guide.ts`: `[]` for undefined; unknown code throws `Unknown prose language code <code> in book.json` (the text `compileStyleGuide` throws today); otherwise one system message `outputLanguageDirective(name)`. `compileStyleGuide` uses it in place of its inline block, behaviour unchanged.
   - `normaliseQuote` also maps `«` `»` to `"` and `‹` `›` to `'`.
 
-- [ ] Write the failing tests:
+- [x] Write the failing tests:
   - compose, foundation mode, `proseLanguage: "de"`: the one `text` request contains `outputLanguageDirective("German")` exactly once and still contains `OUTLINE_LINE`.
   - compose, `proseLanguage: "xx-nonsense!"`: rejects with `Unknown prose language code xx-nonsense! in book.json`; no request.
   - compose without `proseLanguage`: no request contains `Output language:`.
   - `unquotedExemplars("…## Exemplars\n\n> \"Trim it\", said the keeper. 'Now.'\n", "»Trim it«, said the keeper. ‹Now.›")` equals `[]`.
   - create: `initBook({ ...book("beacon-de", "en"), proseLanguage: "de" }, { externalContext: "BRIEF-MARKER x" })` → the `text` request contains `outputLanguageDirective("German")`.
   - refresh: `seedBookAtChapter3` with a guide, then `saveBookConfig` with `proseLanguage: "de"`, `refreshStyleGuide(BOOK_ID, [1, 2, 3])` with `scriptText([GUIDE_OK])` → the request contains `outputLanguageDirective("German")`.
-- [ ] Run the three files (`env -u … pnpm --filter @actalk/inkos-core exec vitest run src/__tests__/style-guide-compose.test.ts src/__tests__/style-guide-create.test.ts src/__tests__/style-guide-refresh.test.ts`); expect FAIL with the directive tests finding no `Output language:` line and the guillemet test returning one unquoted paragraph.
-- [ ] Implement: `composeStyleGuide` puts `proseLanguageMessages(input.proseLanguage)` before its own messages, as `compileStyleGuide` does; `composeFoundationStyleGuide` and `refreshStyleGuide` pass `proseLanguage: book.proseLanguage`; the guillemet mapping in `normaliseQuote`.
-- [ ] Run the three files and `style-guide-gate.flow.test.ts`; expect PASS. Run `pnpm check`; expect PASS.
-- [ ] Commit `feat: style guide follows the book's prose language`.
+- [x] Run the three files (`env -u … pnpm --filter @actalk/inkos-core exec vitest run src/__tests__/style-guide-compose.test.ts src/__tests__/style-guide-create.test.ts src/__tests__/style-guide-refresh.test.ts`); expect FAIL with the directive tests finding no `Output language:` line and the guillemet test returning one unquoted paragraph.
+- [x] Implement: `composeStyleGuide` puts `proseLanguageMessages(input.proseLanguage)` before its own messages, as `compileStyleGuide` does; `composeFoundationStyleGuide` and `refreshStyleGuide` pass `proseLanguage: book.proseLanguage`; the guillemet mapping in `normaliseQuote`.
+- [x] Run the three files and `style-guide-gate.flow.test.ts`; expect PASS. Run `pnpm check`; expect PASS.
+- [x] Commit `feat: style guide follows the book's prose language`.
 
 ### Task 7: The writer gets the guide once, the settler never
 

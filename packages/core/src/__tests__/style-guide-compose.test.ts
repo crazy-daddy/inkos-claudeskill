@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
 import { composeStyleGuide, unquotedExemplars } from "../agents/style-guide.js";
+import { outputLanguageDirective } from "../utils/prose-language.js";
 import { startModelStub, stubClient, type ModelStub } from "./helpers/state-flag-book.js";
 
 const HEADINGS = ["Narrator", "Register", "Voices", "Rhythm", "Callbacks", "Self-check", "Exemplars"];
@@ -108,6 +109,29 @@ describe("composeStyleGuide", () => {
   });
 });
 
+describe("composeStyleGuide prose language", () => {
+  it("puts the German directive once into the foundation request", async () => {
+    stub.scriptText([GUIDE_OK]);
+    await composeStyleGuide({ ...base(), proseLanguage: "de", source: FOUNDATION });
+    expect(texts()).toHaveLength(1);
+    const req = textOf(texts()[0]!);
+    expect(req.split(JSON.stringify(outputLanguageDirective("German")).slice(1, -1))).toHaveLength(2);
+    expect(req).toContain(OUTLINE_LINE);
+  });
+
+  it("rejects an unknown prose language code before any request", async () => {
+    await expect(composeStyleGuide({ ...base(), proseLanguage: "xx-nonsense!", source: FOUNDATION }))
+      .rejects.toThrow("Unknown prose language code xx-nonsense! in book.json");
+    expect(texts()).toHaveLength(0);
+  });
+
+  it("sends no directive without a prose language", async () => {
+    stub.scriptText([GUIDE_OK]);
+    await composeStyleGuide({ ...base(), source: FOUNDATION });
+    for (const r of texts()) expect(textOf(r)).not.toContain("Output language:");
+  });
+});
+
 describe("unquotedExemplars", () => {
   const guideWith = (quote: string) => `${GUIDE_OK.split("## Exemplars")[0]}## Exemplars\n\n${quote}\n`;
 
@@ -130,6 +154,10 @@ describe("unquotedExemplars", () => {
     const chapters = "## Chapter 1\n\nThe door closed at last.\n\n## Chapter 2\n\nMorning came slowly.";
     expect(unquotedExemplars(guideWith("> at last. Morning came"), chapters)).toEqual(["at last. Morning came"]);
     expect(unquotedExemplars(guideWith("> Morning came slowly."), chapters)).toEqual([]);
+  });
+
+  it("treats guillemets as quotes", () => {
+    expect(unquotedExemplars("## Exemplars\n\n> \"Trim it\", said the keeper. 'Now.'\n", "»Trim it«, said the keeper. ‹Now.›")).toEqual([]);
   });
 
   it("returns a marker when there is no blockquote", () => {

@@ -7,6 +7,7 @@ import { ArchitectAgent, type ArchitectOutput } from "../agents/architect.js";
 import type { BookConfig } from "../models/book.js";
 import { BookRulesSchema } from "../models/book-rules.js";
 import { PipelineRunner } from "../pipeline/runner.js";
+import { outputLanguageDirective } from "../utils/prose-language.js";
 import { StateManager } from "../state/manager.js";
 import type { Logger } from "../utils/logger.js";
 import { startModelStub, stubClient, type ModelStub } from "./helpers/state-flag-book.js";
@@ -76,6 +77,13 @@ describe("style guide at book creation", () => {
     const warned = warnings.filter((w) => w.includes("1200"));
     expect(warned).toHaveLength(1);
     expect(warned[0]).toMatch(/style guide is \d+ words, over the 1200-word cap; saved anyway\./);
+  });
+
+  it("composes the guide in the book's prose language", async () => {
+    const { stub, runner } = await setup();
+    stub.scriptText([GUIDE_OK]);
+    await runner.initBook({ ...book("beacon-de"), proseLanguage: "de" }, { externalContext: "BRIEF-MARKER x" });
+    expect(texts(stub).map((r) => JSON.stringify(r.messages)).join("\n")).toContain(JSON.stringify(outputLanguageDirective("German")).slice(1, -1));
   });
 
   it("leaves an existing guide alone and makes no style-guide request", async () => {

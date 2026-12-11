@@ -7,6 +7,13 @@ import { countChapterLength, resolveLengthCountingMode } from "../utils/length-m
 import { loadAvailableAgentSkills, mergeActivatedSkillGuidance } from "../skills/index.js";
 import { outputLanguageDirective, proseLanguageName } from "../utils/prose-language.js";
 
+function proseLanguageMessages(code: string | undefined): ReadonlyArray<{ readonly role: "system"; readonly content: string }> {
+  if (code === undefined) return [];
+  const name = proseLanguageName(code);
+  if (name === undefined) throw new Error(`Unknown prose language code ${code} in book.json`);
+  return [{ role: "system", content: outputLanguageDirective(name) }];
+}
+
 export async function compileStyleGuide(input: {
   readonly client: LLMClient;
   readonly model: string;
@@ -22,12 +29,7 @@ export async function compileStyleGuide(input: {
   const sample = input.referenceText.trim();
   if (!sample) throw new Error("Reference text is required for style extraction.");
   const language = input.language ?? "zh";
-  let directive: ReadonlyArray<{ readonly role: "system"; readonly content: string }> = [];
-  if (input.proseLanguage !== undefined) {
-    const name = proseLanguageName(input.proseLanguage);
-    if (name === undefined) throw new Error(`Unknown prose language code ${input.proseLanguage} in book.json`);
-    directive = [{ role: "system", content: outputLanguageDirective(name) }];
-  }
+  const directive = proseLanguageMessages(input.proseLanguage);
   const available = await loadAvailableAgentSkills({ projectRoot: input.projectRoot });
   const skills = ["inkos-long-story-analysis", "inkos-imitation-writing"].map((id) => {
     const skill = available.skills.find((candidate) => candidate.id === id);
@@ -63,8 +65,8 @@ export const STYLE_GUIDE_SKILL_ID = "inkos-style-guide";
 
 function normaliseQuote(text: string): string {
   return text
-    .replace(/[\u201C\u201D\u201E\u2033]/g, "\"")
-    .replace(/[\u2018\u2019\u201A\u2032]/g, "'")
+    .replace(/[\u201C\u201D\u201E\u2033\u00AB\u00BB]/g, "\"")
+    .replace(/[\u2018\u2019\u201A\u2032\u2039\u203A]/g, "'")
     .replace(/[\u2013\u2014]/g, "-")
     .replace(/\u2026/g, "...")
     .replace(/[*_]/g, "")
@@ -146,18 +148,20 @@ export async function composeStyleGuide(input: {
   readonly model: string;
   readonly projectRoot: string;
   readonly language?: "zh" | "en";
+  readonly proseLanguage?: string;
   readonly signal?: AbortSignal;
   readonly activeSkills?: ReadonlyArray<ActivatedSkillGuidance>;
   readonly source: ComposeSource;
 }): Promise<{ guide: string; overCap: boolean }> {
   const language = input.language ?? "zh";
   const mode = resolveLengthCountingMode(language);
+  const directive = proseLanguageMessages(input.proseLanguage);
   const available = await loadAvailableAgentSkills({ projectRoot: input.projectRoot });
   const skill = available.skills.find((candidate) => candidate.id === STYLE_GUIDE_SKILL_ID);
   if (!skill) throw new Error(`Style guide requires unavailable skill: ${STYLE_GUIDE_SKILL_ID}`);
   const messages = await prepareWorkerMessages(
     { ...input, activatedSkills: mergeActivatedSkillGuidance(input.activeSkills ?? [], [{ skill, resources: [] }]) },
-    composePrompts(input.source, language, STYLE_GUIDE_CAP[mode]),
+    [...directive, ...composePrompts(input.source, language, STYLE_GUIDE_CAP[mode])],
     undefined,
     "style-guide",
   );
