@@ -2,14 +2,14 @@ Superseded for the combined trial by 2026-12-11-german-style-guide-run.md.
 
 # Run sheet: a German book on your PC
 
-For you, Adrian. About 30 to 60 minutes, mostly waiting. Work in `C:\Users\Adrian\inkos`, in PowerShell, logged in to Claude as usual. Use the branch `claude/project-thread-az55si` (the build branch).
+About 30 to 60 minutes, mostly waiting. Work in `<inkos checkout>`, in PowerShell, logged in to Claude as usual. Use the branch `claude/project-thread-az55si` (the build branch).
 
 Not covered here, on purpose: forecasts, Studio artifacts and image review, and epub or other export. Markdown files are all you check.
 
 ## Step 1. Get the build
 
 ```
-cd C:\Users\Adrian\inkos
+cd <inkos checkout>
 git fetch origin
 git checkout claude/project-thread-az55si
 git pull
@@ -24,7 +24,7 @@ Check: `pnpm build` ends without errors. If not, report the last 20 lines.
 `inkos init` copies the skill into a project only when it has none, so your old copy stays. Overwrite it. In the folder of your inkos project (where `inkos.json` is):
 
 ```
-Copy-Item C:\Users\Adrian\inkos\packages\cli\assets\skills\inkos\SKILL.md .claude\skills\inkos\SKILL.md -Force
+Copy-Item <inkos checkout>\packages\cli\assets\skills\inkos\SKILL.md .claude\skills\inkos\SKILL.md -Force
 ```
 
 Check: `Select-String "prose-lang" .claude\skills\inkos\SKILL.md` finds a line.
