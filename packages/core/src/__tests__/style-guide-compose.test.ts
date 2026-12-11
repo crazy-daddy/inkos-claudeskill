@@ -160,6 +160,10 @@ describe("unquotedExemplars", () => {
     expect(unquotedExemplars("## Exemplars\n\n> \"Trim it\", said the keeper. 'Now.'\n", "»Trim it«, said the keeper. ‹Now.›")).toEqual([]);
   });
 
+  it("treats low-9 and high-reversed double quotes as quotes", () => {
+    expect(unquotedExemplars("## Exemplars\n\n> \"Trim it,\" said the keeper.\n", "„Trim it,“ said the keeper.")).toEqual([]);
+  });
+
   it("returns a marker when there is no blockquote", () => {
     expect(unquotedExemplars(UNQUOTED, CHAPTERS)).toEqual(["(no exemplar)"]);
   });

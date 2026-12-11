@@ -68,6 +68,7 @@ describe("explicit revise after a voice-drift note (D-15)", () => {
     stub.reviewFindings([{ code: "voice-drift", assessment: "observation" }]);
     const runner = gateRunner(root, stub);
     await runner.reviewChapter(BOOK_ID, 3);
+    // Swallowed on purpose: the stubbed reviser output may fail later persistence; only the reviser call is asserted.
     await runner.reviseDraft(BOOK_ID, 3, "spot-fix", "Fix the narrator's register.").catch(() => undefined);
     expect(revise).toHaveBeenCalledTimes(1);
     expect(JSON.stringify(revise.mock.calls[0]![3])).toContain("voice-drift");
