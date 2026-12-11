@@ -1,5 +1,7 @@
 # Style guide and voice drift: design
 
+Status: APPROVED by the operator 2026-12-11 17:55 UTC ("approved"). Next: harness:plan in a fresh session.
+
 ## Goal (verbatim)
 
 Original request (operator, 2026-12-11 16:38 UTC):
@@ -129,4 +131,4 @@ Kinds of case for guide creation: book through `initBook` (the commonest; one `c
 | Context compaction never drops the protected guide entry before the auditor | a gate run shows the review request without the guide marker | stop |
 | `utils/prose-language.ts` (German build) is not on the base when this is built | the file exists on the base | pass `book.proseLanguage` into `composeStyleGuide` and prepend the directive as `compileStyleGuide` does; otherwise leave it out, and the German build wires it |
 | The German thread has not changed `governedContract` when this is built | a merge conflict in `writer-prompts.ts` | keep both changes; the D-10 sentence goes after the existing memo sentence in each language |
-<!-- harness-check: spec ok 796568b2 2026-12-11 -->
+<!-- harness-check: spec ok 3a2ac58d 2026-12-11 -->
