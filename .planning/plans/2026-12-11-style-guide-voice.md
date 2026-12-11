@@ -291,16 +291,16 @@ Found on a trial merge of `bd04687` with az55si (2026-12-11): conflicts only in 
 - Consumes: `composeFoundationStyleGuide(book: BookConfig, storyDir: string): Promise<string | undefined>` (wave 1, with `proseLanguage` from Task 6); `this.pathExists`. The guide file is written into `bookDir/story/` before the existing `syncWorkSourceArtifacts` call, which accepts the changed paths.
 - Produces: nothing new.
 
-- [ ] Write the failing tests (reach recovery the way `foundation-revision.flow.test.ts` does, a preserved draft without chapters, architect mocked as in G-1, stub `scriptText([GUIDE_OK])`):
+- [x] Write the failing tests (reach recovery the way `foundation-revision.flow.test.ts` does, a preserved draft without chapters, architect mocked as in G-1, stub `scriptText([GUIDE_OK])`):
   - a plain draft with no guide → after recovery `story/style_guide.md` has every outline heading; one `text` request.
   - a draft that already has `story/style_guide.md` = `KEEP` → no `text` request; file still `KEEP`.
   - a draft with `parent_canon.md` (and one with `fanfic_canon.md`) → no `text` request, no guide.
   - a draft with `imitation_reference.md` → exactly one `text` request (the existing reference call), none from compose.
   - compose failing twice on shape → recovery completes, no guide, one warning containing `inkos style refresh`.
-- [ ] Run `env -u … pnpm --filter @actalk/inkos-core exec vitest run src/__tests__/style-guide-create.test.ts`; expect FAIL with the plain-draft test finding no `story/style_guide.md`.
-- [ ] Implement: after the imitation branch, when none of `story/style_guide.md`, `story/imitation_reference.md`, `story/parent_canon.md`, `story/fanfic_canon.md` exists, `const guide = await this.composeFoundationStyleGuide(book, join(bookDir, "story"))` and, when defined, write it to `story/style_guide.md`. Its errors follow D-5 inside `composeFoundationStyleGuide`; stop errors reach the existing `catch` and `preserveFailedWork`.
-- [ ] Run the file and `foundation-revision.flow.test.ts`; expect PASS. Run `pnpm check`; expect PASS.
-- [ ] Commit `feat: write a style guide when a draft book is recovered`.
+- [x] Run `env -u … pnpm --filter @actalk/inkos-core exec vitest run src/__tests__/style-guide-create.test.ts`; expect FAIL with the plain-draft test finding no `story/style_guide.md`.
+- [x] Implement: after the imitation branch, when none of `story/style_guide.md`, `story/imitation_reference.md`, `story/parent_canon.md`, `story/fanfic_canon.md` exists, `const guide = await this.composeFoundationStyleGuide(book, join(bookDir, "story"))` and, when defined, write it to `story/style_guide.md`. Its errors follow D-5 inside `composeFoundationStyleGuide`; stop errors reach the existing `catch` and `preserveFailedWork`.
+- [x] Run the file and `foundation-revision.flow.test.ts`; expect PASS. Run `pnpm check`; expect PASS.
+- [x] Commit `feat: write a style guide when a draft book is recovered`.
 
 ### Task 11: `inkos style refresh`
 

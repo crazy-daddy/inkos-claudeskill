@@ -124,3 +124,46 @@ describe("style guide at book creation", () => {
     expect(await guideOf(state, "skipped")).toBe("");
   });
 });
+
+describe("style guide on draft recovery", () => {
+  async function recover(id: string, files: Record<string, string>, script: string[]) {
+    const { stub, runner, state } = await setup();
+    await runner.prepareDraftBook(book(id));
+    await mkdir(join(state.bookDir(id), "story"), { recursive: true });
+    for (const [name, text] of Object.entries(files)) await writeFile(join(state.bookDir(id), "story", name), text, "utf8");
+    stub.scriptText(script);
+    await runner.reviseFoundation(id, "Complete the preserved draft.");
+    return { stub, state };
+  }
+
+  it("composes a guide for a plain draft with every outline heading", async () => {
+    const { stub, state } = await recover("rec-plain", {}, [GUIDE_OK]);
+    const guide = await guideOf(state, "rec-plain");
+    for (const h of HEADINGS) expect(guide).toContain(`## ${h}`);
+    expect(texts(stub)).toHaveLength(1);
+  });
+
+  it("leaves an existing guide alone", async () => {
+    const { stub, state } = await recover("rec-kept", { "style_guide.md": "KEEP" }, [GUIDE_OK]);
+    expect(texts(stub)).toHaveLength(0);
+    expect(await guideOf(state, "rec-kept")).toBe("KEEP");
+  });
+
+  it.each(["parent_canon.md", "fanfic_canon.md"])("makes no guide for a draft with %s", async (name) => {
+    const { stub, state } = await recover(`rec-${name.slice(0, 6)}`, { [name]: "Canon text." }, [GUIDE_OK]);
+    expect(texts(stub)).toHaveLength(0);
+    expect(await guideOf(state, `rec-${name.slice(0, 6)}`)).toBe("");
+  });
+
+  it("makes only the imitation reference call for a draft with imitation_reference.md", async () => {
+    const { stub } = await recover("rec-imit", { "imitation_reference.md": "A short reference passage." }, [GUIDE_OK]);
+    expect(texts(stub)).toHaveLength(1);
+  });
+
+  it("completes without a guide when composition fails, and warns", async () => {
+    const { state } = await recover("rec-fail", {}, ["no headings", "no headings"]);
+    expect(await state.isCompleteBookDirectory(state.bookDir("rec-fail"))).toBe(true);
+    expect(await guideOf(state, "rec-fail")).toBe("");
+    expect(warnings.filter((w) => w.includes("inkos style refresh"))).toHaveLength(1);
+  });
+});

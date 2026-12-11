@@ -822,6 +822,13 @@ export class PipelineRunner {
       if (await this.pathExists(referencePath)) {
         await this.generateStyleGuide(bookId, await readFile(referencePath, "utf8"), "Preserved imitation reference");
       }
+      const storyDir = join(bookDir, "story");
+      const hasOwnVoiceSource = (await Promise.all(["style_guide.md", "imitation_reference.md", "parent_canon.md", "fanfic_canon.md"]
+        .map((name) => this.pathExists(join(storyDir, name))))).some(Boolean);
+      if (!hasOwnVoiceSource) {
+        const guide = await this.composeFoundationStyleGuide(book, storyDir);
+        if (guide !== undefined) await writeFile(join(storyDir, "style_guide.md"), guide, "utf-8");
+      }
       await syncWorkSourceArtifacts({ projectRoot: this.config.projectRoot, workId: bookId, accept: true , acceptPaths: ["source/book.json", ...await changedWorkSourcePaths(this.config.projectRoot, bookId, sourceBefore)] });
     } catch (error) {
       await this.preserveFailedWork(bookId, error);
