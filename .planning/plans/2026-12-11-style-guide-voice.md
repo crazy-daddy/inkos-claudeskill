@@ -29,6 +29,7 @@
 - 2026-12-11 19:46 UTC, operator (decision card): wave 2 starts by merging the German branch (`claude/project-thread-az55si`, PR 5) into this branch, then wires German into the guide; the token-usage changes come along.
 - 2026-12-11 (coordinator relay): upstream mergeability is a soft tie-breaker; nothing publishing-oriented.
 - 2026-12-11 20:10 UTC, operator ("approved"): wave 2 plan approved; wave-1 Confirm 1 (warning languages) and Confirm 2 (the chat-front-end test answers the guide request) accepted as recommended.
+- 2026-12-11 22:52 UTC, operator ("yes to both"): build Confirms accepted: explicit revise keeps the saved voice-drift note (D-15 deviation, Task 9); the German gate fixture additions from Tasks 9 and 12 stand.
 
 ## Goal gate
 
