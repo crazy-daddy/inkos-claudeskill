@@ -60,7 +60,7 @@ async function startTripwire(dir: string): Promise<{ child: ChildProcess; port: 
   return { child, port, requests };
 }
 
-async function setupGateBook(root: string): Promise<void> {
+async function setupGateBook(root: string, book: { proseLanguage?: string } = {}): Promise<void> {
   const id = "gate";
   const state = new StateManager(root);
   const bookDir = state.bookDir(id);
@@ -68,7 +68,7 @@ async function setupGateBook(root: string): Promise<void> {
   await saveWorkManifest(root, createWorkManifest({ id, title: "Gate", profileId: "longform-novel", language: "en" }));
   await state.saveBookConfig(id, {
     id, title: "Gate", genre: "general", platform: "other", status: "active", targetChapters: 1,
-    chapterWordCount: 20, minChapterLength: 1, maxChapterLength: 30, language: "en", createdAt: now, updatedAt: now,
+    chapterWordCount: 20, minChapterLength: 1, maxChapterLength: 30, language: "en", ...book, createdAt: now, updatedAt: now,
   });
   await mkdir(join(bookDir, "story/outline"), { recursive: true });
   const files: Record<string, string> = {
@@ -83,7 +83,7 @@ async function setupGateBook(root: string): Promise<void> {
   await state.snapshotState(id, 0);
 }
 
-async function setupGateProject(script: FakeScriptEntry[] = []): Promise<GateProject> {
+async function setupGateProject(script: FakeScriptEntry[] = [], book: { proseLanguage?: string } = {}): Promise<GateProject> {
   const base = await mkdtemp(join(tmpdir(), "inkos-claude-code-gate-"));
   const root = join(base, "project");
   const home = join(base, "home");
@@ -110,7 +110,7 @@ async function setupGateProject(script: FakeScriptEntry[] = []): Promise<GatePro
 
   const init = run(["init"]);
   if (init.code !== 0) throw new Error(`inkos init failed: ${init.stderr || init.stdout}`);
-  await setupGateBook(root);
+  await setupGateBook(root, book);
 
   return {
     root, env, logPath: fake.logPath, tripwireRequests: tripwire.requests, run,
@@ -630,5 +630,186 @@ describe("state-flags gate, part 7: --json", () => {
     gateAssertions(() => {
       expect({ flags: jsonChapters.find((c) => c.chapterNumber === 4)?.stateFlags?.length ?? 0 }).toEqual({ flags: 1 });
     });
+  });
+});
+
+const DIRECTIVE_DE = "Output language: write all prose, names, titles, notes, summaries, findings and every other text you produce in German. Quote supplied text exactly as written; never translate a quotation. Keep supplied ids, codes, keys, subjects, predicates, tool names and field names exactly as given, and keep section headings, markers and delimiters that the requested output format specifies exactly as specified.";
+
+describe("german prose goal gate, G-1", () => {
+  let german: GateProject;
+  let english: GateProject;
+  let log: FakeInvocation[];
+  let englishLog: FakeInvocation[];
+  let chapterFiles: string[];
+
+  beforeAll(async () => {
+    german = await setupGateProject(GATE_WRITE_SCRIPT, { proseLanguage: "de" });
+    german.run(["write", "next", "gate"], {}, 120_000);
+    log = readFakeLog(german.logPath);
+    const chaptersDir = join(german.root, "works", "gate", "source", "chapters");
+    chapterFiles = existsSync(chaptersDir) ? readdirSync(chaptersDir) : [];
+    english = await setupGateProject(GATE_WRITE_SCRIPT);
+    english.run(["write", "next", "gate"], {}, 120_000);
+    englishLog = readFakeLog(english.logPath);
+  }, 300_000);
+
+  afterAll(async () => {
+    await german?.close();
+    await english?.close();
+  });
+
+  const sys = (invocation: FakeInvocation): string => invocation.systemPrompt ?? "";
+
+  gateTest("G-1: the German run writes chapter 1", () => {
+    const observed = { exists: chapterFiles.some((f) => /^0001_.*\.md$/.test(f)) };
+    gateAssertions(() => expect(observed).toEqual({ exists: true }));
+  });
+
+  gateTest("G-1: the German run makes at least 4 claude steps", () => {
+    const observed = { atLeastFour: log.length >= 4 };
+    gateAssertions(() => expect(observed).toEqual({ atLeastFour: true }));
+  });
+
+  gateTest("G-1: every German step's system prompt holds the directive", () => {
+    const observed = { steps: log.length >= 1, missing: log.filter((i) => !sys(i).includes(DIRECTIVE_DE)).length };
+    gateAssertions(() => expect(observed).toEqual({ steps: true, missing: 0 }));
+  });
+
+  gateTest("G-1: no German step mentions English", () => {
+    const observed = {
+      steps: log.length >= 1,
+      english: log.flatMap((i, n) => [sys(i), ...i.stdinLines.map((l) => JSON.stringify(l))]
+        .filter((t) => /\bEnglish\b/.test(t)).map(() => n)),
+    };
+    gateAssertions(() => expect(observed).toEqual({ steps: true, english: [] }));
+  });
+
+  gateTest("G-1: English prompts are unchanged", () => {
+    const observed = englishLog.map((i) => i.systemPrompt);
+    const expected = JSON.parse(readFileSync(join(testDir, "fixtures", "german-prose-en-system-prompts.json"), "utf-8"));
+    gateAssertions(() => expect(observed).toEqual(expected));
+  });
+});
+
+describe("book update on a German book", () => {
+  let project: GateProject;
+  const bookJson = (): string => readFileSync(join(project.root, "works", "gate", "source", "book.json"), "utf-8");
+
+  beforeAll(async () => {
+    project = await setupGateProject(undefined, { proseLanguage: "de" });
+  }, 60_000);
+
+  afterAll(async () => {
+    await project?.close();
+  });
+
+  it("book update --lang zh is refused and book.json is unchanged", () => {
+    const before = bookJson();
+    const { code, stdout, stderr } = project.run(["book", "update", "gate", "--lang", "zh"]);
+    expect(exitedNonZero(code)).toBe(true);
+    expect(stdout + stderr).toContain("this book's prose language is German; create a new book instead");
+    expect(bookJson()).toBe(before);
+  });
+
+  it("book update with no flags prints the prose language", () => {
+    const { code, stdout } = project.run(["book", "update", "gate"]);
+    expect(code).toBe(0);
+    expect(stdout).toContain("  Prose language: German (de)");
+  });
+});
+
+const GATE_CREATE_SCRIPT: FakeScriptEntry[] = [
+  { when: { tool: "submit_foundation_outline" }, responses: [{ toolCalls: [{ name: "submit_foundation_outline", args: {
+    storyFrame: "Evidence conflict",
+    volumes: [
+      { title: "Handover", sections: [{ firstChapter: 1, lastChapter: 2, direction: "Deliver the receipt." }] },
+      { title: "Return", sections: [{ firstChapter: 3, lastChapter: 3, direction: "Resolve the disputed delivery." }] },
+    ],
+  } }] }] },
+  { when: { tool: "submit_foundation_details" }, responses: [{ toolCalls: [{ name: "submit_foundation_details", args: {
+    bookRules: "Keep the receipt",
+    bookRulesData: { prohibitions: [], enableFullCastTracking: false, allowedDeviations: [] },
+    pendingHooks: [],
+  } }] }] },
+  { when: { tool: "submit_foundation_cast_index" }, responses: [{ toolCalls: [{ name: "submit_foundation_cast_index", args: {
+    roles: [{ tier: "major", name: "Mara" }, { tier: "minor", name: "Witness" }],
+  } }] }] },
+  { when: { tool: "submit_foundation_cast_documents" }, responses: [{ toolCalls: [{ name: "submit_foundation_cast_documents", args: {
+    role_1_content: "An adult clerk says \"Wait.\"\nThe witness keeps the original receipt.",
+    role_2_content: "Knows who signed the receipt.",
+  } }] }] },
+];
+
+describe("german prose goal gate, G-5", () => {
+  let project: GateProject;
+  let foundation: FakeInvocation[];
+  let saved: { proseLanguage?: string; language?: string };
+
+  beforeAll(async () => {
+    project = await setupGateProject(GATE_CREATE_SCRIPT);
+    await writeFile(join(project.root, "brief.md"), "A clerk and a witness argue over a receipt.");
+    project.run(["book", "create", "--title", "Test", "--genre", "children", "--platform", "other", "--prose-lang", "de",
+      "--target-chapters", "3", "--chapter-words", "950", "--brief", "brief.md"], {}, 120_000);
+    foundation = readFakeLog(project.logPath).filter((i) => firstTool(i).startsWith("submit_foundation_"));
+    const bookPath = join(project.root, "works", "test", "source", "book.json");
+    saved = existsSync(bookPath) ? JSON.parse(readFileSync(bookPath, "utf-8")) : {};
+  }, 180_000);
+
+  afterAll(async () => {
+    await project?.close();
+  });
+
+  const sys = (invocation: FakeInvocation): string => invocation.systemPrompt ?? "";
+
+  gateTest("G-5: book.json is German on an English base", () => {
+    const observed = { proseLanguage: saved.proseLanguage, language: saved.language };
+    gateAssertions(() => expect(observed).toEqual({ proseLanguage: "de", language: "en" }));
+  });
+
+  gateTest("G-5: the architect is told German", () => {
+    const observed = { stages: foundation.length >= 1, missing: foundation.filter((i) => !sys(i).includes(DIRECTIVE_DE)).length };
+    gateAssertions(() => expect(observed).toEqual({ stages: true, missing: 0 }));
+  });
+
+  gateTest("G-5: the architect is not told English", () => {
+    const observed = { stages: foundation.length >= 1, english: foundation.filter((i) => /\bEnglish\b/.test(sys(i))).length };
+    gateAssertions(() => expect(observed).toEqual({ stages: true, english: 0 }));
+  });
+});
+
+describe("german prose goal gate, G-4 (CLI)", () => {
+  let project: GateProject;
+
+  beforeAll(async () => {
+    project = await setupGateProject([]);
+  }, 60_000);
+
+  afterAll(async () => {
+    await project?.close();
+  });
+
+  const refused = (code: string) => {
+    const before = readFakeLog(project.logPath).length;
+    const result = project.run(["book", "create", "--title", "X", "--prose-lang", code]);
+    return {
+      nonZero: exitedNonZero(result.code),
+      invocations: readFakeLog(project.logPath).length - before,
+      bookDir: existsSync(join(project.root, "works", "x")),
+    };
+  };
+
+  gateTest("G-4: book create refuses xx-nonsense!", () => {
+    const observed = refused("xx-nonsense!");
+    gateAssertions(() => expect(observed).toEqual({ nonZero: true, invocations: 0, bookDir: false }));
+  });
+
+  gateTest("G-4: book create refuses zh", () => {
+    const observed = refused("zh");
+    gateAssertions(() => expect(observed).toEqual({ nonZero: true, invocations: 0, bookDir: false }));
+  });
+
+  gateTest("G-4: book create refuses ko", () => {
+    const observed = refused("ko");
+    gateAssertions(() => expect(observed).toEqual({ nonZero: true, invocations: 0, bookDir: false }));
   });
 });

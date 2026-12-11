@@ -8,6 +8,7 @@ import { FoundationDetailsToolSchema, FoundationOutlineToolSchema, validateFound
 import type { HookRecord } from "../models/runtime-state.js";
 import { createInitialRuntimeState } from "../state/runtime-state-store.js";
 import { commitAtomicFileSet, type AtomicFileWrite } from "../utils/atomic-file-set.js";
+import { targetLanguageName } from "../utils/prose-language.js";
 
 // Architect owns the five-section persistence protocol. Foundation craft is
 // supplied by the active long-writing and derivative-work Skills.
@@ -63,10 +64,10 @@ export class ArchitectAgent extends BaseAgent {
       : this.buildChineseFoundationPrompt(book, contextBlock, reviewFeedbackBlock);
 
     const langPrefix = resolvedLanguage === "en"
-      ? "【LANGUAGE OVERRIDE】All submitted foundation content, character names, place names, and prose must be in English.\n\n"
+      ? `【LANGUAGE OVERRIDE】All submitted foundation content, character names, place names, and prose must be in ${targetLanguageName(book)}.\n\n`
       : "";
     const userMessage = resolvedLanguage === "en"
-      ? `Generate the complete foundation for the ${book.genre} Work titled "${book.title}". Write everything in English.`
+      ? `Generate the complete foundation for the ${book.genre} Work titled "${book.title}". Write everything in ${targetLanguageName(book)}.`
       : `请为标题为"${book.title}"的${book.genre}作品生成完整基础设定。`;
 
     return this.generateFoundationInStages({
@@ -214,11 +215,11 @@ ${reviseFrom.userFeedback || "（无）"}
       reviewFeedbackBlock,
       language: resolvedLanguage,
     }) + (resolvedLanguage === "en"
-      ? `\n\n${continuationDirective}\nDerive established facts from the source package. Explicit continuation instructions control future plot and ending. Never infer a mandatory future event from tone or a mystery alone; keep unprescribed futures open. A compressed package is evidence, not permission to invent missing canon. ALL output MUST be written in English.`
+      ? `\n\n${continuationDirective}\nDerive established facts from the source package. Explicit continuation instructions control future plot and ending. Never infer a mandatory future event from tone or a mystery alone; keep unprescribed futures open. A compressed package is evidence, not permission to invent missing canon. ALL output MUST be written in ${targetLanguageName(book)}.`
       : `\n\n${continuationDirective}\n既成事实从资料包推导；未来剧情和结局服从明确的续写指令。不能仅凭文风或悬念推导必须发生的未来事件，未指定的发展保留开放。压缩资料包是证据，不是臆造缺失正典的许可。`);
 
     const userMessage = resolvedLanguage === "en"
-      ? `Generate the complete foundation for the imported ${book.genre} Work titled "${book.title}". Write everything in English.\n\n${chaptersText}`
+      ? `Generate the complete foundation for the imported ${book.genre} Work titled "${book.title}". Write everything in ${targetLanguageName(book)}.\n\n${chaptersText}`
       : `以下是《${book.title}》的已有正文资料包，请从中反向推导完整基础设定：\n\n${chaptersText}`;
 
     return this.generateFoundationInStages({

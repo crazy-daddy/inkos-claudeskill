@@ -43,6 +43,15 @@ Leave out `<book-id>` when the project has one book. Add `--json` when you need 
 6. Walk the user through the foundation under `works/<book-id>/source/story/`: `author_intent.md`, `outline/story_frame.md`, `outline/volume_map.md`, `book_rules.md`, `roles/`. Edit what they want changed. When you change `book_rules.md`, make the same change in `book_rules.json`, because the code reads the JSON.
 7. Write one chapter: `inkos write next <book-id>`. Review it with the user, then steer with `story/current_focus.md` (next 1-3 chapters) or `--context`, and only then go on with `--count` or `auto`.
 
+## Writing in another language
+
+For a book whose prose is not English or Chinese, add `--prose-lang de` (any language written with spaces between words) to `book create`, together with `--genre <label> --platform other`. Story bible, characters, chapter memos, chapters, summaries and state are then written in that language; the prompts stay English.
+
+- Choose `--chapter-words` and `--target-chapters` yourself; the create defaults are 3000 words and 200 chapters.
+- The language is set at create only. `book update` cannot change it, and `zh`, `ja`, `ko` and `th` are refused.
+- German costs more tokens per word than English.
+- Headings the engine writes itself (for example `## Characters`) stay English.
+
 ## Running
 
 - `write next`, `auto`, `revise` and `short run` take minutes per chapter. Run them in the background, wait for them to finish, then report from what the command printed: chapter number, title, length and review observations. Read a chapter file under `works/<book-id>/source/chapters/` only when the user asks for the text.

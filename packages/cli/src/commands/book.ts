@@ -11,6 +11,7 @@ import {
   setClaudeSessionBook,
   StateManager,
   workDirectory,
+  proseLanguageName,
   type BookConfig,
 } from "@actalk/inkos-core";
 import {
@@ -25,6 +26,7 @@ import {
   resolveCliLanguage,
 } from "../localization.js";
 import { createBookBackup, listBookBackups, restoreBookBackup } from "../book-backup.js";
+import { validateProseLanguageOption } from "../prose-language-option.js";
 import { loadConfig, buildPipelineConfig, findProjectRoot, resolveBookId, log, logError, resolveCliProfileSkills } from "../utils.js";
 
 export const bookCommand = new Command("book")
@@ -40,9 +42,13 @@ bookCommand
   .option("--chapter-words <n>", "Words per chapter", "3000")
   .option("--brief <path>", "Path to creative brief file (.md/.txt) — Architect builds from your ideas instead of generating from scratch")
   .option("--lang <language>", "Writing language: zh (Chinese) or en (English). Defaults from genre.")
+  .option("--prose-lang <code>", "Write prose, story bible and state in this language (BCP-47, e.g. de); prompts stay English")
   .option("--json", "Output JSON")
   .action(async (opts) => {
     try {
+      const proseLanguage = opts.proseLang !== undefined
+        ? validateProseLanguageOption(opts.proseLang, opts.lang).code
+        : undefined;
       const root = findProjectRoot();
 
       const bookId = deriveBookIdFromTitle(opts.title) || `book-${Date.now().toString(36)}`;
@@ -71,7 +77,8 @@ bookCommand
         status: "outlining",
         targetChapters: parseInt(opts.targetChapters, 10),
         chapterWordCount: parseInt(opts.chapterWords, 10),
-        language: resolveCliLanguage(opts.lang ?? config.language),
+        language: proseLanguage !== undefined ? "en" : resolveCliLanguage(opts.lang ?? config.language),
+        ...(proseLanguage !== undefined ? { proseLanguage } : {}),
         createdAt: now,
         updatedAt: now,
       };
@@ -97,6 +104,7 @@ bookCommand
               genre: book.genre,
               platform: book.platform,
               language: book.language,
+              ...(proseLanguage !== undefined ? { proseLanguage } : {}),
               targetChapters: book.targetChapters,
               chapterWordCount: book.chapterWordCount,
             },
@@ -109,6 +117,7 @@ bookCommand
           genre: book.genre,
           platform: book.platform,
           language: book.language,
+          ...(proseLanguage !== undefined ? { proseLanguage } : {}),
           targetChapters: book.targetChapters,
           chapterWordCount: book.chapterWordCount,
         },
@@ -161,6 +170,9 @@ bookCommand
       if (opts.targetChapters) updates.targetChapters = parseInt(opts.targetChapters, 10);
       if (opts.status) updates.status = opts.status;
       if (opts.lang) updates.language = opts.lang;
+      if (opts.lang === "zh" && book.proseLanguage !== undefined) {
+        throw new Error(`this book's prose language is ${proseLanguageName(book.proseLanguage) ?? book.proseLanguage}; create a new book instead`);
+      }
 
       if (Object.keys(updates).length === 0) {
         if (opts.json) {
@@ -171,6 +183,9 @@ bookCommand
           log(`  Target chapters: ${book.targetChapters}`);
           log(`  Status: ${book.status}`);
           log(`  Genre: ${book.genre} | Platform: ${book.platform}`);
+          if (book.proseLanguage !== undefined) {
+            log(`  Prose language: ${proseLanguageName(book.proseLanguage) ?? book.proseLanguage} (${book.proseLanguage})`);
+          }
         }
         return;
       }

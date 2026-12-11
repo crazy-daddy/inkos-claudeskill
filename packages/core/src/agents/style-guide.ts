@@ -5,6 +5,7 @@ import type { ActivatedSkillGuidance } from "../agent/skill-tool.js";
 import type { LengthCountingMode } from "../models/length-governance.js";
 import { countChapterLength, resolveLengthCountingMode } from "../utils/length-metrics.js";
 import { loadAvailableAgentSkills, mergeActivatedSkillGuidance } from "../skills/index.js";
+import { outputLanguageDirective, proseLanguageName } from "../utils/prose-language.js";
 
 export async function compileStyleGuide(input: {
   readonly client: LLMClient;
@@ -13,12 +14,20 @@ export async function compileStyleGuide(input: {
   readonly referenceText: string;
   readonly sourceName?: string;
   readonly language?: "zh" | "en";
+  // Every caller passes the book's proseLanguage (spec C-11).
+  readonly proseLanguage?: string;
   readonly activeSkills?: ReadonlyArray<ActivatedSkillGuidance>;
   readonly signal?: AbortSignal;
 }): Promise<string> {
   const sample = input.referenceText.trim();
   if (!sample) throw new Error("Reference text is required for style extraction.");
   const language = input.language ?? "zh";
+  let directive: ReadonlyArray<{ readonly role: "system"; readonly content: string }> = [];
+  if (input.proseLanguage !== undefined) {
+    const name = proseLanguageName(input.proseLanguage);
+    if (name === undefined) throw new Error(`Unknown prose language code ${input.proseLanguage} in book.json`);
+    directive = [{ role: "system", content: outputLanguageDirective(name) }];
+  }
   const available = await loadAvailableAgentSkills({ projectRoot: input.projectRoot });
   const skills = ["inkos-long-story-analysis", "inkos-imitation-writing"].map((id) => {
     const skill = available.skills.find((candidate) => candidate.id === id);
@@ -26,6 +35,7 @@ export async function compileStyleGuide(input: {
     return { skill, resources: [] };
   });
   const response = await runWorkerAgent(input.client, input.model, await prepareWorkerMessages({ ...input, activatedSkills: mergeActivatedSkillGuidance(input.activeSkills ?? [], skills) }, [
+    ...directive,
     {
       role: "system",
       content: language === "en"

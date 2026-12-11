@@ -37,6 +37,7 @@ export const CreateBookActionPayloadSchema = z.object({
   genre: z.string().min(1).optional(),
   platform: PlatformSchema.optional(),
   language: z.enum(["zh", "en"]).optional(),
+  proseLanguage: z.string().min(2).max(35).optional(),
   targetChapters: z.number().int().min(1).optional(),
   chapterWordCount: z.number().int().min(1).optional(),
   minChapterLength:z.number().int().min(1).optional(),

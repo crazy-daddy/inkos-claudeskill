@@ -405,7 +405,8 @@ export { probeModelsFromUpstream, type ProbedModel } from "./llm/providers/probe
 
 // Agents
 export * from "./agents/short-drama.js";
-export { BaseAgent, type AgentContext } from "./agents/base.js";
+export { BaseAgent, type AgentContext, loadProseLanguageName, proseLanguageSystemMessages } from "./agents/base.js";
+export { proseLanguageScriptSupported, proseLanguageName, outputLanguageDirective, targetLanguageName } from "./utils/prose-language.js";
 export { ArchitectAgent, type ArchitectOutput } from "./agents/architect.js";
 export { WriterAgent, type WriteChapterInput, type WriteChapterOutput, type TokenUsage } from "./agents/writer.js";
 export { ContinuityAuditor, type AuditResult } from "./agents/continuity.js";

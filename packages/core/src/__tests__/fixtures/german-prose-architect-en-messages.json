@@ -1,0 +1,42 @@
+[
+  [
+    {
+      "role": "system",
+      "content": "【LANGUAGE OVERRIDE】All submitted foundation content, character names, place names, and prose must be in English.\n\nCreate the Work foundation using the activated professional Skills and supplied authority.\n\n## 外部指令\n以下是来自外部系统的创作指令，请将其融入设定中：\n\nA girl finds a lost key.\n\n\n## Work metadata\nPlatform: other\nGenre: other\nTarget chapters: 3\nChapter length: 300\nTitle: Key\n\nSubmit readable foundation artifacts and the small structured rules surface through the required tools.\n\nFinish by calling submit_foundation_outline exactly once. Do not print the result as prose or JSON."
+    },
+    {
+      "role": "user",
+      "content": "Generate the complete foundation for the other Work titled \"Key\". Write everything in English."
+    }
+  ],
+  [
+    {
+      "role": "system",
+      "content": "【LANGUAGE OVERRIDE】All submitted foundation content, character names, place names, and prose must be in English.\n\nCreate the Work foundation using the activated professional Skills and supplied authority.\n\n## 外部指令\n以下是来自外部系统的创作指令，请将其融入设定中：\n\nA girl finds a lost key.\n\n\n## Work metadata\nPlatform: other\nGenre: other\nTarget chapters: 3\nChapter length: 300\nTitle: Key\n\nSubmit readable foundation artifacts and the small structured rules surface through the required tools.\n\nFinish by calling submit_foundation_details exactly once. Do not print the result as prose or JSON."
+    },
+    {
+      "role": "user",
+      "content": "Generate the complete foundation for the other Work titled \"Key\". Write everything in English.\n\n<story_frame>\nA lost key\n</story_frame>\n\n<volume_map>\n## Volume 1 · Handover\n\n### Chapters 1–3\n\nReturn the key.\n</volume_map>\n\nComplete the readable book rules, structured rule data, and initial unresolved hooks."
+    }
+  ],
+  [
+    {
+      "role": "system",
+      "content": "List the named people who shape the opening conflict. Submit only their names and major/minor roles. Do not expand unnamed occupational groups into invented biographies.\n\nFinish by calling submit_foundation_cast_index exactly once. Do not print the result as prose or JSON."
+    },
+    {
+      "role": "user",
+      "content": "{\"storyFrame\":\"A lost key\",\"volumeMap\":\"## Volume 1 · Handover\\n\\n### Chapters 1–3\\n\\nReturn the key.\",\"bookRules\":\"Keep the key\"}"
+    }
+  ],
+  [
+    {
+      "role": "system",
+      "content": "【LANGUAGE OVERRIDE】All submitted foundation content, character names, place names, and prose must be in English.\n\nCreate the Work foundation using the activated professional Skills and supplied authority.\n\n## 外部指令\n以下是来自外部系统的创作指令，请将其融入设定中：\n\nA girl finds a lost key.\n\n\n## Work metadata\nPlatform: other\nGenre: other\nTarget chapters: 3\nChapter length: 300\nTitle: Key\n\nSubmit readable foundation artifacts and the small structured rules surface through the required tools.\n\nCreate concise character cards for the named people who shape the opening conflict. Ground each card in the supplied story. Give present motive, knowledge, relationship pressure and limits in about 80–120 words; avoid repeating the plot or expanding unnamed occupational groups into full biographies.\n\nFinish by calling submit_foundation_cast_documents exactly once. Do not print the result as prose or JSON."
+    },
+    {
+      "role": "user",
+      "content": "Generate the complete foundation for the other Work titled \"Key\". Write everything in English.\n\nA lost key\n\n## Volume 1 · Handover\n\n### Chapters 1–3\n\nReturn the key.\n\nKeep the key"
+    }
+  ]
+]
