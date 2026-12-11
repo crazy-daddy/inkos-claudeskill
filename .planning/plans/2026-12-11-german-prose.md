@@ -37,7 +37,7 @@ Every gate test here uses the vitest form in `helpers/gate.ts` (core and cli cop
   - `G-1: the German run writes chapter 1`: holds today (written unmarked in Task 2)
   - `G-1: the German run makes at least 4 claude steps`: holds today (written unmarked in Task 2)
   - `G-1: every German step's system prompt holds the directive`: holds today (graduated in Task 2; was `expected { steps: true, missing: 5 } to deeply equal { steps: true, missing: +0 }`; violation: insert removed from prepareWorkerMessages)
-  - `G-1: no German step mentions English`: `expected { steps: true, english: [ 4 ] } to deeply equal { steps: true, english: [] }`
+  - `G-1: no German step mentions English`: holds today (graduated in Task 5; was `expected { steps: true, english: [ 4 ] } to deeply equal { steps: true, english: [] }`; violation: "Respond in English." restored at state-validator.ts:150)
   - `G-1: English prompts are unchanged`: holds today (written unmarked in Task 2; violation: directive inserted for every book fails it)
 - Planted violation: remove the insert in `prepareWorkerMessages` (the directive test fails); restore "Respond in English." at `packages/core/src/agents/state-validator.ts:150` (the English test fails); insert the directive also for books without `proseLanguage` (the unchanged test fails).
 - Differs from the spec wording: the directive and English checks also require at least one invocation, so an empty log cannot pass them; otherwise no.
@@ -49,8 +49,8 @@ Every gate test here uses the vitest form in `helpers/gate.ts` (core and cli cop
 - Test: `packages/core/src/__tests__/german-prose.gate.test.ts`. Setup: `vi.mock("../utils/proxy-fetch.js")` returning the four foundation submissions of `pi-stream.test.ts:478-500` through `fixtureToolCalls` (`./tool-call-fixtures.js`), recording every request body's `messages`; a temp root with `book.json` written raw (`JSON.stringify`) at `new StateManager(root).bookDir(id) + "/book.json"`; `new ArchitectAgent({ client, model, projectRoot: root, bookId: id }).generateFoundation(book, "A girl finds a lost key.")` with `book` cast `as BookConfig`. Tests: `G-2: every foundation request holds the directive` (`requests.map(r => r.messages.some(m => m.role === "system" && m.content.includes(DIRECTIVE_DE)))` equals `requests.map(() => true)`); `G-2: the foundation sentences name German` (`{ override: all.includes("All submitted foundation content, character names, place names, and prose must be in German."), user: all.includes("Write everything in German.") }` equals both true, `all` = every message content of every request joined with `\n`); `G-2: no foundation request says in English` (`{ inEnglish: all.includes("in English") }` equals `{ inEnglish: false }`); `G-2: English foundation requests are unchanged` (the English run's `requests.map(r => r.messages)`, temp root replaced by `<root>`, equals `packages/core/src/__tests__/fixtures/german-prose-architect-en-messages.json`).
 - Fails today with:
   - `G-2: every foundation request holds the directive`: holds today (graduated in Task 2; was `expected [ false, false, false, false ] to deeply equal [ true, true, true, true ]`; violation: insert removed from prepareWorkerMessages)
-  - `G-2: the foundation sentences name German`: `expected { override: false, user: false } to deeply equal { override: true, user: true }`
-  - `G-2: no foundation request says in English`: `expected { inEnglish: true } to deeply equal { inEnglish: false }`
+  - `G-2: the foundation sentences name German`: holds today (graduated in Task 6; was `expected { override: false, user: false } to deeply equal { override: true, user: true }`; violation: architect.ts override sentence left English)
+  - `G-2: no foundation request says in English`: holds today (graduated in Task 6; was `expected { inEnglish: true } to deeply equal { inEnglish: false }`; violation: architect.ts override sentence left English)
   - `G-2: English foundation requests are unchanged`: holds today
 - Planted violation: leave `packages/core/src/agents/architect.ts:66` unchanged (the "in English" test fails); for the unchanged test, change "Write everything in English." to "Write everything in  English." (it fails).
 - Differs from the spec wording: checks the directive in every request, not only somewhere in the messages; the English snapshot replaces the temp root with `<root>` if it occurs.
@@ -216,10 +216,10 @@ Row 1 checked 2026-12-11 on commit 3ef652e: `write next gate` made 5 invocations
 **Interfaces:**
 - Consumes: `loadProseLanguageName(this.ctx)` (Task 2).
 
-- [ ] Write the failing test `the state validator answers in the book's language` in `prose-language.test.ts`: a `StateValidatorAgent` on a client from the local HTTP server and `createLLMClient` pattern of `chapter-length-request.flow.test.ts` (it records each request's messages and answers `submit_state_validation`), for a `de` book (ctx with `projectRoot` and `bookId`), `validate(...)` with `language: "en"` on both paths (with and without `authorityContext.projection`): the system message holds `Respond in German.` and no `Respond in English.`; for an English book it holds `Respond in English.`. Use the call shapes of an existing `StateValidatorAgent` test (search `__tests__` for `new StateValidatorAgent`).
-- [ ] Run `env -u … pnpm --filter @actalk/inkos-core exec vitest run src/__tests__/prose-language.test.ts -t "state validator"`; expect FAIL with `Respond in German.` not found.
-- [ ] On both `en` branches use `Respond in ${(await loadProseLanguageName(this.ctx)) ?? "English"}.`; the `zh` branch, the `language` parameter and every caller stay as they are.
-- [ ] Run it; expect PASS. Rebuild and run the cli G-1 tests: `G-1: no German step mentions English` XPASSes; graduate it (remove the marker only). Planted violation: restore "Respond in English." at line 150; it fails; revert. Commit `feat: state validator follows the prose language`.
+- [x] Write the failing test `the state validator answers in the book's language` in `prose-language.test.ts`: a `StateValidatorAgent` on a client from the local HTTP server and `createLLMClient` pattern of `chapter-length-request.flow.test.ts` (it records each request's messages and answers `submit_state_validation`), for a `de` book (ctx with `projectRoot` and `bookId`), `validate(...)` with `language: "en"` on both paths (with and without `authorityContext.projection`): the system message holds `Respond in German.` and no `Respond in English.`; for an English book it holds `Respond in English.`. Use the call shapes of an existing `StateValidatorAgent` test (search `__tests__` for `new StateValidatorAgent`).
+- [x] Run `env -u … pnpm --filter @actalk/inkos-core exec vitest run src/__tests__/prose-language.test.ts -t "state validator"`; expect FAIL with `Respond in German.` not found.
+- [x] On both `en` branches use `Respond in ${(await loadProseLanguageName(this.ctx)) ?? "English"}.`; the `zh` branch, the `language` parameter and every caller stay as they are.
+- [x] Run it; expect PASS. Rebuild and run the cli G-1 tests: `G-1: no German step mentions English` XPASSes; graduate it (remove the marker only). Planted violation: restore "Respond in English." at line 150; it fails; revert. Commit `feat: state validator follows the prose language`.
 
 ### Task 6: Architect names the book's language
 
@@ -231,10 +231,10 @@ Row 1 checked 2026-12-11 on commit 3ef652e: `write next gate` made 5 invocations
 **Interfaces:**
 - Consumes: `targetLanguageName(book)` (Task 2).
 
-- [ ] Write the failing test `the import foundation names the book's language` as a plain `it` in `german-prose.gate.test.ts` (it has the G-2 fetch mock): the architect's import path (the method holding lines 205-230) on a `de` book: the system prompt ends with `ALL output MUST be written in German.` and the user message holds `Write everything in German.`.
-- [ ] Run `env -u … pnpm --filter @actalk/inkos-core exec vitest run src/__tests__/german-prose.gate.test.ts`; expect FAIL with `ALL output MUST be written in German.` not found, the two remaining G-2 marked tests red inside their zones.
-- [ ] Replace `English` with `${targetLanguageName(book)}` in the four sentences; nothing else in those strings changes.
-- [ ] Run the same file; expect PASS with `G-2: the foundation sentences name German` and `G-2: no foundation request says in English` XPASS: graduate both (remove the marker only); `G-2: English foundation requests are unchanged` still passes. Planted violation: leave line 66 unchanged; the "in English" test fails; revert. Commit `feat: architect follows the prose language`.
+- [x] Write the failing test `the import foundation names the book's language` as a plain `it` in `german-prose.gate.test.ts` (it has the G-2 fetch mock): the architect's import path (the method holding lines 205-230) on a `de` book: the system prompt ends with `ALL output MUST be written in German.` and the user message holds `Write everything in German.`.
+- [x] Run `env -u … pnpm --filter @actalk/inkos-core exec vitest run src/__tests__/german-prose.gate.test.ts`; expect FAIL with `ALL output MUST be written in German.` not found, the two remaining G-2 marked tests red inside their zones.
+- [x] Replace `English` with `${targetLanguageName(book)}` in the four sentences; nothing else in those strings changes.
+- [x] Run the same file; expect PASS with `G-2: the foundation sentences name German` and `G-2: no foundation request says in English` XPASS: graduate both (remove the marker only); `G-2: English foundation requests are unchanged` still passes. Planted violation: leave line 66 unchanged; the "in English" test fails; revert. Commit `feat: architect follows the prose language`.
 
 ### Task 7: Style import in the prose language
 

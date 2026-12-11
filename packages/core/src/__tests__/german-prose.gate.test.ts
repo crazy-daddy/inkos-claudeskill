@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -9,7 +9,7 @@ import { StateManager } from "../state/manager.js";
 import { countChapterLength } from "../utils/length-metrics.js";
 import { proseLanguageName } from "../utils/prose-language.js";
 import { fixtureToolCalls } from "./tool-call-fixtures.js";
-import { gateAssertions, gateTest, markedGateTest } from "./helpers/gate.js";
+import { gateAssertions, gateTest } from "./helpers/gate.js";
 
 const fetchWithProxyMock = vi.hoisted(() => vi.fn());
 
@@ -74,7 +74,7 @@ describe("german prose goal gate, G-2", () => {
     gateAssertions(() => expect(observed).toEqual(requests.map(() => true)));
   });
 
-  markedGateTest("G-2: the foundation sentences name German", async () => {
+  gateTest("G-2: the foundation sentences name German", async () => {
     const all = joined(await german());
     const observed = {
       override: all.includes("All submitted foundation content, character names, place names, and prose must be in German."),
@@ -83,9 +83,33 @@ describe("german prose goal gate, G-2", () => {
     gateAssertions(() => expect(observed).toEqual({ override: true, user: true }));
   });
 
-  markedGateTest("G-2: no foundation request says in English", async () => {
+  gateTest("G-2: no foundation request says in English", async () => {
     const observed = { inEnglish: joined(await german()).includes("in English") };
     gateAssertions(() => expect(observed).toEqual({ inEnglish: false }));
+  });
+
+  it("the import foundation names the book's language", async () => {
+    const root = await mkdtemp(join(tmpdir(), "inkos-german-import-"));
+    roots.push(root);
+    const bookDir = new StateManager(root).bookDir(BOOK.id);
+    await mkdir(bookDir, { recursive: true });
+    await writeFile(join(bookDir, "book.json"), JSON.stringify(BOOK), "utf-8");
+    const requests: Array<{ messages: Message[] }> = [];
+    fetchWithProxyMock.mockImplementation(async (_url: string, init: RequestInit) => {
+      const body = JSON.parse(String(init.body));
+      requests.push({ messages: body.messages });
+      const name = body.tools[0].function.name as string;
+      return new Response(JSON.stringify({ choices: [{ finish_reason: "tool_calls", message: { tool_calls: fixtureToolCalls(name, submission(name), name, body.messages) } }] }));
+    });
+    const transport = createLLMClient({ provider: "openai", service: "custom", configSource: "studio", baseUrl: "https://example.test/v1", model: "test-model", apiKey: "fixture", apiFormat: "chat", stream: false, temperature: 0, thinkingBudget: 0 });
+    const client = { ...transport, _piModel: { ...transport._piModel!, maxTokens: 16384 } };
+    await new ArchitectAgent({ client, model: "test-model", projectRoot: root, bookId: BOOK.id })
+      .generateFoundationFromImport(BOOK as unknown as BookConfig, "Chapter 1\nA girl finds a key.");
+    const first = requests[0]!.messages;
+    const system = first.filter(m => m.role === "system").map(m => m.content).join("\n");
+    const user = first.filter(m => m.role === "user").map(m => m.content).join("\n");
+    expect(system).toContain("ALL output MUST be written in German.");
+    expect(user).toContain("Write everything in German.");
   });
 
   gateTest("G-2: English foundation requests are unchanged", async () => {
