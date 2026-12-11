@@ -11,6 +11,7 @@ import { runAsWorkflowTrajectory } from "../../llm/agent-trajectory.js";
 import {StateManager} from "../../state/manager.js";
 import type {WorkManifest} from "../contracts.js";
 import type {BookConfig} from "../../models/book.js";
+import { proseLanguageName, proseLanguageScriptSupported } from "../../utils/prose-language.js";
 
 interface LongformToolOptions {
   readonly activeWork?: {readonly work:WorkManifest;readonly projectRoot:string};
@@ -131,10 +132,16 @@ export function createBookFoundationTool(
           try{existing=await state.loadBookConfig(id);}catch(error){if((error as NodeJS.ErrnoException).code!=="ENOENT")throw error;}
         }
         const language = existing?.language ?? (options.activeWork ? options.activeWork.work.language==="en"?"en":"zh" : payload?.language ?? params.language ?? options.language ?? "zh");
+        const requestedProse = payload?.proseLanguage ?? params.proseLanguage ?? existing?.proseLanguage;
+        if (requestedProse !== undefined) {
+          if (proseLanguageName(requestedProse) === undefined) throw new Error(`create_book.proseLanguage "${requestedProse}" is not a known language code.`);
+          if (!proseLanguageScriptSupported(requestedProse)) throw new Error(`create_book.proseLanguage "${requestedProse}" uses a script that word counting does not support.`);
+          if (language !== "en") throw new Error('create_book.proseLanguage requires language "en".');
+        }
+        const proseLanguage = requestedProse === undefined ? undefined : Intl.getCanonicalLocales(requestedProse)[0];
         const skills = activatedSkills(options, "architect");
         const now = new Date().toISOString();
         progress(onUpdate, `Creating foundation for "${id}"...`);
-        const proseLanguage = payload?.proseLanguage ?? params.proseLanguage ?? existing?.proseLanguage;
         const book = {
           ...existing,
           id,
