@@ -82,7 +82,7 @@ export function unquotedExemplars(guide: string, chapters: string): string[] {
   }
   flush();
   if (paragraphs.length === 0) return ["(no exemplar)"];
-  const haystack = normaliseQuote(chapters);
+  const haystack = normaliseQuote(chapters.split("\n").filter((line) => !/^## Chapter \d+\s*$/.test(line)).join("\n"));
   return paragraphs.filter((paragraph) => !haystack.includes(normaliseQuote(paragraph)));
 }
 
@@ -115,7 +115,7 @@ function checkGuide(guide: string, source: ComposeSource, mode: LengthCountingMo
   const shape = STYLE_GUIDE_HEADINGS
     .filter((heading) => !lines.some((line) => line.startsWith(`## ${heading}`)))
     .map((heading) => `missing section: ## ${heading}`);
-  const quote = source.kind === "chapters" && shape.length === 0
+  const quote = source.kind === "chapters" && lines.some((line) => line.startsWith("## Exemplars"))
     ? unquotedExemplars(guide, source.chapters).map((p) => `exemplar not found in the chapters: "${p}"`)
     : [];
   const size = countChapterLength(guide, mode);

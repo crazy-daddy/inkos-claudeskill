@@ -10,7 +10,7 @@ Copy these seven section headings verbatim, in English, whatever language the bo
 
 ## Narrator
 
-Whose mind narrates, and the domain its comparisons come from (a keeper's comparisons come from lamps, tides and logs, not from kitchens).
+Whose mind narrates, and the domain its comparisons come from (the narrator's comparisons stay within one consistent field of experience).
 
 ## Register
 

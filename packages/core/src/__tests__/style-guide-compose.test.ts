@@ -57,6 +57,14 @@ describe("composeStyleGuide", () => {
     expect(String(last?.content)).toContain("## Rhythm");
   });
 
+  it("names the shape and the quote problems together in one retry", async () => {
+    stub.scriptText([NO_RHYTHM.replace("> The keeper trimmed the wick.", "> Never written."), GUIDE_OK]);
+    await composeStyleGuide({ ...base(), source: { kind: "chapters", chapters: CHAPTERS } });
+    const last = String(texts()[1]!.messages.filter((m) => m.role === "user").at(-1)?.content);
+    expect(last).toContain("## Rhythm");
+    expect(last).toContain("Never written.");
+  });
+
   it("rejects STYLE_GUIDE_SHAPE after the retry", async () => {
     stub.scriptText([NO_RHYTHM, NO_RHYTHM]);
     await expect(composeStyleGuide({ ...base(), source: FOUNDATION })).rejects.toMatchObject({ code: "STYLE_GUIDE_SHAPE" });
@@ -112,6 +120,10 @@ describe("unquotedExemplars", () => {
   it("checks each paragraph of a blockquote on its own", () => {
     const quote = "> The keeper trimmed the wick.\n>\n> Nobody wrote this line.";
     expect(unquotedExemplars(guideWith(quote), CHAPTERS)).toEqual(["Nobody wrote this line."]);
+  });
+
+  it("does not accept the chapter headers as a quote", () => {
+    expect(unquotedExemplars(guideWith("> Chapter 2"), CHAPTERS)).toEqual(["Chapter 2"]);
   });
 
   it("returns a marker when there is no blockquote", () => {
