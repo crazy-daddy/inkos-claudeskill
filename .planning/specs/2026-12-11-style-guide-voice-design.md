@@ -12,7 +12,7 @@ Why (operator, 2026-12-11 16:58 UTC, answering "why does this matter to you now?
 
 ## After the build
 
-- A book created from a brief (`inkos book create --brief`) has `story/style_guide.md` before chapter 1: one guide in a fixed outline, written from the foundation, with provisional exemplars. The operator only tweaks it.
+- A newly created book (`inkos book create`, with or without `--brief`) has `story/style_guide.md` before chapter 1: one guide in a fixed outline, written from the foundation, with provisional exemplars. The operator only tweaks it.
 - For a book that already has chapters, `inkos style refresh <book> --chapters 1-3` writes a new guide from the chapters the operator names as good. The current guide goes in as input, the old one is kept as a backup, and every exemplar is a word-for-word quote from those chapters.
 - The writer gets the guide once (system prompt), the settler not at all, and the auditor and reviser still get it.
 - The writer contract says the memo decides what happens and the guide decides how it sounds.
@@ -60,9 +60,9 @@ This is a failure even if every check passes when:
 
 ### Creation (handoff change 1)
 
-- **D-3 Only brief-created books get a guide at creation** (operator, 17:00 UTC). `PipelineRunner.initBook` (`packages/core/src/pipeline/runner.ts`) writes `story/style_guide.md` into the staging directory after `architect.writeFoundationFiles` and the brief, before files are collected. Foundation text = `brief.md` (when present), `outline/story_frame.md`, `outline/volume_map.md`, `book_rules.md` and every file under `roles/`, each under a `## <path>` header.
-- **D-4 Skip rules** (operator, 17:00 UTC). `InitBookOptions` gets `readonly skipStyleGuide?: boolean`. `initImitationBook` passes `true`, so imitation keeps making exactly one style-guide call. Spinoff (`initSpinoffBook`) and fan fiction (`initFanficBook`) do not call `initBook` and are unchanged. When `story/style_guide.md` already exists in the book directory (`this.state.bookDir(book.id)`, e.g. a preserved draft), no call is made and the staged write leaves it as it is.
-- **C-8 Other creation paths.** `recoverDraftFoundation` (`runner.ts`, finishing a failed creation) runs the same step after `writeFoundationFiles` when the book has no guide and no `imitation_reference.md` (whose own guide call stays). The early return of `initBook` for an already complete directory makes no call: that book was created before and keeps what it has.
+- **D-3 Every book created through `initBook` gets a guide** (operator, 17:00 UTC; widened 17:18 UTC after the trace showed every `create_book` caller passes brief text, e.g. `Create <title>` at `packages/cli/src/commands/book.ts:107`). `PipelineRunner.initBook` (`packages/core/src/pipeline/runner.ts`) writes `story/style_guide.md` into the staging directory after `architect.writeFoundationFiles` and the brief, before files are collected. Foundation text = `brief.md` (when present), `outline/story_frame.md`, `outline/volume_map.md`, `book_rules.md` and every file under `roles/`, each under a `## <path>` header.
+- **D-4 Skip rules** (operator, 17:00 and 17:18 UTC). `InitBookOptions` gets `readonly skipStyleGuide?: boolean`. `initImitationBook` passes `true`, so imitation keeps making exactly one style-guide call. Spinoff (`initSpinoffBook`) and fan fiction (`initFanficBook`) do not call `initBook` and are unchanged. When `story/style_guide.md` already exists in the book directory (`this.state.bookDir(book.id)`, e.g. a preserved draft), no call is made and the staged write leaves it as it is.
+- **D-12 Draft recovery and resume** (operator, 17:18 UTC). `recoverDraftFoundation` (`runner.ts`, finishing a failed creation) runs the same step after `writeFoundationFiles` when the book has no guide and no `imitation_reference.md` (whose own guide call stays). The early return of `initBook` for an already complete directory makes no call: that book was created before and keeps what it has.
 - **D-5 Failure warns** (operator, 17:00 UTC). If `composeStyleGuide` throws in `initBook` (except an abort or `CLAUDE_CODE_USAGE_LIMIT`, which keep stopping the run), the runner logs a warning naming `inkos style refresh` and the book is still created without a guide.
 
 ### Refresh (handoff change 2)
@@ -108,7 +108,7 @@ None.
 
 ## Build step 1
 
-Kinds of case for guide creation: brief book (1, the commonest, goes through `initBook`), imitation book (1, skip via `skipStyleGuide`), existing book refresh (1, chapters mode). Spinoff and fan fiction are untouched. Demonstration: G-1 on a brief book (the commonest kind): `composeStyleGuide` foundation mode plus the `initBook` step. Second demonstration: G-3 (a) on the book at chapter 3 (chapters mode).
+Kinds of case for guide creation: book through `initBook` (the commonest; one `create_book` tool behind 5 call sites, with or without a real brief, en or zh), imitation book (1, skip via `skipStyleGuide`), draft recovery (1, D-12), resume of a complete book (1, no call), existing book refresh (1, chapters mode). Spinoff and fan fiction are untouched. Demonstration: G-1 on a brief book (the commonest kind): `composeStyleGuide` foundation mode plus the `initBook` step. Second demonstration: G-3 (a) on the book at chapter 3 (chapters mode).
 
 ## Assumptions and fallbacks
 
@@ -120,4 +120,4 @@ Kinds of case for guide creation: brief book (1, the commonest, goes through `in
 | Context compaction never drops the protected guide entry before the auditor | a gate run shows the review request without the guide marker | stop |
 | `utils/prose-language.ts` (German build) is not on the base when this is built | the file exists on the base | pass `book.proseLanguage` into `composeStyleGuide` and prepend the directive as `compileStyleGuide` does; otherwise leave it out, and the German build wires it |
 | The German thread has not changed `governedContract` when this is built | a merge conflict in `writer-prompts.ts` | keep both changes; the D-10 sentence goes after the existing memo sentence in each language |
-<!-- harness-check: spec ok e45f402e 2026-12-11 -->
+<!-- harness-check: spec ok 7bfa53c6 2026-12-11 -->
