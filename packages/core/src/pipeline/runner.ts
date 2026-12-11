@@ -21,7 +21,7 @@ import { ArchitectAgent, type ArchitectOutput } from "../agents/architect.js";
 import { PlannerAgent, type PlanChapterOutput } from "../agents/planner.js";
 import { ComposerAgent, type ComposeChapterOutput } from "../agents/composer.js";
 import { WriterAgent, type WriteChapterInput, type WriteChapterOutput } from "../agents/writer.js";
-import { ContinuityAuditor } from "../agents/continuity.js";
+import { ContinuityAuditor, VOICE_DRIFT_CODE } from "../agents/continuity.js";
 import { ReviserAgent, DEFAULT_REVISE_MODE, type ReviseMode } from "../agents/reviser.js";
 import { StateValidatorAgent, withStateProjectionContext, type ValidationResult } from "../agents/state-validator.js";
 import { RadarAgent } from "../agents/radar.js";
@@ -1123,8 +1123,10 @@ export class PipelineRunner {
         || mode === "rework";
       const currentReviewHash=chapterReviewContentHash(content,targetChapter);
       const preRevision:AuditResult = explicitRevisionRequested
-        ? { observations: chapterMeta.observations.filter(observation => observation.assessment === 'issue'
-            && observation.category !== 'execution' && observation.targetHash === currentReviewHash),
+        // D-15: an explicit revise also hands the saved voice-drift note to the reviser.
+        ? { observations: chapterMeta.observations.filter(observation => ((observation.assessment === 'issue'
+            && observation.category !== 'execution') || observation.code === VOICE_DRIFT_CODE)
+            && observation.targetHash === currentReviewHash),
             summary: language === "en" ? "User-directed revision" : "用户定向修订" }
         : await this.collectReviewObservations({
             auditor,

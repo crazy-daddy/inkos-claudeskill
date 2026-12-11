@@ -85,7 +85,7 @@ Literals written out in `packages/core/src/__tests__/style-guide-gate.flow.test.
   - `G-2: the draft request holds the guide once`: holds today (graduated in Task 7; was received `{ draft: 2 }`; violation: the style-guide filters in `buildGovernedUserPrompt` and the settler block removed)
   - `G-2: no settle request holds the guide`: holds today (graduated in Task 7; was received `{ settle: 2 }`; violation: the style-guide filters in `buildGovernedUserPrompt` and the settler block removed)
   - `G-2: the review request holds the guide once`: holds today
-  - `G-2: the review request names voice-drift`: received `{ voiceDrift: false }`
+  - `G-2: the review request names voice-drift`: holds today (graduated in Task 9; was received `{ voiceDrift: false }`; violation: the voice-drift sentence removed from the `inkos-long-writing` SKILL.md)
   - `G-2: only the style-guide call carries the outline`: holds today
 - Planted violation: removing the filter in `buildGovernedUserPrompt` makes the draft count 2. For the unmarked ones, in Task 1: dropping the `style_guide.md` entry in `composer.ts:647` makes the review count 0; copying a file whose body contains `OUTLINE_LINE` into `packages/core/skills/inkos-long-writing/references/` makes the draft and review requests carry it.
 - Differs from the spec wording: the outline line is `OUTLINE_LINE` (as G-1); otherwise no.
@@ -128,9 +128,9 @@ Literals written out in `packages/core/src/__tests__/style-guide-gate.flow.test.
   - `G-4: it is an observation without repair scope`: `{ shape: drift.map((o) => ({ assessment: o.assessment, repairScope: o.repairScope ?? null })) }` equals `{ shape: [{ assessment: "observation", repairScope: null }] }`
   - `G-4: pickReviseMode ignores it`: `{ mode: pickReviseMode(entry3.observations, hash) }` equals `{ mode: pickReviseMode([], hash) }`
 - Fails today with:
-  - `G-4: one voice-drift observation is saved`: received `{ codes: ["voice-drift", "voice-drift-2"] }`
-  - `G-4: it is an observation without repair scope`: received two entries `{ assessment: "issue", repairScope: "local" }`
-  - `G-4: pickReviseMode ignores it`: received `{ mode: "spot-fix" }`, expected `{ mode: "rewrite" }` (the empty-review mode)
+  - `G-4: one voice-drift observation is saved`: holds today (graduated in Task 9; was received `{ codes: ["voice-drift", "voice-drift-2"] }`; violation: `foldVoiceDrift` skipped in `ContinuityAuditor`)
+  - `G-4: it is an observation without repair scope`: holds today (graduated in Task 9; was received two entries `{ assessment: "issue", repairScope: "local" }`; violation: `foldVoiceDrift` skipped in `ContinuityAuditor`)
+  - `G-4: pickReviseMode ignores it`: holds today (graduated in Task 9; was received `{ mode: "spot-fix" }`, expected `{ mode: "rewrite" }`; violation: `foldVoiceDrift` skipped in `ContinuityAuditor`)
 - Planted violation: without C-4, two issues reach `pickReviseMode` and it picks spot-fix.
 - Differs from the spec wording: the two findings carry the codes `voice-drift` and `voice-drift-2`, because the review tool keeps one finding per code (`agents/base.ts`, "Resubmitting the same code replaces that finding"); see Questions.
 
@@ -272,13 +272,13 @@ Found on a trial merge of `bd04687` with az55si (2026-12-11): conflicts only in 
   - `VOICE_DRIFT_CODE = "voice-drift"`
   - `foldVoiceDrift<T extends Observation>(observations: ReadonlyArray<T>): T[]`: the first observation whose code starts with `voice-drift` stays at its index with `code: "voice-drift"`, `assessment: "observation"` and no `repairScope` key; every later one is dropped; all others unchanged.
 
-- [ ] Write the failing tests in `voice-drift.test.ts`: two findings `voice-drift` (issue, local) and `voice-drift-2` (issue, local) around a `continuity` issue → `[continuity issue, { code: "voice-drift", assessment: "observation" }]` in their order, `"repairScope" in drift` false; a list without drift is returned equal; a lone `voice-drift-x` observation becomes `voice-drift`.
-- [ ] Run `env -u … pnpm --filter @actalk/inkos-core exec vitest run src/__tests__/voice-drift.test.ts src/__tests__/style-guide-gate.flow.test.ts`; expect FAIL with `foldVoiceDrift` not exported, and the three G-4 tests plus `G-2: the review request names voice-drift` XFAIL.
-- [ ] Implement `foldVoiceDrift` and apply it in the return: `observations: foldVoiceDrift(result.observations).map(…targetHash…)`. Add to the SKILL.md line, after "Only issues start a revision.": `When the governed context has a style guide, compare the narration with its rules and exemplars and report drift as at most one observation with code voice-drift that quotes the guide rule and the worst passage, never as an issue.` Do not put the outline text there. Explicit revise (`pipeline/runner.ts`, observations passed to the reviser) is not changed (D-15).
-- [ ] Write the D-15 test in `voice-drift.test.ts`: `seedBookAtChapter3(root)`, `stub.reviewFindings([{ code: "voice-drift", assessment: "observation" }])`, `reviewChapter(BOOK_ID, 3)`; then `reviseDraft(BOOK_ID, 3, "spot-fix", "Fix the narrator's register.")` → the reviser's request (the stub's revise kind, `helpers/state-flag-book.ts`) contains `voice-drift`; on a fresh seed, `reviseDraft(BOOK_ID, 3)` without context makes no reviser request. It holds today and must keep holding.
-- [ ] Run both files; expect PASS and the four marked tests XPASS. Graduate them (remove the marker only). Planted violations: skip `foldVoiceDrift` → G-4 fails with two codes and `spot-fix`; remove the SKILL.md sentence → `G-2: the review request names voice-drift` fails. Revert both.
-- [ ] Run `pnpm check` (`external-skill-loader` and token-usage skill tests read skill files); expect PASS.
-- [ ] Commit `feat: voice drift is reported as one observation and never starts a revise`.
+- [x] Write the failing tests in `voice-drift.test.ts`: two findings `voice-drift` (issue, local) and `voice-drift-2` (issue, local) around a `continuity` issue → `[continuity issue, { code: "voice-drift", assessment: "observation" }]` in their order, `"repairScope" in drift` false; a list without drift is returned equal; a lone `voice-drift-x` observation becomes `voice-drift`.
+- [x] Run `env -u … pnpm --filter @actalk/inkos-core exec vitest run src/__tests__/voice-drift.test.ts src/__tests__/style-guide-gate.flow.test.ts`; expect FAIL with `foldVoiceDrift` not exported, and the three G-4 tests plus `G-2: the review request names voice-drift` XFAIL.
+- [x] Implement `foldVoiceDrift` and apply it in the return: `observations: foldVoiceDrift(result.observations).map(…targetHash…)`. Add to the SKILL.md line, after "Only issues start a revision.": `When the governed context has a style guide, compare the narration with its rules and exemplars and report drift as at most one observation with code voice-drift that quotes the guide rule and the worst passage, never as an issue.` Do not put the outline text there. Explicit revise (`pipeline/runner.ts`, observations passed to the reviser) is not changed (D-15).
+- [x] Write the D-15 test in `voice-drift.test.ts`: `seedBookAtChapter3(root)`, `stub.reviewFindings([{ code: "voice-drift", assessment: "observation" }])`, `reviewChapter(BOOK_ID, 3)`; then `reviseDraft(BOOK_ID, 3, "spot-fix", "Fix the narrator's register.")` → the reviser's request (the stub's revise kind, `helpers/state-flag-book.ts`) contains `voice-drift`; on a fresh seed, `reviseDraft(BOOK_ID, 3)` without context makes no reviser request. It holds today and must keep holding.
+- [x] Run both files; expect PASS and the four marked tests XPASS. Graduate them (remove the marker only). Planted violations: skip `foldVoiceDrift` → G-4 fails with two codes and `spot-fix`; remove the SKILL.md sentence → `G-2: the review request names voice-drift` fails. Revert both.
+- [x] Run `pnpm check` (`external-skill-loader` and token-usage skill tests read skill files); expect PASS.
+- [x] Commit `feat: voice drift is reported as one observation and never starts a revise`.
 
 ### Task 10: A guide on draft recovery
 

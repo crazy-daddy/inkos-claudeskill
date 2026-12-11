@@ -24,6 +24,22 @@ export interface AuditResult {
   };
 }
 
+export const VOICE_DRIFT_CODE = "voice-drift";
+
+/** Keeps the first voice-drift finding as one observation without repair scope; drops later ones. */
+export function foldVoiceDrift<T extends Observation>(observations: ReadonlyArray<T>): T[] {
+  const result: T[] = [];
+  let seen = false;
+  for (const observation of observations) {
+    if (!observation.code.startsWith(VOICE_DRIFT_CODE)) { result.push(observation); continue; }
+    if (seen) continue;
+    seen = true;
+    const { repairScope: _repairScope, ...rest } = observation;
+    result.push({ ...rest, code: VOICE_DRIFT_CODE, assessment: "observation" } as unknown as T);
+  }
+  return result;
+}
+
 export class ContinuityAuditor extends BaseAgent {
   get name(): string {
     return "continuity-auditor";
@@ -151,7 +167,7 @@ export class ContinuityAuditor extends BaseAgent {
     );
     const reviewedContentHash = chapterReviewContentHash(chapterContent,chapterNumber);
     return {
-      observations: result.observations.map(observation => ({...observation,targetHash:reviewedContentHash})),
+      observations: foldVoiceDrift(result.observations).map(observation => ({...observation,targetHash:reviewedContentHash})),
       summary: result.summary,
       tokenUsage: usage,
       reviewedContentHash,

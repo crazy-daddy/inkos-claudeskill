@@ -174,7 +174,7 @@ describe("style-guide gate, G-2", () => {
     const observed = { review: review ? count(textOf(review), "GUIDE-MARKER-7") : -1 };
     gateAssertions(() => expect(observed).toEqual({ review: 1 }));
   });
-  markedGateTest("G-2: the review request names voice-drift", () => {
+  gateTest("G-2: the review request names voice-drift", () => {
     const observed = { voiceDrift: review ? textOf(review).includes("voice-drift") : false };
     gateAssertions(() => expect(observed).toEqual({ voiceDrift: true }));
   });
@@ -285,15 +285,15 @@ describe("style-guide gate, G-4", () => {
     hash = chapterReviewContentHash(await readStoredChapterContent(bookDir, 3), 3);
   }, 60_000);
 
-  markedGateTest("G-4: one voice-drift observation is saved", () => {
+  gateTest("G-4: one voice-drift observation is saved", () => {
     const observed = { codes: drift.map((o) => o.code) };
     gateAssertions(() => expect(observed).toEqual({ codes: ["voice-drift"] }));
   });
-  markedGateTest("G-4: it is an observation without repair scope", () => {
+  gateTest("G-4: it is an observation without repair scope", () => {
     const observed = { shape: drift.map((o) => ({ assessment: o.assessment, repairScope: o.repairScope ?? null })) };
     gateAssertions(() => expect(observed).toEqual({ shape: [{ assessment: "observation", repairScope: null }] }));
   });
-  markedGateTest("G-4: pickReviseMode ignores it", () => {
+  gateTest("G-4: pickReviseMode ignores it", () => {
     const observed = { mode: pickReviseMode(entry3?.observations ?? [], hash) };
     gateAssertions(() => expect(observed).toEqual({ mode: pickReviseMode([], hash) }));
   });
