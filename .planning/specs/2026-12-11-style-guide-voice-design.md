@@ -9,3 +9,114 @@ Original request (operator, 2026-12-11 16:38 UTC):
 Why (operator, 2026-12-11 16:58 UTC, answering "why does this matter to you now?"):
 
 > The why question is, the book is now at chapter 26 and has gotten markedly worse. Like the first few chapters were very enjoyable to read, whilst now it's a bit of a drag. And Fable helped me identify that the lack of a style guide is one of the main reasons for this worsening in quality. Thus, I want for future projects to be able to generate one automatically, which then only gets tweaked. And for the existing book, generate one from the known good chapters. The other parts are in the same vein, trying to ensure coherence and quality throughout the book. As for the tokens, the double send I only took in because it's cheap. Like I don't want the token spend we just saved to get out of hand again, but like saving more tokens is not part of this spec.
+
+## After the build
+
+- A book created from a brief (`inkos book create --brief`) has `story/style_guide.md` before chapter 1: one guide in a fixed outline, written from the foundation, with provisional exemplars. The operator only tweaks it.
+- For a book that already has chapters, `inkos style refresh <book> --chapters 1-3` writes a new guide from the chapters the operator names as good. The current guide goes in as input, the old one is kept as a backup, and every exemplar is a word-for-word quote from those chapters.
+- The writer gets the guide once (system prompt), the settler not at all, and the auditor and reviser still get it.
+- The writer contract says the memo decides what happens and the guide decides how it sounds.
+- A review can report narration drift as at most one `voice-drift` observation. It never starts a revision, and the `inkos` skill tells the operator about it and suggests a fix.
+- Still impossible: automatic refresh, a numeric drift metric, guides for fan-fiction or spinoff books without a parent guide, and anything that makes the prose itself better on its own. Whether the voice holds is judged by the operator reading the book.
+
+## Non-goals
+
+- No further token saving beyond removing the duplicate guide sends (operator: "saving more tokens is not part of this spec"). No planner change (the planner keeps getting the guide through the context package).
+- Memo thinning (handoff change 6) is not built. The operator tries it by hand through `--context`.
+- No previous-chapter prose anchor for the writer (handoff change 5). The guide's exemplars are the only anchor.
+- No change to `inkos style import`, imitation, spinoff or fan-fiction guide behaviour, and no automatic refresh.
+- Nothing about German or prose language (owned by a separate thread), and nothing publishing-oriented (standing operator rule).
+
+This is a failure even if every check passes when:
+- a guide written at creation or by refresh routinely exceeds the length cap, and every writer, auditor and reviser call pays for it;
+- refresh destroys the operator's tweaked guide with no backup;
+- voice notes bring back review/revise loops (more revise rounds per chapter than the baseline of the review-cycle work).
+
+## Constraints
+
+- Base: branch `claude/token-usage-cc` at `e4550c2`. Work branch `claude/project-thread-kcjli5`. Checks: `pnpm check` (scripts/check.mjs).
+- Upstream mergeability is a soft constraint (operator, 2026-12-11): divergence is allowed, but when two options are otherwise equal, pick the more mergeable one.
+- The repository is public. Tests and commits use synthetic books only (`packages/core/src/__tests__/helpers/state-flag-book.ts`). No operator chapter text, names or plot.
+- Output-language lines, word counting (`utils/length-metrics.ts`) and the `language` enum belong to the German prose-language thread. New prompts use the existing `language === "en" ? … : …` pattern and change no shared language helper.
+- Every model call runs on the claude-code provider as one `claude -p`. No unattended runs.
+
+## Approaches
+
+- **Chosen (operator, decision card 2026-12-11 16:46 UTC, "Recommended set"):** handoff changes 3, 1, 2, a lighter 5 (guide exemplars only), the one writer line from 6, and 4 as a single observation. Memo thinning is tried by hand first.
+- Rejected: all six as written. The previous-chapter anchor carries drift forward, and issue-level voice findings restart review loops.
+- Rejected: only 3 and 1. That leaves the existing book without a way to get a guide from its good chapters, which the operator asked for.
+- For change 1, a separate guide call was chosen over a bigger architect prompt: it can be retried on its own, it keeps the architect's prompt unchanged, and it merges more easily.
+
+## Design
+
+`D-n` are operator decisions, `C-n` are my calls.
+
+### Guide outline
+
+- **D-1 One fixed outline.** Guides written at creation and by refresh have these `##` sections, in this order: `Narrator`, `Register`, `Voices`, `Rhythm`, `Callbacks`, `Self-check`, `Exemplars`. Narrator covers whose mind narrates and the domain its comparisons come from. Register covers which register belongs to narration and which only to dialogue. Voices gives a few lines per recurring voice, with sample lines. Callbacks covers how much reminder a callback to an earlier chapter needs. Self-check is a short list. Exemplars holds two or three passages as Markdown blockquotes. The outline is the constant `STYLE_GUIDE_SECTIONS` in `packages/core/src/agents/style-guide.ts`.
+- **D-2 Length cap about 1,200 words** (operator, 17:00 UTC). `composeStyleGuide` counts words with the existing `countChapterLength(text, "en_words")`. Over the cap means one retry that asks for a shorter guide. If it is still over, the guide is saved and the caller logs a warning.
+- **C-1 New sibling function, not a new mode on `compileStyleGuide`.** `composeStyleGuide(input: { client; model; projectRoot; language?; signal?; activeSkills?; source: { kind: "foundation"; foundation: string } | { kind: "chapters"; chapters: string; currentGuide?: string } }): Promise<string>` in `agents/style-guide.ts`. `compileStyleGuide` (reference mode, used by `style import` and imitation) stays byte-identical, which is the more mergeable of the two equal options. It runs through `runWorkerAgent` with the label `"style-guide"`, like `compileStyleGuide`. Its system prompt names the outline and the cap. In foundation mode it labels the section `## Exemplars (provisional)` and writes the passages itself.
+- **C-2 Guide shape check.** `composeStyleGuide` rejects a reply missing any outline heading (one retry naming the missing headings, then it throws `STYLE_GUIDE_SHAPE`).
+
+### Creation (handoff change 1)
+
+- **D-3 Only brief-created books get a guide at creation** (operator, 17:00 UTC). `PipelineRunner.initBook` (`packages/core/src/pipeline/runner.ts`) writes `story/style_guide.md` into the staging directory after `architect.writeFoundationFiles` and the brief, before files are collected. Foundation text = `brief.md` (when present), `outline/story_frame.md`, `outline/volume_map.md`, `book_rules.md` and every file under `roles/`, each under a `## <path>` header.
+- **D-4 Skip rules** (operator, 17:00 UTC). `InitBookOptions` gets `readonly skipStyleGuide?: boolean`. `initImitationBook` passes `true`, so imitation keeps making exactly one style-guide call. Spinoff (`initSpinoffBook`) and fan fiction (`initFanficBook`) do not call `initBook` and are unchanged. When a guide already exists in the staging directory, no call is made.
+- **D-5 Failure warns** (operator, 17:00 UTC). If `composeStyleGuide` throws in `initBook` (except an abort or `CLAUDE_CODE_USAGE_LIMIT`, which keep stopping the run), the runner logs a warning naming `inkos style refresh` and the book is still created without a guide.
+
+### Refresh (handoff change 2)
+
+- **D-6 Whole guide from named chapters** (operator, 16:58 and 17:00 UTC). New `PipelineRunner.refreshStyleGuide(bookId: string, range: { from: number; to: number }): Promise<{ guide: string; backupPath?: string }>`. It reads the chapter files of `from..to` from the chapter index (every number must exist, else `STYLE_GUIDE_CHAPTERS_MISSING`) and the current `story/style_guide.md` if present. It calls `composeStyleGuide` with `{ kind: "chapters", chapters, currentGuide }`, and the prompt says to keep the current guide's rules where the chapters support them.
+- **D-7 Exemplars are verified quotes.** Each blockquote paragraph under `## Exemplars` (the `> ` prefix stripped, whitespace runs collapsed) must occur in the joined chapter text (whitespace collapsed the same way). The new function `unquotedExemplars(guide: string, chapters: string): string[]` lives in `agents/style-guide.ts`. On a miss there is one retry naming the unquoted passages, then it throws `STYLE_GUIDE_EXEMPLAR_UNQUOTED` and nothing is written.
+- **D-8 Backup.** Before writing, the current guide is copied to `story/.backup-style-guide-<timestamp>/style_guide.md` (same pattern as `.backup-foundation-<timestamp>` in `reviseFoundation`). The new guide is written through `syncWorkSourceArtifacts` as `generateStyleGuide` does.
+- **D-9 Command** (operator, 17:00 UTC). `inkos style refresh [book-id] [--chapters <from-to>] [--json]` in `packages/cli/src/commands/style.ts`, with `1-3` as the default. It prints the guide path and backup path. The route mirrors `style import`: a new tool `createRefreshStyleGuideTool` next to `createGenerateStyleGuideTool` in `packages/core/src/harness/tools/longform-production.ts` (action id `refresh_style_guide`), run through `executeExplicitCapabilityTool`.
+
+### Who receives the guide (handoff change 3)
+
+- **C-3 Filter by source path.** New constant `STYLE_GUIDE_SOURCE = "story/style_guide.md"` (`agents/writer.ts`). `buildGovernedUserPrompt` leaves it out of `otherEntries`, and `buildSettlerGovernedControlBlock` leaves it out of `entries`. `composer.ts` keeps adding it to the package, so the auditor (`continuity.ts`), reviser (`reviser.ts`) and planner are unchanged.
+
+### Writer contract (handoff changes 5 and 6)
+
+- **D-10 One line.** `governedContract` in `agents/writer-prompts.ts` gains, in en: "The chapter memo decides what happens; the style guide decides how it sounds." The zh branch gets the equivalent sentence. No previous-chapter excerpt is added to the writer.
+
+### Voice in review (handoff change 4)
+
+- **D-11 Observation only, at most one** (operator, 17:00 UTC). The craft skill line in `packages/core/skills/inkos-long-writing/SKILL.md` ("In a review, a finding is an issue when …") gains this: when the governed context has a style guide, compare the narration with its rules and exemplars, and report drift as at most one observation with code `voice-drift` that quotes the guide rule and the worst passage, never as an issue.
+- **C-4 Host enforcement.** In `ContinuityAuditor` (`agents/continuity.ts`), where the result observations are mapped, a `voice-drift` observation gets `assessment: "observation"` and loses `repairScope`, and only the first is kept. The exported constant is `VOICE_DRIFT_CODE`. So `pickReviseMode` and auto-revise never see it as an issue.
+
+### Skill text
+
+- **C-5** `packages/core/skills/inkos-long-writing/references/foundation-design.md` gets a short "Prose voice" section listing the D-1 outline.
+- **C-6** `packages/cli/assets/skills/inkos/SKILL.md`. Step 5: the guide is written at book creation; edit it with the user, and after the first good chapters offer `inkos style refresh`. Step 6 lists `style_guide.md`. "Running" gains one line: on a `voice-drift` observation, tell the user, quote it, and suggest a spot-fix revise of the passage or `--context` for the next chapters. Never revise on your own. The command table gets `style refresh`.
+
+- **C-7 Gate files.** The goal gate lives in the new `packages/core/src/__tests__/style-guide-gate.flow.test.ts`, plus `packages/cli/src/__tests__/style-refresh.test.ts` for G-3's command, on the synthetic book and model stub from `helpers/state-flag-book.ts`.
+
+## Goal gate
+
+- **G-1 New book gets a guide.** Exists today: `PipelineRunner.initBook`. Given a model stub whose `style-guide` call returns a guide with all seven outline headings, when `initBook` runs with brief "BRIEF-MARKER …", the operator sees `works/<id>/source/story/style_guide.md` with each heading of D-1, the stub saw one style-guide request containing "BRIEF-MARKER", and no chapter exists. When `initImitationBook` runs, the stub sees exactly one style-guide request (the reference one). Planted violation: `initBook` without the new step leaves no guide file.
+
+- **G-2 The guide reaches the writer once and the settler never.** Exists today: chapter write through `gateRunner`. Given a book seeded at chapter 3 whose guide contains "GUIDE-MARKER-7", when chapter 4 is written, the writer's draft request contains "GUIDE-MARKER-7" exactly once, the settle request contains it zero times, and the review request contains it at least once. Planted violation: removing the filter in `buildGovernedUserPrompt` makes the draft count 2.
+
+- **G-3 Refresh from named chapters.** Built here: `inkos style refresh` / `PipelineRunner.refreshStyleGuide` (the command is what the goal asks for). (a) Given a book at chapter 3 with guide "OLD-GUIDE-MARKER" and a stub that returns an outline-complete guide whose one exemplar is a sentence copied from chapter 2, when `inkos style refresh --chapters 1-3` runs, the new guide is saved, the backup holds "OLD-GUIDE-MARKER", and the request contained the text of chapters 1, 2 and 3 and "OLD-GUIDE-MARKER". (b) Given a stub whose exemplar is in no chapter on both tries, the command fails with `STYLE_GUIDE_EXEMPLAR_UNQUOTED` and the guide file is byte-identical to before. (c) `--chapters 2-9` on that book fails with `STYLE_GUIDE_CHAPTERS_MISSING` and makes no model call. Planted violation: skipping the quote check makes (b) replace the guide.
+
+- **G-4 Voice drift never starts a revision.** Exists today: `ContinuityAuditor` and `pickReviseMode`. Given an auditor stub returning two `voice-drift` findings with `assessment: "issue"` and `repairScope: "local"`, the saved review holds exactly one `voice-drift` observation, with `assessment: "observation"` and no `repairScope`, and `pickReviseMode` on it picks the same mode as for an empty review. Planted violation: without C-4, two issues reach `pickReviseMode` and it picks spot-fix.
+
+## Build step 0
+
+None.
+
+## Build step 1
+
+Kinds of case for guide creation: brief book (1, the commonest, goes through `initBook`), imitation book (1, skip via `skipStyleGuide`), existing book refresh (1, chapters mode). Spinoff and fan fiction are untouched. Demonstration: G-1 on a brief book (the commonest kind): `composeStyleGuide` foundation mode plus the `initBook` step. Second demonstration: G-3 (a) on the book at chapter 3 (chapters mode).
+
+## Assumptions and fallbacks
+
+| Assumption | The builder notices it is false when | Then |
+| --- | --- | --- |
+| The `state-flag-book` model stub can answer a `style-guide` request (kind `other`) with a scripted reply and records its input | the stub has no hook for kind `other` replies | extend the helper; no behaviour change |
+| `countChapterLength(text, "en_words")` exists and counts English words | the counting mode name differs | use the existing English word mode; note it in the report |
+| `initBook`'s staging directory holds `roles/` and `outline/` after `writeFoundationFiles` | foundation files are not in staging at that point | read them from the architect's `foundation` object instead; no behaviour change |
+| `style import`'s capability binding works the same for a new action id | `executeExplicitCapabilityTool` rejects an unregistered action | register `refresh_style_guide` next to `generate_style_guide`; if the registry can't take it, call `refreshStyleGuide` directly from the CLI under the book lock; note it |
+| Context compaction never drops the protected guide entry before the auditor | a gate run shows the review request without the guide marker | stop |
+| The German thread has not changed `governedContract` when this is built | a merge conflict in `writer-prompts.ts` | keep both changes; the D-10 sentence goes after the existing memo sentence in each language |
+<!-- harness-check: spec ok 84013044 2026-12-11 -->
