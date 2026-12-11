@@ -82,8 +82,8 @@ Literals written out in `packages/core/src/__tests__/style-guide-gate.flow.test.
   - `G-2: the review request names voice-drift`: `{ voiceDrift: textOf(review).includes("voice-drift") }` equals `{ voiceDrift: true }`
   - `G-2: only the style-guide call carries the outline`: `{ others: stub.requests.filter((r) => r.tool !== "text" && textOf(r).includes(OUTLINE_LINE)).map((r) => r.kind) }` equals `{ others: [] }`
 - Fails today with (seen on a probe run on e4550c2: draft 2, settle 1, review 1):
-  - `G-2: the draft request holds the guide once`: received `{ draft: 2 }`
-  - `G-2: no settle request holds the guide`: received `{ settle: 2 }` (two settle requests, one marker each)
+  - `G-2: the draft request holds the guide once`: holds today (graduated in Task 7; was received `{ draft: 2 }`; violation: the style-guide filters in `buildGovernedUserPrompt` and the settler block removed)
+  - `G-2: no settle request holds the guide`: holds today (graduated in Task 7; was received `{ settle: 2 }`; violation: the style-guide filters in `buildGovernedUserPrompt` and the settler block removed)
   - `G-2: the review request holds the guide once`: holds today
   - `G-2: the review request names voice-drift`: received `{ voiceDrift: false }`
   - `G-2: only the style-guide call carries the outline`: holds today
@@ -235,11 +235,11 @@ Found on a trial merge of `bd04687` with az55si (2026-12-11): conflicts only in 
 - Consumes: the context entry `source: "story/style_guide.md"` (`agents/composer.ts`, `maybeContextSource(storyDir, "style_guide.md", …)`, which sets `source: \`story/${fileName}\``).
 - Produces: `export const STYLE_GUIDE_SOURCE = "story/style_guide.md"` in `agents/writer.ts`.
 
-- [ ] Run `env -u … pnpm --filter @actalk/inkos-core exec vitest run src/__tests__/style-guide-gate.flow.test.ts -t G-2`; expect `G-2: the draft request holds the guide once` and `G-2: no settle request holds the guide` XFAIL with the lines recorded under G-2.
-- [ ] Implement: `otherEntries` also drops entries whose `source === STYLE_GUIDE_SOURCE`; the settler's `entries` drop `runtime/chapter_memo` and `STYLE_GUIDE_SOURCE`. The writer system prompt keeps its `authorityBlock("Style guide", styleGuide)`; `composer.ts` is unchanged, so the auditor, reviser and planner still get the guide.
-- [ ] Run the G-2 tests; expect both XPASS. Graduate them (remove the marker only). Planted violation: drop the `otherEntries` filter → the draft test fails with `{ draft: 2 }`; revert.
-- [ ] Run `pnpm check`; expect PASS.
-- [ ] Commit `fix: send the style guide to the writer once and not to the settler`.
+- [x] Run `env -u … pnpm --filter @actalk/inkos-core exec vitest run src/__tests__/style-guide-gate.flow.test.ts -t G-2`; expect `G-2: the draft request holds the guide once` and `G-2: no settle request holds the guide` XFAIL with the lines recorded under G-2.
+- [x] Implement: `otherEntries` also drops entries whose `source === STYLE_GUIDE_SOURCE`; the settler's `entries` drop `runtime/chapter_memo` and `STYLE_GUIDE_SOURCE`. The writer system prompt keeps its `authorityBlock("Style guide", styleGuide)`; `composer.ts` is unchanged, so the auditor, reviser and planner still get the guide.
+- [x] Run the G-2 tests; expect both XPASS. Graduate them (remove the marker only). Planted violation: drop the `otherEntries` filter → the draft test fails with `{ draft: 2 }`; revert.
+- [x] Run `pnpm check`; expect PASS.
+- [x] Commit `fix: send the style guide to the writer once and not to the settler`.
 
 ### Task 8: One writer line on memo versus guide
 

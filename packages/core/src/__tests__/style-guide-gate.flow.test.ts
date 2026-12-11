@@ -162,11 +162,11 @@ describe("style-guide gate, G-2", () => {
     if (settles.length === 0) throw new Error("setup: the chapter write sent no settle request");
   }, 60_000);
 
-  markedGateTest("G-2: the draft request holds the guide once", () => {
+  gateTest("G-2: the draft request holds the guide once", () => {
     const observed = { draft: draft ? count(textOf(draft), "GUIDE-MARKER-7") : -1 };
     gateAssertions(() => expect(observed).toEqual({ draft: 1 }));
   });
-  markedGateTest("G-2: no settle request holds the guide", () => {
+  gateTest("G-2: no settle request holds the guide", () => {
     const observed = { settle: settles.length > 0 ? settles.reduce((n, r) => n + count(textOf(r), "GUIDE-MARKER-7"), 0) : -1 };
     gateAssertions(() => expect(observed).toEqual({ settle: 0 }));
   });

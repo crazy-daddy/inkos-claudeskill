@@ -52,6 +52,9 @@ export interface WriteChapterInput {
   readonly knownLooseEnds?: string;
 }
 
+/** Context-entry source of the style guide; the writer holds it in its system prompt, the settler never needs it. */
+export const STYLE_GUIDE_SOURCE = "story/style_guide.md";
+
 export interface SettleChapterStateInput {
   readonly book: BookConfig;
   readonly bookDir: string;
@@ -526,7 +529,7 @@ export class WriterAgent extends BaseAgent {
       DIRECTION_SOURCES.has(entry.source),
     );
     const otherEntries = params.contextPackage.selectedContext.filter((entry) =>
-      !DIRECTION_SOURCES.has(entry.source),
+      !DIRECTION_SOURCES.has(entry.source) && entry.source !== STYLE_GUIDE_SOURCE,
     );
     const contextSections = renderNarrativeSelectedContext(otherEntries, language);
     const userDirectionBlock = directionEntries.length > 0
@@ -589,7 +592,9 @@ ${trimmed}
     language: "zh" | "en",
   ): string {
     // The chapter memo already reaches the projector through chapterIntent.
-    const entries = contextPackage.selectedContext.filter((entry) => entry.source !== "runtime/chapter_memo");
+    const entries = contextPackage.selectedContext.filter(
+      (entry) => entry.source !== "runtime/chapter_memo" && entry.source !== STYLE_GUIDE_SOURCE,
+    );
     const selectedContext = renderNarrativeSelectedContext(entries, language)
       .replace(/^### /gm, "- ");
 
