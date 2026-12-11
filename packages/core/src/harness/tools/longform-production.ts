@@ -352,3 +352,35 @@ export function createGenerateStyleGuideTool(
     },
   };
 }
+
+const RefreshStyleGuideParams = Type.Object({
+  chapters: Type.Array(Type.Integer({ minimum: 1 }), { minItems: 1 }),
+});
+
+export function createRefreshStyleGuideTool(
+  pipeline: PipelineRunner,
+  activeBookId: string,
+  options: LongformToolOptions = {},
+): AgentTool<typeof RefreshStyleGuideParams> {
+  return {
+    name: "refresh_style_guide",
+    label: "Refresh style guide",
+    description: "Rewrite the active book's style guide from the text of the named chapters; the old guide is backed up first.",
+    parameters: RefreshStyleGuideParams,
+    async execute(_toolCallId, params, signal) {
+      const bookId = resolveBookId("refresh_style_guide", undefined, activeBookId);
+      const skills = activatedSkills(options, "style-guide");
+      const result = await runPipeline(pipeline, signal, options, () => pipeline.refreshStyleGuide(bookId, params.chapters));
+      return textResult(`Refreshed style guide for "${bookId}".`, {
+        kind: "style_guide_refreshed",
+        workId: bookId,
+        bookId,
+        chapters: params.chapters,
+        guidePath: "story/style_guide.md",
+        ...(result.backupPath ? { backupPath: result.backupPath } : {}),
+        guideLength: result.guide.length,
+        skillIds: skills.map((skill) => skill.skill.id),
+      });
+    },
+  };
+}

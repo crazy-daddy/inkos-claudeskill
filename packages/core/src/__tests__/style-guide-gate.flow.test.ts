@@ -1,9 +1,12 @@
 // Style-guide goal gate (spec 2026-12-11-style-guide-voice-design.md, G-1, G-2, G-4).
 // Synthetic book only (helpers/state-flag-book.ts): no operator content.
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, vi } from "vitest";
+import { executeExplicitCapabilityTool } from "../harness/explicit-action.js";
+import { createRefreshStyleGuideTool } from "../harness/tools/longform-production.js";
+import { syncWorkSourceArtifacts } from "../harness/source-sync.js";
 import { ArchitectAgent, type ArchitectOutput } from "../agents/architect.js";
 import type { BookConfig } from "../models/book.js";
 import { BookRulesSchema } from "../models/book-rules.js";
@@ -12,7 +15,7 @@ import { pickReviseMode, readStoredChapterContent } from "../pipeline/revise-mod
 import { StateManager } from "../state/manager.js";
 import { chapterReviewContentHash } from "../utils/chapter-review-hash.js";
 import { gateAssertions, gateTest, markedGateTest } from "./helpers/gate.js";
-import { BOOK_ID, gateRunner, seedBookAtChapter3, startModelStub, type ModelStub, type StubRequest } from "./helpers/state-flag-book.js";
+import { BOOK_ID, CHAPTER_BODIES, gateRunner, seedBookAtChapter3, startModelStub, type ModelStub, type StubRequest } from "./helpers/state-flag-book.js";
 
 const HEADINGS = ["Narrator", "Register", "Voices", "Rhythm", "Callbacks", "Self-check", "Exemplars"];
 const OUTLINE_LINE = "Copy these seven section headings verbatim, in English, whatever language the book is written in.";
@@ -175,6 +178,87 @@ describe("style-guide gate, G-2", () => {
   gateTest("G-2: only the style-guide call carries the outline", () => {
     const observed = { others: stub.requests.filter((r) => r.tool !== "text" && textOf(r).includes(OUTLINE_LINE)).map((r) => r.kind) };
     gateAssertions(() => expect(observed).toEqual({ others: [] }));
+  });
+});
+
+async function caught(task: () => Promise<unknown>): Promise<{ message: string }> {
+  try {
+    await task();
+    return { message: "" };
+  } catch (error) {
+    return { message: error instanceof Error ? error.message : String(error) };
+  }
+}
+
+describe("style-guide gate, G-3", () => {
+  const OLD_GUIDE = "# Old\n\nOLD-GUIDE-MARKER Plain words.\n";
+  const GUIDE_BAD = GUIDE_OK.replace("> The keeper trimmed the wick.", "> The lighthouse sang to the moon.");
+  const GUIDE_CURLY = GUIDE_OK.replace("> The keeper trimmed the wick.", '> The keeper said, "Trim it-now."');
+
+  interface Run { guideAfter: string; guideAfterBytes: Buffer; guideBeforeBytes: Buffer; backups: string[]; req: string; message: string }
+  async function run(replies: string[], curly = false): Promise<Run> {
+    const stub = await newStub();
+    const root = await tempRoot();
+    const { bookDir } = await seedBookAtChapter3(root, { styleGuide: OLD_GUIDE });
+    if (curly) {
+      const file = (await readdir(join(bookDir, "chapters"))).find((f) => f.startsWith("0002") && f.endsWith(".md"))!;
+      await writeFile(join(bookDir, "chapters", file), "# Chapter 2: Watch 2\n\nThe keeper said, \u201CTrim it\u2014now.\u201D\n");
+      await syncWorkSourceArtifacts({ projectRoot: root, workId: BOOK_ID, accept: true });
+    }
+    const guidePath = join(bookDir, "story", "style_guide.md");
+    const guideBeforeBytes = await readFile(guidePath);
+    stub.scriptText(replies);
+    const result = await caught(() => executeExplicitCapabilityTool({
+      projectRoot: root,
+      binding: { capabilityId: "longform", actionId: "refresh_style_guide", profileId: "longform-novel", risk: "recoverable-write" },
+      tool: createRefreshStyleGuideTool(gateRunner(root, stub), BOOK_ID),
+      workId: BOOK_ID,
+      parameters: { chapters: [1, 2, 3] },
+    }));
+    const backupDir = join(root, ".inkos", "style-guide-backups", BOOK_ID);
+    const names = await readdir(backupDir).catch(() => [] as string[]);
+    const backups = await Promise.all(names.sort().map((name) => readFile(join(backupDir, name), "utf8")));
+    const guideAfterBytes = await readFile(guidePath).catch(() => Buffer.alloc(0));
+    const req = stub.requests.filter((r) => r.tool === "text").map(textOf).join("\n");
+    return { guideAfter: guideAfterBytes.toString("utf8"), guideAfterBytes, guideBeforeBytes, backups, req, message: result.message };
+  }
+
+  let a: Run;
+  let a2: Run;
+  let b: Run;
+  beforeAll(async () => {
+    a = await run([GUIDE_OK]);
+    a2 = await run([GUIDE_CURLY], true);
+    b = await run([GUIDE_BAD, GUIDE_BAD]);
+  }, 60_000);
+
+  gateTest("G-3a: the new guide is saved", () => {
+    const observed = { saved: a.guideAfter.trim() };
+    gateAssertions(() => expect(observed).toEqual({ saved: GUIDE_OK.trim() }));
+  });
+  gateTest("G-3a: the backup holds the old guide", () => {
+    const observed = { backups: a.backups.map((x) => x.includes("OLD-GUIDE-MARKER")) };
+    gateAssertions(() => expect(observed).toEqual({ backups: [true] }));
+  });
+  gateTest("G-3a: the request held chapters 1-3", () => {
+    const observed = { chapters: CHAPTER_BODIES.map((t) => a.req.includes(t)) };
+    gateAssertions(() => expect(observed).toEqual({ chapters: [true, true, true] }));
+  });
+  gateTest("G-3a: the request held the old guide", () => {
+    const observed = { old: a.req.includes("OLD-GUIDE-MARKER") };
+    gateAssertions(() => expect(observed).toEqual({ old: true }));
+  });
+  gateTest("G-3a2: a normalised quote saves the guide", () => {
+    const observed = { saved: a2.guideAfter.includes('> The keeper said, "Trim it-now."') };
+    gateAssertions(() => expect(observed).toEqual({ saved: true }));
+  });
+  gateTest("G-3b: an unquoted exemplar fails", () => {
+    const observed = { unquoted: b.message.includes("STYLE_GUIDE_EXEMPLAR_UNQUOTED") };
+    gateAssertions(() => expect(observed).toEqual({ unquoted: true }));
+  });
+  gateTest("G-3b: the guide is unchanged", () => {
+    const observed = { same: b.guideAfterBytes.equals(b.guideBeforeBytes) };
+    gateAssertions(() => expect(observed).toEqual({ same: true }));
   });
 });
 

@@ -100,13 +100,13 @@ Literals written out in `packages/core/src/__tests__/style-guide-gate.flow.test.
     - `G-3b: the guide is unchanged`: `{ same: guideAfterBytes.equals(guideBeforeBytes) }` equals `{ same: true }`
   - (c): `packages/cli/src/__tests__/style-refresh.test.ts`, written by wave 2.
 - Fails today with:
-  - `G-3a: the new guide is saved`: written by Task 4.
-  - `G-3a: the backup holds the old guide`: written by Task 4.
-  - `G-3a: the request held chapters 1-3`: written by Task 4.
-  - `G-3a: the request held the old guide`: written by Task 4.
-  - `G-3a2: a normalised quote saves the guide`: written by Task 4.
-  - `G-3b: an unquoted exemplar fails`: written by Task 4.
-  - `G-3b: the guide is unchanged`: written by Task 4.
+  - `G-3a: the new guide is saved`: holds today (graduated in Task 4; was received `{ saved: "# Old\n\nOLD-GUIDE-MARKER Plain words." }`; violation: `refreshStyleGuide` throwing `not built` as its first line)
+  - `G-3a: the backup holds the old guide`: holds today (graduated in Task 4; was received `{ backups: [] }`; violation: `refreshStyleGuide` throwing `not built` as its first line)
+  - `G-3a: the request held chapters 1-3`: holds today (graduated in Task 4; was received `{ chapters: [false, false, false] }`; violation: `refreshStyleGuide` throwing `not built` as its first line)
+  - `G-3a: the request held the old guide`: holds today (graduated in Task 4; was received `{ old: false }`; violation: `refreshStyleGuide` throwing `not built` as its first line)
+  - `G-3a2: a normalised quote saves the guide`: holds today (graduated in Task 4; was received `{ saved: false }`; violation: `refreshStyleGuide` throwing `not built` as its first line)
+  - `G-3b: an unquoted exemplar fails`: holds today (graduated in Task 4; was received `{ unquoted: false }`; violation: `refreshStyleGuide` throwing `not built` as its first line)
+  - `G-3b: the guide is unchanged`: holds today (unmarked; verified red with the quote check skipped)
   - (c): written by wave 2.
 - Planted violation: skipping the quote check makes (b) replace the guide (`G-3b: the guide is unchanged` fails); skipping the normalisation makes (a2) fail.
 - Differs from the spec wording: no.
@@ -267,15 +267,15 @@ Checked 2026-12-11 on `ea941ca` (= `e4550c2` plus the spec):
   - `createRefreshStyleGuideTool(pipeline: PipelineRunner, activeBookId: string, options?: LongformToolOptions): AgentTool<typeof RefreshStyleGuideParams>`; name `refresh_style_guide`, label `Refresh style guide`; `RefreshStyleGuideParams = Type.Object({ chapters: Type.Array(Type.Integer({ minimum: 1 }), { minItems: 1 }) })`; details `{ kind: "style_guide_refreshed", workId, bookId, chapters, guidePath: "story/style_guide.md", backupPath?: string, guideLength: number }`. Exported where `createGenerateStyleGuideTool` is.
   - Error codes: `STYLE_GUIDE_CHAPTERS_TOO_MANY` (more than 8 distinct numbers, checked first), `STYLE_GUIDE_CHAPTERS_MISSING` (message lists the missing numbers).
 
-- [ ] Add `refreshStyleGuide` and `createRefreshStyleGuideTool` with these signatures and a body that throws `Error("not built")`, so the gate's setup can run.
-- [ ] Spec G-3 (a), (a2), (b) (quoted under "Goal gate", G-3). Write the seven G-3 gate tests as listed: `G-3b: the guide is unchanged` with `gateTest`, the other six with `markedGateTest`. Run the gate file; expect PASS with the six red inside their zones; record their lines under "Fails today with". Planted violation for the unmarked one comes after the implementation (next steps).
-- [ ] Write the failing tests in `style-guide-refresh.test.ts` (seeded book, stub): no current guide → saved, `backupPath` undefined, no backup directory; 9 chapters → rejects `STYLE_GUIDE_CHAPTERS_TOO_MANY` with no `text` request; `[2, 9]` → rejects `STYLE_GUIDE_CHAPTERS_MISSING`, message names `9`, no `text` request; over cap → saved and one warning with the count; `generateStyleGuide` on a book with a guide → one backup holding the old guide, then the new guide saved.
-- [ ] Run `env -u HTTPS_PROXY -u https_proxy -u HTTP_PROXY -u http_proxy pnpm --filter @actalk/inkos-core exec vitest run src/__tests__/style-guide-refresh.test.ts`; expect FAIL with `not built`.
-- [ ] Implement `refreshStyleGuide`: check the count (distinct, sorted), then the numbers against `loadChapterIndex`; chapters text = `## Chapter <n>\n\n<readStoredChapterContent(bookDir, n)>` joined `\n\n`; `currentGuide` = `story/style_guide.md` (missing or blank → undefined); `composeStyleGuide({ … source: { kind: "chapters", chapters, currentGuide } })` with the runner's client, model, `book.language`, `currentActivatedSkills("style-guide")` and signal; over cap → the same warning as Task 3; then `backupStyleGuide`, then write through `syncWorkSourceArtifacts` exactly as `generateStyleGuide` does. Nothing is written or backed up when compose throws.
-- [ ] Implement the tool (as `createGenerateStyleGuideTool`, calling `pipeline.refreshStyleGuide(bookId, params.chapters)` inside `runPipeline`), and call `backupStyleGuide(bookId)` in `generateStyleGuide` right before its write (D-14; its output is otherwise unchanged).
-- [ ] Run the refresh tests and the gate file; expect PASS and the six marked G-3 tests XPASS. Graduate them (remove the marker only). Planted violations: skip the quote check → `G-3b: the guide is unchanged` fails; skip the normalisation → `G-3a2` fails. Revert both.
-- [ ] Run `pnpm check`; expect PASS.
-- [ ] Commit `feat: style guide refresh from named chapters, backups before every replace`.
+- [x] Add `refreshStyleGuide` and `createRefreshStyleGuideTool` with these signatures and a body that throws `Error("not built")`, so the gate's setup can run.
+- [x] Spec G-3 (a), (a2), (b) (quoted under "Goal gate", G-3). Write the seven G-3 gate tests as listed: `G-3b: the guide is unchanged` with `gateTest`, the other six with `markedGateTest`. Run the gate file; expect PASS with the six red inside their zones; record their lines under "Fails today with". Planted violation for the unmarked one comes after the implementation (next steps).
+- [x] Write the failing tests in `style-guide-refresh.test.ts` (seeded book, stub): no current guide → saved, `backupPath` undefined, no backup directory; 9 chapters → rejects `STYLE_GUIDE_CHAPTERS_TOO_MANY` with no `text` request; `[2, 9]` → rejects `STYLE_GUIDE_CHAPTERS_MISSING`, message names `9`, no `text` request; over cap → saved and one warning with the count; `generateStyleGuide` on a book with a guide → one backup holding the old guide, then the new guide saved.
+- [x] Run `env -u HTTPS_PROXY -u https_proxy -u HTTP_PROXY -u http_proxy pnpm --filter @actalk/inkos-core exec vitest run src/__tests__/style-guide-refresh.test.ts`; expect FAIL with `not built`.
+- [x] Implement `refreshStyleGuide`: check the count (distinct, sorted), then the numbers against `loadChapterIndex`; chapters text = `## Chapter <n>\n\n<readStoredChapterContent(bookDir, n)>` joined `\n\n`; `currentGuide` = `story/style_guide.md` (missing or blank → undefined); `composeStyleGuide({ … source: { kind: "chapters", chapters, currentGuide } })` with the runner's client, model, `book.language`, `currentActivatedSkills("style-guide")` and signal; over cap → the same warning as Task 3; then `backupStyleGuide`, then write through `syncWorkSourceArtifacts` exactly as `generateStyleGuide` does. Nothing is written or backed up when compose throws.
+- [x] Implement the tool (as `createGenerateStyleGuideTool`, calling `pipeline.refreshStyleGuide(bookId, params.chapters)` inside `runPipeline`), and call `backupStyleGuide(bookId)` in `generateStyleGuide` right before its write (D-14; its output is otherwise unchanged).
+- [x] Run the refresh tests and the gate file; expect PASS and the six marked G-3 tests XPASS. Graduate them (remove the marker only). Planted violations: skip the quote check → `G-3b: the guide is unchanged` fails; skip the normalisation → `G-3a2` fails. Revert both.
+- [x] Run `pnpm check`; expect PASS.
+- [x] Commit `feat: style guide refresh from named chapters, backups before every replace`.
 
 ## Later waves
 

@@ -669,6 +669,15 @@ export class PipelineRunner {
     return sections.join("\n\n");
   }
 
+  private warnStyleGuideOverCap(language: "zh" | "en", guide: string): void {
+    const cap = STYLE_GUIDE_CAP[resolveLengthCountingMode(language)];
+    const size = countChapterLength(guide, resolveLengthCountingMode(language));
+    this.logWarn(language, {
+      zh: `文风指南 ${size} 字，超过 ${cap} 字上限，仍已保存。`,
+      en: `style guide is ${size} words, over the ${cap}-word cap; saved anyway.`,
+    });
+  }
+
   private async composeFoundationStyleGuide(book: BookConfig, storyDir: string): Promise<string | undefined> {
     const language = book.language === "en" ? "en" : "zh";
     try {
@@ -681,14 +690,7 @@ export class PipelineRunner {
         signal: this.currentAbortSignal(),
         source: { kind: "foundation", foundation: await this.styleGuideFoundationText(storyDir) },
       });
-      if (result.overCap) {
-        const cap = STYLE_GUIDE_CAP[resolveLengthCountingMode(language)];
-        const size = countChapterLength(result.guide, resolveLengthCountingMode(language));
-        this.logWarn(language, {
-          zh: `文风指南 ${size} 字，超过 ${cap} 字上限，仍已保存。`,
-          en: `style guide is ${size} words, over the ${cap}-word cap; saved anyway.`,
-        });
-      }
+      if (result.overCap) this.warnStyleGuideOverCap(language, result.guide);
       return result.guide;
     } catch (error) {
       const code = typeof error === "object" && error !== null && "code" in error ? (error as { code: unknown }).code : undefined;
@@ -1777,6 +1779,52 @@ export class PipelineRunner {
   // Import operations (style imitation + canon for spinoff)
   // ---------------------------------------------------------------------------
 
+  /** Rewrite the guide from the text of the named chapters; the old guide is backed up first. */
+  async refreshStyleGuide(bookId: string, chapters: ReadonlyArray<number>): Promise<{ guide: string; backupPath?: string }> {
+    const numbers = [...new Set(chapters)].sort((x, y) => x - y);
+    if (numbers.length > 8) {
+      throw Object.assign(new Error(`STYLE_GUIDE_CHAPTERS_TOO_MANY: name at most 8 chapters, got ${numbers.length}.`), { code: "STYLE_GUIDE_CHAPTERS_TOO_MANY" });
+    }
+    const known = new Set((await this.state.loadChapterIndex(bookId)).map((c) => c.number));
+    const missing = numbers.filter((n) => !known.has(n));
+    if (missing.length > 0) {
+      throw Object.assign(new Error(`STYLE_GUIDE_CHAPTERS_MISSING: no such chapters: ${missing.join(", ")}.`), { code: "STYLE_GUIDE_CHAPTERS_MISSING" });
+    }
+    const bookDir = this.state.bookDir(bookId);
+    const book = await this.state.loadBookConfig(bookId);
+    const text = (await Promise.all(numbers.map(async (n) => `## Chapter ${n}\n\n${await readStoredChapterContent(bookDir, n)}`))).join("\n\n");
+    const current = (await readFile(join(bookDir, "story", "style_guide.md"), "utf-8").catch(() => "")).trim();
+    const result = await composeStyleGuide({
+      client: this.config.client,
+      model: this.config.model,
+      projectRoot: this.config.projectRoot,
+      language: book.language,
+      activeSkills: this.currentActivatedSkills("style-guide"),
+      signal: this.currentAbortSignal(),
+      source: { kind: "chapters", chapters: text, ...(current ? { currentGuide: current } : {}) },
+    });
+    if (result.overCap) this.warnStyleGuideOverCap(book.language === "en" ? "en" : "zh", result.guide);
+    const backupPath = await this.backupStyleGuide(bookId);
+    await this.writeStyleGuide(bookId, result.guide);
+    return { guide: result.guide, ...(backupPath ? { backupPath } : {}) };
+  }
+
+  private async writeStyleGuide(bookId: string, guide: string): Promise<void> {
+    await syncWorkSourceArtifacts({projectRoot:this.config.projectRoot,workId:bookId,accept:true,
+      writes:[{relativePath:join("works",bookId,"source/story/style_guide.md"),content:guide}]});
+  }
+
+  /** Copy the current guide to `.inkos/style-guide-backups/<bookId>/<timestamp>.md`; undefined when there is none. */
+  private async backupStyleGuide(bookId: string): Promise<string | undefined> {
+    const old = await readFile(join(this.state.bookDir(bookId), "story", "style_guide.md"), "utf-8").catch(() => undefined);
+    if (old === undefined) return undefined;
+    const dir = join(this.config.projectRoot, ".inkos", "style-guide-backups", bookId);
+    await mkdir(dir, { recursive: true });
+    const path = join(dir, `${new Date().toISOString().replace(/[:.]/g, "-")}.md`);
+    await writeFile(path, old, "utf-8");
+    return path;
+  }
+
   async generateStyleGuide(bookId: string, referenceText: string, sourceName?: string): Promise<string> {
     const sample = referenceText.trim();
     if (!sample) throw new Error("Reference text is required for style extraction.");
@@ -1796,8 +1844,8 @@ export class PipelineRunner {
       activeSkills: this.currentActivatedSkills("style-guide"),
       signal: this.currentAbortSignal(),
     });
-    await syncWorkSourceArtifacts({projectRoot:this.config.projectRoot,workId:bookId,accept:true,
-      writes:[{relativePath:join("works",bookId,"source/story/style_guide.md"),content:guide}]});
+    await this.backupStyleGuide(bookId);
+    await this.writeStyleGuide(bookId, guide);
     return guide;
   }
 
