@@ -1,3 +1,5 @@
+import { createServer } from "node:http";
+import { once } from "node:events";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -6,6 +8,8 @@ import { loadProseLanguageName, prepareWorkerMessages } from "../agents/base.js"
 import { BookConfigSchema } from "../models/book.js";
 import { createWorkManifest, saveWorkManifest } from "../harness/work-store.js";
 import { StateManager } from "../state/manager.js";
+import { StateValidatorAgent } from "../agents/state-validator.js";
+import { createLLMClient } from "../llm/provider.js";
 import type { LLMClient, LLMMessage } from "../llm/provider.js";
 import {
   outputLanguageDirective, proseLanguageName, proseLanguageScriptSupported, targetLanguageName,
@@ -113,4 +117,56 @@ describe("prose language in the worker messages", () => {
     expect(work).toBeDefined();
     expect(work!.content).not.toContain("proseLanguage");
   });
+});
+
+describe("prose language in the state validator", () => {
+  let root: string;
+  beforeEach(async () => { root = await mkdtemp(join(tmpdir(), "inkos-prose-validator-")); });
+  afterEach(async () => { await rm(root, { recursive: true, force: true }); });
+
+  it("the state validator answers in the book's language", async () => {
+    const state = new StateManager(root);
+    for (const [id, extra] of [["de-book", { proseLanguage: "de" }], ["en-book", {}]] as const) {
+      const dir = state.bookDir(id);
+      await mkdir(dir, { recursive: true });
+      await writeFile(join(dir, "book.json"), JSON.stringify(bookJson(id, extra)), "utf-8");
+    }
+    const requests: Array<{ messages: Array<{ role: string; content: string }> }> = [];
+    const server = createServer(async (req, res) => {
+      const chunks: Buffer[] = [];
+      for await (const c of req) chunks.push(Buffer.from(c));
+      const body = JSON.parse(Buffer.concat(chunks).toString());
+      requests.push(body);
+      const name = body.tools[0].function.name;
+      const args = name === "submit_state_validation" && body.tools[0].function.parameters.properties.correctionIds
+        ? { correctionIds: [], observations: "" }
+        : { reconciliationRequired: false, reportMarkdown: "" };
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ choices: [{ finish_reason: "tool_calls", message: { tool_calls: [{ id: `call-${requests.length}`, type: "function", function: { name, arguments: JSON.stringify(args) } }] } }] }));
+    });
+    server.listen(0, "127.0.0.1");
+    await once(server, "listening");
+    try {
+      const client = createLLMClient({ service: "custom", provider: "openai", configSource: "studio", model: "fixture", apiKey: "fixture", baseUrl: `http://127.0.0.1:${(server.address() as { port: number }).port}/v1`, apiFormat: "chat", stream: false, thinkingBudget: 0 });
+      const snapshot = {
+        currentState: { chapter: 1, facts: [] },
+        hooks: { hooks: [] },
+      } as never;
+      const system = (i: number) => requests[i]!.messages.filter((m) => m.role === "system").map((m) => m.content).join("\n\n");
+      for (const [bookId, sentence, other] of [["de-book", "Respond in German.", "Respond in English."], ["en-book", "Respond in English.", "Respond in German."]] as const) {
+        const agent = new StateValidatorAgent({ client, model: "fixture", projectRoot: root, bookId });
+        const before = requests.length;
+        await agent.validate("Mara waits.", 1, "state", "state", "hooks", "hooks", "en", { storyFrame: "frame" });
+        await agent.validate("Mara waits.", 1, "state", "state", "hooks", "hooks", "en", { projection: { previous: snapshot, proposed: snapshot } });
+        expect(requests.length - before).toBe(2);
+        for (const i of [before, before + 1]) {
+          expect(system(i)).toContain(sentence);
+          expect(system(i)).not.toContain(other);
+        }
+      }
+    } finally {
+      server.closeAllConnections();
+      await new Promise<void>((resolve, reject) => server.close((error) => (error ? reject(error) : resolve())));
+    }
+  }, 15000);
 });

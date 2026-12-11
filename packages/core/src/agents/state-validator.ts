@@ -1,5 +1,5 @@
 import { RecordedInputs } from "../agent/recorded-inputs.js";
-import { BaseAgent } from "./base.js";
+import { BaseAgent, loadProseLanguageName } from "./base.js";
 import { type Static } from "@sinclair/typebox";
 import { StateCorrectionToolSchema, StateValidationToolSchema, StateProjectionReviewToolSchema } from "./state-validation-tool.js";
 import type { Observation } from "../models/observation.js";
@@ -56,7 +56,7 @@ export class StateValidatorAgent extends BaseAgent {
     // Equality with the baseline is not evidence of factual correctness.
     if (authorityContext?.projection) return this.validateProjection(chapterContent,language,authorityContext);
     const langInstruction = language === "en"
-      ? "Respond in English."
+      ? `Respond in ${(await loadProseLanguageName(this.ctx)) ?? "English"}.`
       : "用中文回答。";
 
     const systemPrompt = `Validate only whether the proposed state card and hooks accurately represent the current chapter and supplied factual authority. ${langInstruction}
@@ -147,7 +147,7 @@ ${chapterContent}`;
       return {correctionId,sourceRefs};
     };
     const {result}=await this.submitStructured([
-      {role:'system',content:`Validate the proposed factual projection, not story craft. Each target has an exact proposed record (after) and its corresponding baseline (before), if any. Historical state facts remain stored with validUntilChapter; their absence from the active-state display does not mean they were deleted. Baseline facts are established context and do not need to be repeated in this chapter. Check the proposed records against this chapter, including any updates it requires but the proposal omitted. A correction must name the actual affected proposed record and cite source evidence. Compatible paraphrases, internal identifier naming and desired future plot events do not require correction. Do not assume an intention has already happened or been communicated. If earlier source text is unavailable, do not claim it lacks an established fact. Source contradictions or uncertainty that cannot be repaired in the projection go in observations. Record each necessary correction with record_state_correction. Read back the resolved chapter passages and finish with the receipt numbers to keep. Omit withdrawn corrections. Return an empty selection when all proposed facts are accurate. ${language==='en'?'Respond in English.':'用中文回答。'}`},
+      {role:'system',content:`Validate the proposed factual projection, not story craft. Each target has an exact proposed record (after) and its corresponding baseline (before), if any. Historical state facts remain stored with validUntilChapter; their absence from the active-state display does not mean they were deleted. Baseline facts are established context and do not need to be repeated in this chapter. Check the proposed records against this chapter, including any updates it requires but the proposal omitted. A correction must name the actual affected proposed record and cite source evidence. Compatible paraphrases, internal identifier naming and desired future plot events do not require correction. Do not assume an intention has already happened or been communicated. If earlier source text is unavailable, do not claim it lacks an established fact. Source contradictions or uncertainty that cannot be repaired in the projection go in observations. Record each necessary correction with record_state_correction. Read back the resolved chapter passages and finish with the receipt numbers to keep. Omit withdrawn corrections. Return an empty selection when all proposed facts are accurate. ${language==='en'?`Respond in ${(await loadProseLanguageName(this.ctx))??'English'}.`:'用中文回答。'}`},
       {role:'user',content:JSON.stringify({chapter:proposed.currentState.chapter,targets,
         sources:[...sources].map(([sourceId,text])=>({sourceId,numberedLines:numberReviewSource(text)})),
       })},

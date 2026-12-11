@@ -560,7 +560,7 @@ describe("german prose goal gate, G-1", () => {
     gateAssertions(() => expect(observed).toEqual({ steps: true, missing: 0 }));
   });
 
-  markedGateTest("G-1: no German step mentions English", () => {
+  gateTest("G-1: no German step mentions English", () => {
     const observed = {
       steps: log.length >= 1,
       english: log.flatMap((i, n) => [sys(i), ...i.stdinLines.map((l) => JSON.stringify(l))]
