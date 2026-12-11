@@ -375,7 +375,7 @@ none: wave 2 is the last wave.
 
 ## Blocks
 
-<!-- harness-check: plan ok 700636eb spec 3a2ac58d 2026-12-11 -->
+<!-- harness-check: plan ok ac270446 spec 3a2ac58d 2026-12-11 -->
 
 ## Build notes (for the final report)
 
@@ -387,7 +387,7 @@ none: wave 2 is the last wave.
 
 - Task 11: G-3c "fails with the code" graduated; planted violation: the `style refresh` command unregistered. The unmarked "makes no model call" verified red with a model call made before the chapter check (`{ calls: 1 }`).
 
-- Deviation, Task 12: the new `## Prose voice` section of `foundation-design.md` reaches every English longform system prompt that loads `inkos-long-writing` references, so the German gate fixture gained exactly that section in 3 entries plus the reference's range header (`0-2156` → `0-2449`); word-diff checked: pure addition. Fixture is not in Task 12's Files line (same pattern as Tasks 8 and 9).
+- Deviation, Task 12: the new `## Prose voice` section of `foundation-design.md` reaches every English longform system prompt that loads `inkos-long-writing` references, so the German gate fixture gained exactly that section in 3 entries plus the reference's range header (`0-2156` → `0-2449`); word-diff checked: pure addition. Fixture is not in Task 12's Files line (as in Tasks 8 and 9).
 - D-16 copy command (run sheet step 2): `Copy-Item <inkos checkout>\packages\cli\assets\skills\inkos\SKILL.md <book project>\.claude\skills\inkos\SKILL.md -Force`
 
 ## Result
