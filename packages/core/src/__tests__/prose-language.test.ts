@@ -1,0 +1,116 @@
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { loadProseLanguageName, prepareWorkerMessages } from "../agents/base.js";
+import { BookConfigSchema } from "../models/book.js";
+import { createWorkManifest, saveWorkManifest } from "../harness/work-store.js";
+import { StateManager } from "../state/manager.js";
+import type { LLMClient, LLMMessage } from "../llm/provider.js";
+import {
+  outputLanguageDirective, proseLanguageName, proseLanguageScriptSupported, targetLanguageName,
+} from "../utils/prose-language.js";
+
+const DIRECTIVE_DE = "Output language: write all prose, names, titles, notes, summaries, findings and every other text you produce in German. Quote supplied text exactly as written; never translate a quotation. Keep supplied ids, codes, keys, subjects, predicates, tool names and field names exactly as given, and keep section headings, markers and delimiters that the requested output format specifies exactly as specified.";
+
+const NOW = "2026-01-01T00:00:00.000Z";
+
+function bookJson(id: string, extra: Record<string, unknown>): Record<string, unknown> {
+  return {
+    id, title: "T", genre: "other", platform: "other", status: "active", targetChapters: 3,
+    chapterWordCount: 300, language: "en", createdAt: NOW, updatedAt: NOW, ...extra,
+  };
+}
+
+describe("prose language module", () => {
+  it("outputLanguageDirective(German) is the directive text", () => {
+    expect(outputLanguageDirective("German")).toBe(DIRECTIVE_DE);
+  });
+
+  it("proseLanguageName names valid codes", () => {
+    expect(proseLanguageName("de")).toBe("German");
+    expect(proseLanguageName("xx-nonsense!")).toBeUndefined();
+  });
+
+  it("proseLanguageScriptSupported refuses scripts without word spacing", () => {
+    for (const code of ["de", "fr", "ru"]) expect(proseLanguageScriptSupported(code)).toBe(true);
+    for (const code of ["zh", "zh-TW", "ja", "ko", "th"]) expect(proseLanguageScriptSupported(code)).toBe(false);
+  });
+
+  it("targetLanguageName follows the book", () => {
+    expect(targetLanguageName({ language: "en" })).toBe("English");
+    expect(targetLanguageName({ language: "zh" })).toBe("Chinese");
+    expect(targetLanguageName({ language: "en", proseLanguage: "de" })).toBe("German");
+    expect(() => targetLanguageName({ language: "en", proseLanguage: "xx" })).toThrow("Unknown prose language code xx in book.json");
+  });
+});
+
+describe("prose language in the worker messages", () => {
+  let root: string;
+  beforeEach(async () => { root = await mkdtemp(join(tmpdir(), "inkos-prose-language-")); });
+  afterEach(async () => { await rm(root, { recursive: true, force: true }); });
+
+  async function writeBook(id: string, extra: Record<string, unknown>): Promise<void> {
+    const dir = new StateManager(root).bookDir(id);
+    await mkdir(dir, { recursive: true });
+    await writeFile(join(dir, "book.json"), JSON.stringify(bookJson(id, extra)), "utf-8");
+  }
+
+  it("loadProseLanguageName reads book.json", async () => {
+    await writeBook("de-book", { proseLanguage: "de" });
+    await writeBook("zh-de", { language: "zh", proseLanguage: "de" });
+    await writeBook("en-book", {});
+    expect(await loadProseLanguageName({ projectRoot: root })).toBeUndefined();
+    expect(await loadProseLanguageName({ projectRoot: root, bookId: "missing" })).toBeUndefined();
+    expect(await loadProseLanguageName({ projectRoot: root, bookId: "en-book" })).toBeUndefined();
+    expect(await loadProseLanguageName({ projectRoot: root, bookId: "de-book" })).toBe("German");
+    await expect(loadProseLanguageName({ projectRoot: root, bookId: "zh-de" })).rejects.toThrow("prose language needs an English-based book");
+  });
+
+  it("BookConfigSchema.strip keeps proseLanguage", () => {
+    const parsed = BookConfigSchema.strip().parse(bookJson("b", { proseLanguage: "de" }));
+    expect(parsed.proseLanguage).toBe("de");
+  });
+
+  const plain = { defaults: { maxTokens: 1024 } } as unknown as LLMClient;
+  const windowed = { defaults: { maxTokens: 1024 }, _piModel: { contextWindow: 200_000 } } as unknown as LLMClient;
+  const sysA: LLMMessage = { role: "system", content: "A" };
+  const sysB: LLMMessage = { role: "system", content: "B" };
+  const user: LLMMessage = { role: "user", content: "U" };
+  const directive: LLMMessage = { role: "system", content: DIRECTIVE_DE };
+
+  for (const [label, client] of [["no window", plain], ["window", windowed]] as const) {
+    it(`inserts the directive after the leading system messages (${label})`, async () => {
+      await writeBook("de-book", { proseLanguage: "de" });
+      const context = { client, projectRoot: root, bookId: "de-book" };
+      const withSystems = await prepareWorkerMessages(context, [sysA, sysB, user], undefined, "worker", false);
+      expect(withSystems.map((m) => m.content)).toEqual(["A", "B", DIRECTIVE_DE, "U"]);
+      const userOnly = await prepareWorkerMessages(context, [user], undefined, "worker", false);
+      expect(userOnly).toEqual([directive, user]);
+    });
+
+    it(`leaves zh books and missing book.json unchanged (${label})`, async () => {
+      await writeBook("zh-book", { language: "zh" });
+      const input = [sysA, user];
+      const base = await prepareWorkerMessages({ client, projectRoot: root }, input, undefined, "worker", false);
+      expect(await prepareWorkerMessages({ client, projectRoot: root, bookId: "zh-book" }, input, undefined, "worker", false)).toEqual(base);
+      expect(await prepareWorkerMessages({ client, projectRoot: root, bookId: "missing" }, input, undefined, "worker", false)).toEqual(base);
+    });
+  }
+
+  it("the current-work fragment names the prose language", async () => {
+    await writeBook("de-book", { proseLanguage: "de" });
+    await writeBook("en-book", {});
+    for (const id of ["de-book", "en-book"]) {
+      await saveWorkManifest(root, createWorkManifest({ id, title: "T", profileId: "longform-novel", language: "en" }));
+    }
+    // The work fragment is part of the recipe only with professional guidance on.
+    const de = await prepareWorkerMessages({ client: windowed, projectRoot: root, bookId: "de-book" }, [user]);
+    const en = await prepareWorkerMessages({ client: windowed, projectRoot: root, bookId: "en-book" }, [user]);
+    expect(de.some((m) => m.content.includes('"language":"en","proseLanguage":"de"'))).toBe(true);
+    expect(de.filter((m) => m.content === DIRECTIVE_DE)).toHaveLength(1);
+    const work = en.find((m) => m.content.includes('"workId":"en-book"'));
+    expect(work).toBeDefined();
+    expect(work!.content).not.toContain("proseLanguage");
+  });
+});

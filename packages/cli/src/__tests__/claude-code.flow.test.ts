@@ -15,7 +15,7 @@ import {
   createWorkManifest,
   saveWorkManifest,
 } from "@actalk/inkos-core";
-import { gateAssertions, gateTest } from "./helpers/gate.js";
+import { gateAssertions, gateTest, markedGateTest } from "./helpers/gate.js";
 import { argValue, installFakeClaude, readFakeLog, type FakeInvocation, type FakeScriptEntry } from "./helpers/fake-claude.js";
 
 const testDir = dirname(fileURLToPath(import.meta.url));
@@ -60,7 +60,7 @@ async function startTripwire(dir: string): Promise<{ child: ChildProcess; port: 
   return { child, port, requests };
 }
 
-async function setupGateBook(root: string): Promise<void> {
+async function setupGateBook(root: string, book: { proseLanguage?: string } = {}): Promise<void> {
   const id = "gate";
   const state = new StateManager(root);
   const bookDir = state.bookDir(id);
@@ -68,7 +68,7 @@ async function setupGateBook(root: string): Promise<void> {
   await saveWorkManifest(root, createWorkManifest({ id, title: "Gate", profileId: "longform-novel", language: "en" }));
   await state.saveBookConfig(id, {
     id, title: "Gate", genre: "general", platform: "other", status: "active", targetChapters: 1,
-    chapterWordCount: 20, minChapterLength: 1, maxChapterLength: 30, language: "en", createdAt: now, updatedAt: now,
+    chapterWordCount: 20, minChapterLength: 1, maxChapterLength: 30, language: "en", ...book, createdAt: now, updatedAt: now,
   });
   await mkdir(join(bookDir, "story/outline"), { recursive: true });
   const files: Record<string, string> = {
@@ -83,7 +83,7 @@ async function setupGateBook(root: string): Promise<void> {
   await state.snapshotState(id, 0);
 }
 
-async function setupGateProject(script: FakeScriptEntry[] = []): Promise<GateProject> {
+async function setupGateProject(script: FakeScriptEntry[] = [], book: { proseLanguage?: string } = {}): Promise<GateProject> {
   const base = await mkdtemp(join(tmpdir(), "inkos-claude-code-gate-"));
   const root = join(base, "project");
   const home = join(base, "home");
@@ -110,7 +110,7 @@ async function setupGateProject(script: FakeScriptEntry[] = []): Promise<GatePro
 
   const init = run(["init"]);
   if (init.code !== 0) throw new Error(`inkos init failed: ${init.stderr || init.stdout}`);
-  await setupGateBook(root);
+  await setupGateBook(root, book);
 
   return {
     root, env, logPath: fake.logPath, tripwireRequests: tripwire.requests, run,
@@ -515,5 +515,63 @@ describe("doctor on a claude-code project", () => {
 
   it("sends nothing to the HTTP endpoint", () => {
     expect(project.tripwireRequests()).toEqual([]);
+  });
+});
+
+const DIRECTIVE_DE = "Output language: write all prose, names, titles, notes, summaries, findings and every other text you produce in German. Quote supplied text exactly as written; never translate a quotation. Keep supplied ids, codes, keys, subjects, predicates, tool names and field names exactly as given, and keep section headings, markers and delimiters that the requested output format specifies exactly as specified.";
+
+describe("german prose goal gate, G-1", () => {
+  let german: GateProject;
+  let english: GateProject;
+  let log: FakeInvocation[];
+  let englishLog: FakeInvocation[];
+  let chapterFiles: string[];
+
+  beforeAll(async () => {
+    german = await setupGateProject(GATE_WRITE_SCRIPT, { proseLanguage: "de" });
+    german.run(["write", "next", "gate"], {}, 120_000);
+    log = readFakeLog(german.logPath);
+    const chaptersDir = join(german.root, "works", "gate", "source", "chapters");
+    chapterFiles = existsSync(chaptersDir) ? readdirSync(chaptersDir) : [];
+    english = await setupGateProject(GATE_WRITE_SCRIPT);
+    english.run(["write", "next", "gate"], {}, 120_000);
+    englishLog = readFakeLog(english.logPath);
+  }, 300_000);
+
+  afterAll(async () => {
+    await german?.close();
+    await english?.close();
+  });
+
+  const sys = (invocation: FakeInvocation): string => argValue(invocation.argv, "--system-prompt") ?? "";
+
+  gateTest("G-1: the German run writes chapter 1", () => {
+    const observed = { exists: chapterFiles.some((f) => /^0001_.*\.md$/.test(f)) };
+    gateAssertions(() => expect(observed).toEqual({ exists: true }));
+  });
+
+  gateTest("G-1: the German run makes at least 4 claude steps", () => {
+    const observed = { atLeastFour: log.length >= 4 };
+    gateAssertions(() => expect(observed).toEqual({ atLeastFour: true }));
+  });
+
+  gateTest("G-1: every German step's system prompt holds the directive", () => {
+    const observed = { steps: log.length >= 1, missing: log.filter((i) => !sys(i).includes(DIRECTIVE_DE)).length };
+    gateAssertions(() => expect(observed).toEqual({ steps: true, missing: 0 }));
+  });
+
+  markedGateTest("G-1: no German step mentions English", () => {
+    const observed = {
+      steps: log.length >= 1,
+      english: log.flatMap((i, n) => [sys(i), ...i.stdinLines.map((l) => JSON.stringify(l))]
+        .filter((t) => /\bEnglish\b/.test(t)).map(() => n)),
+    };
+    gateAssertions(() => expect(observed).toEqual({ steps: true, english: [] }));
+  });
+
+  gateTest("G-1: English prompts are unchanged", () => {
+    const observed = englishLog.map((i) => argValue(i.argv, "--system-prompt"));
+    const expected = JSON.parse(readFileSync(join(testDir, "fixtures", "german-prose-en-system-prompts.json"), "utf-8"));
+    gateAssertions(() => expect(observed).toEqual(expected));
   });
 });

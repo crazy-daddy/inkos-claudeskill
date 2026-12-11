@@ -7,6 +7,7 @@ import { createLLMClient } from "../llm/provider.js";
 import type { BookConfig } from "../models/book.js";
 import { StateManager } from "../state/manager.js";
 import { countChapterLength } from "../utils/length-metrics.js";
+import { proseLanguageName } from "../utils/prose-language.js";
 import { fixtureToolCalls } from "./tool-call-fixtures.js";
 import { gateAssertions, gateTest, markedGateTest } from "./helpers/gate.js";
 
@@ -22,7 +23,7 @@ type Message = { role: string; content: string };
 
 const BOOK = {
   id: "gate-book", title: "Key", genre: "other", platform: "other", language: "en", proseLanguage: "de",
-  status: "outlining", targetChapters: 3, chapterWordCount: 300, createdAt: "2026-01-01", updatedAt: "2026-01-01",
+  status: "outlining", targetChapters: 3, chapterWordCount: 300, createdAt: "2026-01-01T00:00:00.000Z", updatedAt: "2026-01-01T00:00:00.000Z",
 };
 
 const VOLUME = { title: "Handover", sections: [{ firstChapter: 1, lastChapter: 3, direction: "Return the key." }] };
@@ -67,7 +68,7 @@ describe("german prose goal gate, G-2", () => {
   }
   const joined = (requests: Array<{ messages: Message[] }>) => requests.flatMap(r => r.messages.map(m => m.content)).join("\n");
 
-  markedGateTest("G-2: every foundation request holds the directive", async () => {
+  gateTest("G-2: every foundation request holds the directive", async () => {
     const requests = await german();
     const observed = requests.map(r => r.messages.some(m => m.role === "system" && m.content.includes(DIRECTIVE_DE)));
     gateAssertions(() => expect(observed).toEqual(requests.map(() => true)));
@@ -107,5 +108,22 @@ describe("german prose goal gate, G-3", () => {
   gateTest("G-3: It's a café counts 3 words", () => {
     const observed = { count: countChapterLength("It's a café.", "en_words") };
     gateAssertions(() => expect(observed).toEqual({ count: 3 }));
+  });
+});
+
+describe("german prose goal gate, G-4 (core part)", () => {
+  gateTest("G-4: de is German", () => {
+    const observed = { name: proseLanguageName("de") };
+    gateAssertions(() => expect(observed).toEqual({ name: "German" }));
+  });
+
+  gateTest("G-4: fr is French", () => {
+    const observed = { name: proseLanguageName("fr") };
+    gateAssertions(() => expect(observed).toEqual({ name: "French" }));
+  });
+
+  gateTest("G-4: a nonsense code has no name", () => {
+    const observed = { name: proseLanguageName("xx-nonsense!") };
+    gateAssertions(() => expect(observed).toEqual({ name: undefined }));
   });
 });
