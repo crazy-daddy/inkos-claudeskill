@@ -24,6 +24,7 @@
 - 2026-12-11 17:55 UTC, operator: spec approved ("approved").
 - 2026-12-11 18:06 UTC, operator ("recommended"): the outline lives in a new skill `inkos-style-guide`, activated only by the style-guide call.
 - 2026-12-11 18:06 UTC, operator ("recommended"): every review code starting with `voice-drift` counts as voice drift; the first is kept and saved as `voice-drift`.
+- 2026-12-11 19:46 UTC, operator (decision card): wave 2 starts by merging the German branch (`claude/project-thread-az55si`, PR 5) into this branch, then wires German into the guide; the token-usage changes come along.
 - 2026-12-11 (coordinator relay): upstream mergeability is a soft tie-breaker; nothing publishing-oriented.
 
 ## Goal gate
