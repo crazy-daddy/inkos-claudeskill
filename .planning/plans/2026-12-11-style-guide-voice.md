@@ -13,18 +13,14 @@
   - Found: the spec says references of `inkos-long-writing` load only on demand. They don't: every writer, auditor and reviser call searches all files of that skill against its prompt. I put a test outline there and it showed up in the draft and review requests. Fix: put the outline in a new skill, `inkos-style-guide`, that only the style-guide call activates (tested the same way: no leak). The goal check still holds: no other request carries the outline.
   - Found: a review cannot report the same code twice (a second `voice-drift` replaces the first), so "two voice-drift findings" can't happen. A model that wants two writes `voice-drift-2`. Fix: treat every code starting with `voice-drift` as voice drift, keep the first, and save it as `voice-drift`.
 - **Assumptions checked:** 5 of 7 held (word count, staging files, capability binding, the long-writing skill reaching the auditor, the German file not on the base yet). The compaction row and the German merge row need the build.
-- **Questions:**
-  - Where does the outline live?
-    - A new skill `inkos-style-guide` (recommended, the plan uses it): only the guide call sees it, no change to shared code.
-    - Keep `inkos-long-writing/references/` and add a filter to the shared skill search so other calls skip it: closer to the spec's path, but touches shared code and is less mergeable.
-  - Voice-drift codes:
-    - Any code starting with `voice-drift` (recommended, the plan uses it): a second drift note is caught whatever number the model puts on it.
-    - Only the exact code `voice-drift`: simpler, but `voice-drift-2` would pass as a normal finding and could start a spot-fix.
-- **Next:** start `harness:build` with this plan's path after answering Questions.
+- **Questions:** answered 18:06 UTC (both recommended; see Rulings).
+- **Next:** start `harness:build` with this plan's path.
 
 ## Rulings
 
 - 2026-12-11 17:55 UTC, operator: spec approved ("approved").
+- 2026-12-11 18:06 UTC, operator ("recommended"): the outline lives in a new skill `inkos-style-guide`, activated only by the style-guide call.
+- 2026-12-11 18:06 UTC, operator ("recommended"): every review code starting with `voice-drift` counts as voice drift; the first is kept and saved as `voice-drift`.
 - 2026-12-11 (coordinator relay): upstream mergeability is a soft tie-breaker; nothing publishing-oriented.
 
 ## Goal gate
@@ -289,10 +285,10 @@ Checked 2026-12-11 on `ea941ca` (= `e4550c2` plus the spec):
 | 2 | Draft recovery: `recoverDraftFoundation` runs `composeFoundationStyleGuide` after `writeFoundationFiles` when the book has no guide, no `imitation_reference.md`, `parent_canon.md` or `fanfic_canon.md`; failure per D-5 | D-12 | Task 3 (`composeFoundationStyleGuide`) | wave 1 built |
 | 2 | Writer and settler filter: `STYLE_GUIDE_SOURCE` in `agents/writer.ts`, left out of `buildGovernedUserPrompt`'s `otherEntries` and `buildSettlerGovernedControlBlock`'s `entries`; graduates G-2 draft and settle | C-3, G-2 | none (wave cut only) | wave 1 built |
 | 2 | Writer contract line in `governedContract` (en sentence of D-10, zh equivalent) | D-10 | none (wave cut only) | wave 1 built; German `writer-prompts.ts` state (row 3) |
-| 2 | Voice drift: `VOICE_DRIFT_CODE` and the mapping in `ContinuityAuditor` (codes starting `voice-drift`, first kept, saved as `voice-drift`, `assessment: "observation"`, no `repairScope`); the D-11 line in `inkos-long-writing/SKILL.md`; graduates G-4 and G-2 voice-drift | D-11, D-15, C-4, G-4 | none (wave cut only) | the operator's answer on voice-drift codes |
+| 2 | Voice drift: `VOICE_DRIFT_CODE` and the mapping in `ContinuityAuditor` (codes starting `voice-drift`, first kept, saved as `voice-drift`, `assessment: "observation"`, no `repairScope`); the D-11 line in `inkos-long-writing/SKILL.md`; graduates G-4 and G-2 voice-drift | D-11, D-15, C-4, G-4 | none (wave cut only) | wave 1 built (codes by prefix: ruling 18:06 UTC) |
 | 2 | Skill texts: C-5 "Prose voice" paragraph in `foundation-design.md` (pointing to the `inkos-style-guide` skill, no `references/` link to it); C-6 in the CLI asset and `.claude/skills/inkos/SKILL.md` (byte-identical); build report with the one-line copy command (D-16) | C-5, C-6, D-16 | the CLI command | wave 2 CLI task written |
 | 2 | German wiring: `proseLanguage?: string` on `composeStyleGuide`, passed by `initBook`, recovery and refresh, if `utils/prose-language.ts` is on the base by then | C-1 (prose language) | the German build | whether the German build has landed (row 2) |
 
 ## Blocks
 
-<!-- harness-check: plan ok 19678848 spec 3a2ac58d 2026-12-11 -->
+<!-- harness-check: plan ok 31a7efdd spec 3a2ac58d 2026-12-11 -->
