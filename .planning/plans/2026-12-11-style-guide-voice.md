@@ -375,7 +375,7 @@ none: wave 2 is the last wave.
 
 ## Blocks
 
-<!-- harness-check: plan ok e1cdb024 spec 3a2ac58d 2026-12-11 -->
+<!-- harness-check: plan ok 700636eb spec 3a2ac58d 2026-12-11 -->
 
 ## Build notes (for the final report)
 
@@ -387,6 +387,6 @@ none: wave 2 is the last wave.
 
 ## Build state
 
-- Wave base: 5eddfde
+- Wave base: `5eddfde`
 - Paused after Task 9
 - Date: 2026-12-11
