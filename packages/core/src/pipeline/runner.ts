@@ -229,6 +229,19 @@ export interface InitBookOptions {
   readonly skipStyleGuide?: boolean;
 }
 
+/** Rejection handler for reads of files that may not exist: a missing path yields `fallback`, any other error is rethrown. */
+function ignoreMissing<T>(fallback: T): (error: unknown) => T {
+  return (error) => {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return fallback;
+    throw error;
+  };
+}
+
+/** Read a UTF-8 file; undefined only when it does not exist. */
+function readFileIfPresent(path: string): Promise<string | undefined> {
+  return readFile(path, "utf-8").catch(ignoreMissing<string | undefined>(undefined));
+}
+
 export class PipelineRunner {
   private readonly state: StateManager;
   private readonly config: PipelineConfig;
@@ -610,11 +623,7 @@ export class PipelineRunner {
       this.logStage(stageLanguage, { zh: "创建初始快照", en: "creating initial snapshot" });
       await this.state.snapshotStateAt(stagingBookDir, 0);
 
-      if (!options.skipStyleGuide && !(await this.pathExists(join(bookDir, "story", "style_guide.md")))) {
-        this.logStage(stageLanguage, { zh: "生成文风指南", en: "writing style guide" });
-        const guide = await this.composeFoundationStyleGuide(book, join(stagingBookDir, "story"));
-        if (guide !== undefined) await writeFile(join(stagingBookDir, "story", "style_guide.md"), guide, "utf-8");
-      }
+      await this.writeFoundationStyleGuide(book, stagingBookDir, options, stageLanguage);
 
       if (await this.pathExists(bookDir)) {
         if (await this.state.isCompleteBookDirectory(bookDir)) {
@@ -647,12 +656,25 @@ export class PipelineRunner {
     }
   }
 
+  /** Compose the style guide into the staged book unless skipped or the live book already has one. */
+  private async writeFoundationStyleGuide(
+    book: BookConfig,
+    stagingBookDir: string,
+    options: InitBookOptions,
+    stageLanguage: LengthLanguage,
+  ): Promise<void> {
+    if (options.skipStyleGuide || await this.pathExists(join(this.state.bookDir(book.id), "story", "style_guide.md"))) return;
+    this.logStage(stageLanguage, { zh: "生成文风指南", en: "writing style guide" });
+    const guide = await this.composeFoundationStyleGuide(book, join(stagingBookDir, "story"));
+    if (guide !== undefined) await writeFile(join(stagingBookDir, "story", "style_guide.md"), guide, "utf-8");
+  }
+
   /** Foundation files the style guide is composed from, each under its path in `story/`. */
   private async styleGuideFoundationText(storyDir: string): Promise<string> {
-    const read = (path: string) => readFile(join(storyDir, path), "utf-8").catch(() => undefined);
+    const read = (path: string) => readFileIfPresent(join(storyDir, path));
     const roles: string[] = [];
     const walk = async (directory: string): Promise<void> => {
-      const entries = await readdir(join(storyDir, directory), { withFileTypes: true }).catch(() => []);
+      const entries = await readdir(join(storyDir, directory), { withFileTypes: true }).catch(ignoreMissing([]));
       for (const entry of entries) {
         const path = join(directory, entry.name);
         if (entry.isDirectory()) await walk(path);
@@ -1793,7 +1815,7 @@ export class PipelineRunner {
     const bookDir = this.state.bookDir(bookId);
     const book = await this.state.loadBookConfig(bookId);
     const text = (await Promise.all(numbers.map(async (n) => `## Chapter ${n}\n\n${await readStoredChapterContent(bookDir, n)}`))).join("\n\n");
-    const current = (await readFile(join(bookDir, "story", "style_guide.md"), "utf-8").catch(() => "")).trim();
+    const current = ((await readFileIfPresent(join(bookDir, "story", "style_guide.md"))) ?? "").trim();
     const result = await composeStyleGuide({
       client: this.config.client,
       model: this.config.model,
@@ -1816,7 +1838,7 @@ export class PipelineRunner {
 
   /** Copy the current guide to `.inkos/style-guide-backups/<bookId>/<timestamp>.md`; undefined when there is none. */
   private async backupStyleGuide(bookId: string): Promise<string | undefined> {
-    const old = await readFile(join(this.state.bookDir(bookId), "story", "style_guide.md"), "utf-8").catch(() => undefined);
+    const old = await readFileIfPresent(join(this.state.bookDir(bookId), "story", "style_guide.md"));
     if (old === undefined) return undefined;
     const dir = join(this.config.projectRoot, ".inkos", "style-guide-backups", bookId);
     await mkdir(dir, { recursive: true });

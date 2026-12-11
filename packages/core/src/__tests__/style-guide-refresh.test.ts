@@ -1,5 +1,5 @@
 // Task 4: style guide refresh from named chapters, and the backup before every replace (spec D-6..D-9, D-14).
-import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, afterEach, describe, expect, it } from "vitest";
@@ -88,6 +88,16 @@ describe("style guide refresh", () => {
     await expect(runner.refreshStyleGuide(BOOK_ID, [1])).rejects.toMatchObject({ code: "STYLE_GUIDE_SHAPE" });
     expect(await backupsOf(root)).toEqual([]);
     expect(await readFile(guidePath, "utf8")).toBe("OLD-GUIDE-MARKER");
+  });
+
+  it("rejects and writes nothing when the current guide cannot be read for a reason other than a missing file", async () => {
+    const { root, stub, runner, guidePath } = await setup();
+    await rm(guidePath, { force: true });
+    await mkdir(guidePath);
+    stub.scriptText([GUIDE_OK]);
+    await expect(runner.refreshStyleGuide(BOOK_ID, [1])).rejects.toMatchObject({ code: "EISDIR" });
+    expect(await backupsOf(root)).toEqual([]);
+    expect((await stat(guidePath)).isDirectory()).toBe(true);
   });
 
   it("generateStyleGuide backs up the old guide, then saves the new one", async () => {
