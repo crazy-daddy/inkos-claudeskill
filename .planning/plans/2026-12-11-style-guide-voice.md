@@ -51,15 +51,15 @@ Literals written out in `packages/core/src/__tests__/style-guide-gate.flow.test.
   - `G-1: a zh book's guide passes with English headings`: `{ headings: hasHeadings(zhGuide) }` equals `{ headings: ALL_TRUE }`
   - `G-1: imitation makes one tool-less request`: `{ count: imitationTexts.length }` equals `{ count: 1 }`
 - Fails today with:
-  - `G-1: the new book has a guide with every outline heading`: (filled by the build)
-  - `G-1: one tool-less request`: (filled by the build)
-  - `G-1: the request holds the brief`: (filled by the build)
-  - `G-1: the request holds a roles line`: (filled by the build)
-  - `G-1: the request holds a book_rules line`: (filled by the build)
-  - `G-1: the request holds the outline`: (filled by the build)
-  - `G-1: the request says provisional`: (filled by the build)
+  - `G-1: the new book has a guide with every outline heading`: received `{ headings: [false ×7] }`
+  - `G-1: one tool-less request`: received `{ count: 0 }`
+  - `G-1: the request holds the brief`: received `{ brief: false }`
+  - `G-1: the request holds a roles line`: received `{ role: false }`
+  - `G-1: the request holds a book_rules line`: received `{ rules: false }`
+  - `G-1: the request holds the outline`: received `{ outline: false }`
+  - `G-1: the request says provisional`: received `{ provisional: false }`
   - `G-1: no chapter exists`: holds today
-  - `G-1: a zh book's guide passes with English headings`: (filled by the build)
+  - `G-1: a zh book's guide passes with English headings`: received `{ headings: [false ×7] }`
   - `G-1: imitation makes one tool-less request`: holds today
 - Planted violation: `initBook` without the new step leaves no guide file (the marked tests stay red). For the unmarked ones, in Task 1: `saveChapterIndexAt(stagingBookDir, [one entry])` makes "no chapter exists" fail; calling `generateStyleGuide` twice in `initImitationBook` makes the imitation count 2.
 - Differs from the spec wording: "a line of `style-guide-outline.md`" is checked as the fixed line `OUTLINE_LINE` of the outline skill (the file does not exist when the gate is written, and the plan moves it; see Questions).
@@ -75,10 +75,10 @@ Literals written out in `packages/core/src/__tests__/style-guide-gate.flow.test.
   - `G-2: the review request names voice-drift`: `{ voiceDrift: textOf(review).includes("voice-drift") }` equals `{ voiceDrift: true }`
   - `G-2: only the style-guide call carries the outline`: `{ others: stub.requests.filter((r) => r.tool !== "text" && textOf(r).includes(OUTLINE_LINE)).map((r) => r.kind) }` equals `{ others: [] }`
 - Fails today with (seen on a probe run on e4550c2: draft 2, settle 1, review 1):
-  - `G-2: the draft request holds the guide once`: (filled by the build)
-  - `G-2: no settle request holds the guide`: (filled by the build)
+  - `G-2: the draft request holds the guide once`: received `{ draft: 2 }`
+  - `G-2: no settle request holds the guide`: received `{ settle: 2 }` (two settle requests, one marker each)
   - `G-2: the review request holds the guide once`: holds today
-  - `G-2: the review request names voice-drift`: (filled by the build)
+  - `G-2: the review request names voice-drift`: received `{ voiceDrift: false }`
   - `G-2: only the style-guide call carries the outline`: holds today
 - Planted violation: removing the filter in `buildGovernedUserPrompt` makes the draft count 2. For the unmarked ones, in Task 1: dropping the `style_guide.md` entry in `composer.ts:647` makes the review count 0; copying a file whose body contains `OUTLINE_LINE` into `packages/core/skills/inkos-long-writing/references/` makes the draft and review requests carry it.
 - Differs from the spec wording: the outline line is `OUTLINE_LINE` (as G-1); otherwise no.
@@ -120,9 +120,9 @@ Literals written out in `packages/core/src/__tests__/style-guide-gate.flow.test.
   - `G-4: it is an observation without repair scope`: `{ shape: drift.map((o) => ({ assessment: o.assessment, repairScope: o.repairScope ?? null })) }` equals `{ shape: [{ assessment: "observation", repairScope: null }] }`
   - `G-4: pickReviseMode ignores it`: `{ mode: pickReviseMode(entry3.observations, hash) }` equals `{ mode: pickReviseMode([], hash) }`
 - Fails today with:
-  - `G-4: one voice-drift observation is saved`: (filled by the build)
-  - `G-4: it is an observation without repair scope`: (filled by the build)
-  - `G-4: pickReviseMode ignores it`: (filled by the build)
+  - `G-4: one voice-drift observation is saved`: received `{ codes: ["voice-drift", "voice-drift-2"] }`
+  - `G-4: it is an observation without repair scope`: received two entries `{ assessment: "issue", repairScope: "local" }`
+  - `G-4: pickReviseMode ignores it`: received `{ mode: "spot-fix" }`, expected `{ mode: "rewrite" }` (the empty-review mode)
 - Planted violation: without C-4, two issues reach `pickReviseMode` and it picks spot-fix.
 - Differs from the spec wording: the two findings carry the codes `voice-drift` and `voice-drift-2`, because the review tool keeps one finding per code (`agents/base.ts`, "Resubmitting the same code replaces that finding"); see Questions.
 
@@ -182,13 +182,13 @@ Checked 2026-12-11 on `ea941ca` (= `e4550c2` plus the spec):
   - `export const CHAPTER_BODIES` (today's private constant, exported unchanged).
   - `export function stubClient(stub: ModelStub): LLMClient` (the client `gateRunner` builds today; `gateRunner` uses it).
 
-- [ ] Extend the helper as under Produces. Existing gate files must still pass: run `env -u HTTPS_PROXY -u https_proxy -u HTTP_PROXY -u http_proxy pnpm --filter @actalk/inkos-core exec vitest run src/__tests__/state-flags-gate.flow.test.ts src/__tests__/review-cycle-gate.flow.test.ts`; expect PASS.
-- [ ] Spec G-1 (quoted under "Goal gate", G-1). Write the ten G-1 gate tests in `style-guide-gate.flow.test.ts` exactly as listed there: `no chapter exists` and `imitation makes one tool-less request` with `gateTest`, the other eight with `markedGateTest`. Restore the architect spy in `afterAll`.
-- [ ] Spec G-2 (quoted under "Goal gate", G-2). Write the five G-2 gate tests as listed: `the review request holds the guide once` and `only the style-guide call carries the outline` with `gateTest`, the other three with `markedGateTest`.
-- [ ] Spec G-4 (quoted under "Goal gate", G-4). Write the three G-4 gate tests as listed, all `markedGateTest`.
-- [ ] Run `env -u HTTPS_PROXY -u https_proxy -u HTTP_PROXY -u http_proxy pnpm --filter @actalk/inkos-core exec vitest run src/__tests__/style-guide-gate.flow.test.ts`; expect PASS with every marked test red inside its zone. Repair any setup failure (setup only) until it is. Record each marked test's failing line under "Fails today with" (expected: draft count 2, settle 1, voice-drift false, two drift codes, mode `spot-fix`).
-- [ ] Verify the unmarked tests on their planted violations (G-1 and G-2 "Planted violation"): each fails, then revert.
-- [ ] Commit `test: style guide goal gate G-1, G-2, G-4`.
+- [x] Extend the helper as under Produces. Existing gate files must still pass: run `env -u HTTPS_PROXY -u https_proxy -u HTTP_PROXY -u http_proxy pnpm --filter @actalk/inkos-core exec vitest run src/__tests__/state-flags-gate.flow.test.ts src/__tests__/review-cycle-gate.flow.test.ts`; expect PASS.
+- [x] Spec G-1 (quoted under "Goal gate", G-1). Write the ten G-1 gate tests in `style-guide-gate.flow.test.ts` exactly as listed there: `no chapter exists` and `imitation makes one tool-less request` with `gateTest`, the other eight with `markedGateTest`. Restore the architect spy in `afterAll`.
+- [x] Spec G-2 (quoted under "Goal gate", G-2). Write the five G-2 gate tests as listed: `the review request holds the guide once` and `only the style-guide call carries the outline` with `gateTest`, the other three with `markedGateTest`.
+- [x] Spec G-4 (quoted under "Goal gate", G-4). Write the three G-4 gate tests as listed, all `markedGateTest`.
+- [x] Run `env -u HTTPS_PROXY -u https_proxy -u HTTP_PROXY -u http_proxy pnpm --filter @actalk/inkos-core exec vitest run src/__tests__/style-guide-gate.flow.test.ts`; expect PASS with every marked test red inside its zone. Repair any setup failure (setup only) until it is. Record each marked test's failing line under "Fails today with" (expected: draft count 2, settle 1, voice-drift false, two drift codes, mode `spot-fix`).
+- [x] Verify the unmarked tests on their planted violations (G-1 and G-2 "Planted violation"): each fails, then revert.
+- [x] Commit `test: style guide goal gate G-1, G-2, G-4`.
 
 ### Task 2: Build step 1a: outline skill and `composeStyleGuide`
 

@@ -8,7 +8,7 @@ import { join } from "node:path";
 import type { ChapterMeta } from "../../models/chapter.js";
 import type { Observation } from "../../models/observation.js";
 import { PipelineRunner } from "../../pipeline/runner.js";
-import { createLLMClient } from "../../llm/provider.js";
+import { createLLMClient, type LLMClient } from "../../llm/provider.js";
 import { StateManager } from "../../state/manager.js";
 import { createWorkManifest, saveWorkManifest } from "../../harness/work-store.js";
 import { syncWorkSourceArtifacts } from "../../harness/source-sync.js";
@@ -40,6 +40,17 @@ export interface ModelStub {
   settleFacts(subjects: string[]): void;
   disputeValidations(count: number): void;
   reviewObservation(code: string | null): void;
+  /**
+   * The k-th request without tools (tool "text") answers the k-th reply as
+   * plain assistant content; past the list, the last reply. Before any call,
+   * tool-less requests keep today's answer.
+   */
+  scriptText(replies: ReadonlyArray<string>): void;
+  /**
+   * The review stub's first response records one finding per entry (with
+   * `repairScope` when given), the next submits all their codes (off by default).
+   */
+  reviewFindings(list: ReadonlyArray<{ code: string; assessment: "issue" | "observation"; repairScope?: "local" | "structural" }> | null): void;
   /** The review stub records this one finding (code and assessment), as reviewObservation does for an observation (off by default). */
   reviewFinding(finding: { code: string; assessment: "issue" | "observation" } | null): void;
   /**
@@ -150,6 +161,9 @@ export async function startModelStub(): Promise<ModelStub> {
   let reasonCount = 0;
   let reviewCode: string | null = null;
   let reviewAssessment: "issue" | "observation" = "observation";
+  let reviewList: ReadonlyArray<{ code: string; assessment: "issue" | "observation"; repairScope?: "local" | "structural" }> | null = null;
+  let textReplies: ReadonlyArray<string> = [];
+  let textCall = 0;
   let callSeq = 0;
   let usage: { prompt_tokens: number; completion_tokens: number; total_tokens: number } | null = null;
   let settleScript: ReadonlyArray<ScriptedSettle> = [];
@@ -164,6 +178,11 @@ export async function startModelStub(): Promise<ModelStub> {
     const kind = KINDS[submit] ?? "other";
     const newCall = !body.messages.some((m) => m.role === "assistant");
     requests.push({ kind, model: body.model, messages: body.messages, newCall, tool: submit, toolText: JSON.stringify(body.tools ?? []) });
+    if (kind === "other" && submit === "text" && textReplies.length > 0) {
+      const content = textReplies[Math.min(textCall, textReplies.length - 1)]!;
+      textCall += 1;
+      return { choices: [{ finish_reason: "stop", message: { role: "assistant", content } }], ...(usage ? { usage } : {}) };
+    }
     const call = (name: string, args: unknown) => ({ id: `stub-${++callSeq}`, type: "function", function: { name, arguments: JSON.stringify(args) } });
     const receipts = (key: string) => toolMessages(body).map((m) => m[key]).filter((v): v is number => typeof v === "number");
     let calls: unknown[];
@@ -248,7 +267,16 @@ export async function startModelStub(): Promise<ModelStub> {
           break;
         }
         const hasObservation = body.messages.some((m) => m.role === "assistant" && JSON.stringify(m.tool_calls ?? []).includes("record_review_observation"));
-        if (reviewCode && !hasObservation) {
+        if (reviewList && !hasObservation) {
+          const sourceId = /chapter-\d+/.exec(JSON.stringify(body.messages))?.[0] ?? "chapter";
+          calls = reviewList.map((finding) => call("record_review_observation", {
+            code: finding.code, summary: "The lamp is lit in line 1.", assessment: finding.assessment, category: "quality",
+            ...(finding.repairScope ? { repairScope: finding.repairScope } : {}),
+            sourceRefs: [{ sourceId, startLine: 1, endLine: 1 }],
+          }));
+        } else if (reviewList) {
+          calls = [call(submit, { summary: "Findings.", observationCodes: reviewList.map((f) => f.code) })];
+        } else if (reviewCode && !hasObservation) {
           // The auditor numbers the chapter as source `chapter-<n>` (agents/continuity.ts).
           const sourceId = /chapter-\d+/.exec(JSON.stringify(body.messages))?.[0] ?? "chapter";
           calls = [call("record_review_observation", {
@@ -281,6 +309,8 @@ export async function startModelStub(): Promise<ModelStub> {
     disputeValidations: (count) => { disputes = count; },
     reviewObservation: (code) => { reviewCode = code; reviewAssessment = "observation"; },
     reviewFinding: (finding) => { reviewCode = finding?.code ?? null; reviewAssessment = finding?.assessment ?? "observation"; },
+    scriptText: (replies) => { textReplies = [...replies]; textCall = 0; },
+    reviewFindings: (list) => { reviewList = list ? [...list] : null; },
     reportUsage: (value) => { usage = value; },
     scriptSettles: (list) => { settleScript = [...list]; settleCall = 0; },
     scriptValidations: (list) => { validationScript = [...list]; validationCall = 0; },
@@ -294,7 +324,7 @@ export async function startModelStub(): Promise<ModelStub> {
 
 export const BOOK_ID = "tide";
 
-const CHAPTER_BODIES = [
+export const CHAPTER_BODIES = [
   "The keeper climbed the tower stairs.",
   "The keeper trimmed the wick.",
   "The keeper watched the harbour.",
@@ -316,6 +346,8 @@ export async function seedBookAtChapter3(root: string, options?: {
   pendingChapter4?: boolean;
   /** Facts chapter 3's delta upserts (none by default). */
   facts?: ReadonlyArray<{ subject: string; predicate: string; object: string }>;
+  /** Written as `story/style_guide.md` before the final sync. */
+  styleGuide?: string;
 }): Promise<{ bookDir: string; state: StateManager }> {
   const state = new StateManager(root);
   const bookDir = state.bookDir(BOOK_ID);
@@ -333,6 +365,7 @@ export async function seedBookAtChapter3(root: string, options?: {
     "book_rules.md": "# Rules\nPreserve facts.",
     "book_rules.json": JSON.stringify({ version: "2", prohibitions: [], enableFullCastTracking: false, allowedDeviations: [] }),
   })) await writeFile(join(bookDir, "story", name), content);
+  if (options?.styleGuide !== undefined) await writeFile(join(bookDir, "story", "style_guide.md"), options.styleGuide);
   const initial = await createInitialRuntimeState({ bookDir, language: "en" });
   await state.snapshotState(BOOK_ID, 0);
   let snapshot: RuntimeStateSnapshot = initial;
@@ -391,14 +424,19 @@ export async function seedBookAtChapter3(root: string, options?: {
   return { bookDir, state };
 }
 
+/** The client `gateRunner` builds: the OpenAI-chat stub at `stub.baseUrl`. */
+export function stubClient(stub: ModelStub): LLMClient {
+  return createLLMClient({
+    service: "custom", provider: "openai", configSource: "studio", model: "fixture", apiKey: "fixture",
+    baseUrl: stub.baseUrl, apiFormat: "chat", stream: false, thinkingBudget: 0, temperature: 0,
+  });
+}
+
 export function gateRunner(
   root: string, stub: ModelStub, modelOverrides?: Record<string, { model: string }>,
   options?: { readonly externalContext?: string },
 ): PipelineRunner {
-  const client = createLLMClient({
-    service: "custom", provider: "openai", configSource: "studio", model: "fixture", apiKey: "fixture",
-    baseUrl: stub.baseUrl, apiFormat: "chat", stream: false, thinkingBudget: 0, temperature: 0,
-  });
+  const client = stubClient(stub);
   return new PipelineRunner({
     projectRoot: root, client, model: "fixture", ...(modelOverrides ? { modelOverrides } : {}),
     ...(options?.externalContext ? { externalContext: options.externalContext } : {}),
