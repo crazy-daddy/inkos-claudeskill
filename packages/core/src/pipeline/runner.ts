@@ -75,7 +75,7 @@ import { selectBookReferenceContext } from "../references/reference-context.js";
 import type { ActivatedSkillGuidance } from "../agent/skill-tool.js";
 import { loadAvailableAgentSkills, mergeActivatedSkillGuidance } from "../skills/index.js";
 import { commitAtomicFileSet } from "../utils/atomic-file-set.js";
-import { compileStyleGuide } from "../agents/style-guide.js";
+import { compileStyleGuide, composeStyleGuide, STYLE_GUIDE_CAP } from "../agents/style-guide.js";
 import { compileImportSource, renderCompleteImportSource } from "../agents/import-context.js";
 
 function mergeChapterRevisionInstructions(
@@ -225,6 +225,8 @@ export interface InitBookOptions {
   readonly externalContext?: string;
   readonly authorIntent?: string;
   readonly currentFocus?: string;
+  /** Skip the style-guide request (imitation books get theirs from the reference text). */
+  readonly skipStyleGuide?: boolean;
 }
 
 export class PipelineRunner {
@@ -608,6 +610,12 @@ export class PipelineRunner {
       this.logStage(stageLanguage, { zh: "创建初始快照", en: "creating initial snapshot" });
       await this.state.snapshotStateAt(stagingBookDir, 0);
 
+      if (!options.skipStyleGuide && !(await this.pathExists(join(bookDir, "story", "style_guide.md")))) {
+        this.logStage(stageLanguage, { zh: "生成文风指南", en: "writing style guide" });
+        const guide = await this.composeFoundationStyleGuide(book, join(stagingBookDir, "story"));
+        if (guide !== undefined) await writeFile(join(stagingBookDir, "story", "style_guide.md"), guide, "utf-8");
+      }
+
       if (await this.pathExists(bookDir)) {
         if (await this.state.isCompleteBookDirectory(bookDir)) {
           throw new Error(`Book "${book.id}" already exists as a Work. Use a different title or delete the existing book first.`);
@@ -636,6 +644,61 @@ export class PipelineRunner {
         );
       }
       await this.preserveFailedWork(book.id, error);
+    }
+  }
+
+  /** Foundation files the style guide is composed from, each under its path in `story/`. */
+  private async styleGuideFoundationText(storyDir: string): Promise<string> {
+    const read = (path: string) => readFile(join(storyDir, path), "utf-8").catch(() => undefined);
+    const roles: string[] = [];
+    const walk = async (directory: string): Promise<void> => {
+      const entries = await readdir(join(storyDir, directory), { withFileTypes: true }).catch(() => []);
+      for (const entry of entries) {
+        const path = join(directory, entry.name);
+        if (entry.isDirectory()) await walk(path);
+        else if (entry.isFile()) roles.push(path);
+      }
+    };
+    await walk("roles");
+    const paths = ["brief.md", join("outline", "story_frame.md"), join("outline", "volume_map.md"), "book_rules.md", ...roles.sort()];
+    const sections: string[] = [];
+    for (const path of paths) {
+      const content = await read(path);
+      if (content !== undefined) sections.push(`## ${path}\n${content}`);
+    }
+    return sections.join("\n\n");
+  }
+
+  private async composeFoundationStyleGuide(book: BookConfig, storyDir: string): Promise<string | undefined> {
+    const language = book.language === "en" ? "en" : "zh";
+    try {
+      const result = await composeStyleGuide({
+        client: this.config.client,
+        model: this.config.model,
+        projectRoot: this.config.projectRoot,
+        language: book.language,
+        activeSkills: this.currentActivatedSkills("style-guide"),
+        signal: this.currentAbortSignal(),
+        source: { kind: "foundation", foundation: await this.styleGuideFoundationText(storyDir) },
+      });
+      if (result.overCap) {
+        const cap = STYLE_GUIDE_CAP[resolveLengthCountingMode(language)];
+        const size = countChapterLength(result.guide, resolveLengthCountingMode(language));
+        this.logWarn(language, {
+          zh: `文风指南 ${size} 字，超过 ${cap} 字上限，仍已保存。`,
+          en: `style guide is ${size} words, over the ${cap}-word cap; saved anyway.`,
+        });
+      }
+      return result.guide;
+    } catch (error) {
+      const code = typeof error === "object" && error !== null && "code" in error ? (error as { code: unknown }).code : undefined;
+      if (isStateValidationStopError(error) || code === "CLAUDE_CODE_NOT_SUBSCRIPTION") throw error;
+      const message = error instanceof Error ? error.message : String(error);
+      this.logWarn(language, {
+        zh: `文风指南未写入（${message}）；前几章满意后请运行 \`inkos style refresh ${book.id}\`。`,
+        en: `style guide not written (${message}); run \`inkos style refresh ${book.id}\` once the first chapters are good.`,
+      });
+      return undefined;
     }
   }
 
@@ -894,7 +957,7 @@ export class PipelineRunner {
     ] });
     try {
       if (!(await this.state.isCompleteBookDirectory(this.state.bookDir(book.id)))) {
-        await this.initBook(book, { externalContext: storyIdea });
+        await this.initBook(book, { externalContext: storyIdea, skipStyleGuide: true });
       }
       const manifest = await loadWorkManifest(this.config.projectRoot, book.id);
       await saveWorkManifest(this.config.projectRoot, WorkManifestSchema.parse({

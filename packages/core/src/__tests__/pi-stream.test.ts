@@ -155,6 +155,7 @@ describe("guardedPiNonStreaming", () => {
         else if(worker==='submit_foundation_details'){name=worker;args={bookRules:'Receipts are physical objects.',bookRulesData:{prohibitions:[],enableFullCastTracking:false,allowedDeviations:[]},pendingHooks:[]};}
         else if(worker==='submit_foundation_cast_index'){name=worker;args={roles:[{tier:'major',name:'Mara'}]};}
         else if(worker==='submit_foundation_cast_documents'){name=worker;args={role_1_content:'Mara returns a borrowed receipt.'};}
+        else if(!body.tools?.length)return new Response(JSON.stringify({choices:[{finish_reason:'stop',message:{role:'assistant',content:['## Narrator','Close third on Mara.','## Register','Plain, concrete.','## Voices','Mara: terse.','## Rhythm','Short beats, then one long sentence.','## Callbacks','The receipt.','## Self-check','Is the receipt physical?','## Exemplars','> Mara returned the sealed receipt.'].join('\n\n')}}]}));
         else{
           mainCalls++;if(mainCalls===4){
             const tools=body.tools.map((tool:any)=>tool.function.name);
@@ -173,6 +174,7 @@ describe("guardedPiNonStreaming", () => {
       const work=await loadWorkManifest(root,'generic');expect(work.profileId).toBe('custom-long');
       const path=join(root,'works/generic/source/book.json'),original=await readFile(path,'utf8');
       expect(JSON.parse(original)).toMatchObject({id:'generic',title:'Receipt',targetChapters:2,chapterWordCount:50,minChapterLength:10,maxChapterLength:60});
+      expect(await readFile(join(root,'works/generic/source/story/style_guide.md'),'utf8')).toContain('## Rhythm');
       await expect(loadWorkManifest(root,'escaped')).rejects.toMatchObject({code:'ENOENT'});
       await expect(createBookFoundationTool(pipeline,{activeWork:{work,projectRoot:root}}).execute('again',{instruction:'Initialize again',targetChapters:999})).rejects.toMatchObject({code:'BOOK_ALREADY_INITIALIZED'});
       expect(await readFile(path,'utf8')).toBe(original);

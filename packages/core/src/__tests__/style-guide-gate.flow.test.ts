@@ -97,31 +97,31 @@ describe("style-guide gate, G-1", () => {
     imitationTexts = imitationStub.requests.filter((r) => r.tool === "text");
   }, 60_000);
 
-  markedGateTest("G-1: the new book has a guide with every outline heading", () => {
+  gateTest("G-1: the new book has a guide with every outline heading", () => {
     const observed = { headings: hasHeadings(guide) };
     gateAssertions(() => expect(observed).toEqual({ headings: ALL_TRUE }));
   });
-  markedGateTest("G-1: one tool-less request", () => {
+  gateTest("G-1: one tool-less request", () => {
     const observed = { count: texts.length };
     gateAssertions(() => expect(observed).toEqual({ count: 1 }));
   });
-  markedGateTest("G-1: the request holds the brief", () => {
+  gateTest("G-1: the request holds the brief", () => {
     const observed = { brief: req.includes("BRIEF-MARKER") };
     gateAssertions(() => expect(observed).toEqual({ brief: true }));
   });
-  markedGateTest("G-1: the request holds a roles line", () => {
+  gateTest("G-1: the request holds a roles line", () => {
     const observed = { role: req.includes("ROLE-MARKER-3") };
     gateAssertions(() => expect(observed).toEqual({ role: true }));
   });
-  markedGateTest("G-1: the request holds a book_rules line", () => {
+  gateTest("G-1: the request holds a book_rules line", () => {
     const observed = { rules: req.includes("RULES-MARKER-5") };
     gateAssertions(() => expect(observed).toEqual({ rules: true }));
   });
-  markedGateTest("G-1: the request holds the outline", () => {
+  gateTest("G-1: the request holds the outline", () => {
     const observed = { outline: req.includes(OUTLINE_LINE) };
     gateAssertions(() => expect(observed).toEqual({ outline: true }));
   });
-  markedGateTest("G-1: the request says provisional", () => {
+  gateTest("G-1: the request says provisional", () => {
     const observed = { provisional: req.includes("provisional") };
     gateAssertions(() => expect(observed).toEqual({ provisional: true }));
   });
@@ -129,7 +129,7 @@ describe("style-guide gate, G-1", () => {
     const observed = { chapters };
     gateAssertions(() => expect(observed).toEqual({ chapters: 0 }));
   });
-  markedGateTest("G-1: a zh book's guide passes with English headings", () => {
+  gateTest("G-1: a zh book's guide passes with English headings", () => {
     const observed = { headings: hasHeadings(zhGuide) };
     gateAssertions(() => expect(observed).toEqual({ headings: ALL_TRUE }));
   });

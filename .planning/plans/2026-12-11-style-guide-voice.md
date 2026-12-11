@@ -51,15 +51,15 @@ Literals written out in `packages/core/src/__tests__/style-guide-gate.flow.test.
   - `G-1: a zh book's guide passes with English headings`: `{ headings: hasHeadings(zhGuide) }` equals `{ headings: ALL_TRUE }`
   - `G-1: imitation makes one tool-less request`: `{ count: imitationTexts.length }` equals `{ count: 1 }`
 - Fails today with:
-  - `G-1: the new book has a guide with every outline heading`: received `{ headings: [false ×7] }`
-  - `G-1: one tool-less request`: received `{ count: 0 }`
-  - `G-1: the request holds the brief`: received `{ brief: false }`
-  - `G-1: the request holds a roles line`: received `{ role: false }`
-  - `G-1: the request holds a book_rules line`: received `{ rules: false }`
-  - `G-1: the request holds the outline`: received `{ outline: false }`
-  - `G-1: the request says provisional`: received `{ provisional: false }`
+  - `G-1: the new book has a guide with every outline heading`: holds today (graduated in Task 3; was received `{ headings: [false ×7] }`; violation: `initBook` without the style-guide step)
+  - `G-1: one tool-less request`: holds today (graduated in Task 3; was received `{ count: 0 }`; violation: `initBook` without the style-guide step)
+  - `G-1: the request holds the brief`: holds today (graduated in Task 3; was received `{ brief: false }`; violation: `initBook` without the style-guide step)
+  - `G-1: the request holds a roles line`: holds today (graduated in Task 3; was received `{ role: false }`; violation: `initBook` without the style-guide step)
+  - `G-1: the request holds a book_rules line`: holds today (graduated in Task 3; was received `{ rules: false }`; violation: `initBook` without the style-guide step)
+  - `G-1: the request holds the outline`: holds today (graduated in Task 3; was received `{ outline: false }`; violation: `initBook` without the style-guide step)
+  - `G-1: the request says provisional`: holds today (graduated in Task 3; was received `{ provisional: false }`; violation: `initBook` without the style-guide step)
   - `G-1: no chapter exists`: holds today
-  - `G-1: a zh book's guide passes with English headings`: received `{ headings: [false ×7] }`
+  - `G-1: a zh book's guide passes with English headings`: holds today (graduated in Task 3; was received `{ headings: [false ×7] }`; violation: `initBook` without the style-guide step)
   - `G-1: imitation makes one tool-less request`: holds today
 - Planted violation: `initBook` without the new step leaves no guide file (the marked tests stay red). For the unmarked ones, in Task 1: `saveChapterIndexAt(stagingBookDir, [one entry])` makes "no chapter exists" fail; calling `generateStyleGuide` twice in `initImitationBook` makes the imitation count 2.
 - Differs from the spec wording: "a line of `style-guide-outline.md`" is checked as the fixed line `OUTLINE_LINE` of the outline skill (the file does not exist when the gate is written, and the plan moves it; see Questions).
@@ -240,17 +240,17 @@ Checked 2026-12-11 on `ea941ca` (= `e4550c2` plus the spec):
   - `private async styleGuideFoundationText(storyDir: string): Promise<string>`: `story/brief.md` (when present), `outline/story_frame.md`, `outline/volume_map.md`, `book_rules.md`, then every file under `roles/` (recursive, paths sorted), each as `## <path relative to storyDir>\n<content>`, joined with `\n\n`.
   - `private async composeFoundationStyleGuide(book: BookConfig, storyDir: string): Promise<string | undefined>`: calls `composeStyleGuide({ client: this.config.client, model: this.config.model, projectRoot, language: book.language, activeSkills: this.currentActivatedSkills("style-guide"), signal: this.currentAbortSignal(), source: { kind: "foundation", foundation } })`. Over cap → `logWarn` en `style guide is <n> words, over the <cap>-word cap; saved anyway.` (zh `文风指南 <n> 字，超过 <cap> 字上限，仍已保存。`) and returns the guide. A throw where `isStateValidationStopError(error)` or `error.code === "CLAUDE_CODE_NOT_SUBSCRIPTION"` is rethrown; any other throw → `logWarn` en ``style guide not written (<message>); run `inkos style refresh <bookId>` once the first chapters are good.`` (zh equivalent) and returns `undefined`.
 
-- [ ] Write the failing tests in `style-guide-create.test.ts` (architect mocked as in G-1, stub + `gateRunner`, a logger that records `warn` lines):
+- [x] Write the failing tests in `style-guide-create.test.ts` (architect mocked as in G-1, stub + `gateRunner`, a logger that records `warn` lines):
   - over cap: `scriptText([long, long])` with 1,250 extra words → guide file saved, one warning containing `1200` and the count.
   - existing guide: `prepareDraftBook(book)`, write `story/style_guide.md` = `KEEP` into the book directory, then `initBook(book)` → no `text` request; file still `KEEP`.
   - failure: `scriptText(["no headings", "no headings"])` → book created (`isCompleteBookDirectory` true), no guide file, one warning containing `inkos style refresh`.
   - stop error: a client whose tool-less call rejects with `Object.assign(new Error("CLAUDE_CODE_USAGE_LIMIT: x"), { code: "CLAUDE_CODE_USAGE_LIMIT" })` (wrap `stubClient` and override the call `runWorkerAgent` uses) → `initBook` rejects with that code. Same for `CLAUDE_CODE_NOT_SUBSCRIPTION`.
   - `skipStyleGuide: true` → no `text` request, no guide.
-- [ ] Run `env -u HTTPS_PROXY -u https_proxy -u HTTP_PROXY -u http_proxy pnpm --filter @actalk/inkos-core exec vitest run src/__tests__/style-guide-create.test.ts`; expect FAIL with the over-cap test finding no `style_guide.md`.
-- [ ] Implement: in `initBook`, after `snapshotStateAt(stagingBookDir, 0)` and before the `writes` collection, when `!options.skipStyleGuide` and `story/style_guide.md` does not exist in `this.state.bookDir(book.id)`: `const guide = await this.composeFoundationStyleGuide(book, join(stagingBookDir, "story"))`; when defined, write it to `join(stagingBookDir, "story", "style_guide.md")`. Log stage en `writing style guide` / zh `生成文风指南` before the call. In `initImitationBook`, pass `skipStyleGuide: true` to its `initBook` call.
-- [ ] Run the test file and `style-guide-gate.flow.test.ts`; expect the new tests PASS and the eight marked G-1 tests XPASS. Graduate them: remove the marker from those eight and nothing else (harness:build "Graduation"); run the planted violation for G-1 (drop the new step: the graduated tests fail), revert.
-- [ ] Run `pnpm check`; expect PASS.
-- [ ] Commit `feat: write a style guide when a book is created`.
+- [x] Run `env -u HTTPS_PROXY -u https_proxy -u HTTP_PROXY -u http_proxy pnpm --filter @actalk/inkos-core exec vitest run src/__tests__/style-guide-create.test.ts`; expect FAIL with the over-cap test finding no `style_guide.md`.
+- [x] Implement: in `initBook`, after `snapshotStateAt(stagingBookDir, 0)` and before the `writes` collection, when `!options.skipStyleGuide` and `story/style_guide.md` does not exist in `this.state.bookDir(book.id)`: `const guide = await this.composeFoundationStyleGuide(book, join(stagingBookDir, "story"))`; when defined, write it to `join(stagingBookDir, "story", "style_guide.md")`. Log stage en `writing style guide` / zh `生成文风指南` before the call. In `initImitationBook`, pass `skipStyleGuide: true` to its `initBook` call.
+- [x] Run the test file and `style-guide-gate.flow.test.ts`; expect the new tests PASS and the eight marked G-1 tests XPASS. Graduate them: remove the marker from those eight and nothing else (harness:build "Graduation"); run the planted violation for G-1 (drop the new step: the graduated tests fail), revert.
+- [x] Run `pnpm check`; expect PASS.
+- [x] Commit `feat: write a style guide when a book is created`.
 
 ### Task 4: Build step 1c: refresh from named chapters, and the import backup
 
