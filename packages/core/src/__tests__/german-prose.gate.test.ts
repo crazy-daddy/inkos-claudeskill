@@ -100,7 +100,7 @@ describe("german prose goal gate, G-2", () => {
 });
 
 describe("german prose goal gate, G-3", () => {
-  markedGateTest("G-3: a German sentence counts 8 words", () => {
+  gateTest("G-3: a German sentence counts 8 words", () => {
     const observed = { count: countChapterLength("Das Mädchen öffnete die Tür, größer als gedacht.", "en_words") };
     gateAssertions(() => expect(observed).toEqual({ count: 8 }));
   });

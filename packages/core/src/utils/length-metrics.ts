@@ -12,6 +12,9 @@ export function defaultChapterLength(language: LengthLanguage = "zh"): number {
   return language === "en" ? DEFAULT_CHAPTER_LENGTH_EN : DEFAULT_CHAPTER_LENGTH_ZH;
 }
 
+const WORD_CHAR = String.raw`(?:(?![\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}])[\p{L}\p{M}\p{N}])`;
+const EN_WORD_PATTERN = new RegExp(`${WORD_CHAR}+(?:['’]${WORD_CHAR}+)?`, "gu");
+
 export function countChapterLength(
   content: string,
   countingMode: LengthCountingMode,
@@ -19,7 +22,8 @@ export function countChapterLength(
   const normalized = stripMarkdownMetadata(content);
 
   if (countingMode === "en_words") {
-    const words = normalized.match(/[A-Za-z0-9]+(?:'[A-Za-z0-9]+)?/g);
+    // Spec C-7: Unicode letters, marks and digits; CJK scripts are not words.
+    const words = normalized.match(EN_WORD_PATTERN);
     return words?.length ?? 0;
   }
 

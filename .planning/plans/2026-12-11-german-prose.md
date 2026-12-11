@@ -61,7 +61,7 @@ Every gate test here uses the vitest form in `helpers/gate.ts` (core and cli cop
 - Runs through: exists today (`countChapterLength` in `packages/core/src/utils/length-metrics.ts`).
 - Test: `packages/core/src/__tests__/german-prose.gate.test.ts`: `G-3: a German sentence counts 8 words` (`{ count: countChapterLength("Das Mädchen öffnete die Tür, größer als gedacht.", "en_words") }` equals `{ count: 8 }`); `G-3: It's a café counts 3 words` (same form, `{ count: 3 }`).
 - Fails today with:
-  - `G-3: a German sentence counts 8 words`: `expected { count: 11 } to deeply equal { count: 8 }`
+  - `G-3: a German sentence counts 8 words`: holds today (graduated in Task 4; was `expected { count: 11 } to deeply equal { count: 8 }`; violation: `[A-Za-z0-9]` class restored)
   - `G-3: It's a café counts 3 words`: holds today
 - Planted violation: restore the `[A-Za-z0-9]` class (the German test returns 11); drop the `(?:['’]W+)?` group (the café test returns 4).
 - Differs from the spec wording: the café test holds today, so its planted violation is the dropped apostrophe group, not the restored class.
@@ -185,10 +185,10 @@ Row 1 checked 2026-12-11 on commit 3ef652e: `write next gate` made 5 invocations
 **Interfaces:**
 - Consumes: `proseLanguageSystemMessages(context)` (Task 2), `resolveChapterLengthRequest(ctx, input)` (exists).
 
-- [ ] Write the failing test `the chapter-length request tells a German book its language` in `chapter-length-request.flow.test.ts`, using the local HTTP server and `createLLMClient` setup of the existing test: temp root, `new StateManager(root).saveBookConfig("de-book", { …, language: "en", proseLanguage: "de" })`, `ctx = { client, model: "fixture", projectRoot: root, bookId: "de-book" }`. Assert `requests[0].messages.filter(m => m.role === "system").map(m => m.content)` contains `outputLanguageDirective("German")` and that the first system message is still the length instruction; for an English book, the request's messages equal those without `bookId`.
-- [ ] Run `env -u … pnpm --filter @actalk/inkos-core exec vitest run src/__tests__/chapter-length-request.flow.test.ts`; expect FAIL with the directive missing from the system contents (`toContain` fails).
-- [ ] Insert `...await proseLanguageSystemMessages(ctx)` directly after the existing system message in the messages passed to `runWorkerAgentTool`.
-- [ ] Run the same command; expect PASS. Commit `feat: chapter-length request follows the prose language`.
+- [x] Write the failing test `the chapter-length request tells a German book its language` in `chapter-length-request.flow.test.ts`, using the local HTTP server and `createLLMClient` setup of the existing test: temp root, `new StateManager(root).saveBookConfig("de-book", { …, language: "en", proseLanguage: "de" })`, `ctx = { client, model: "fixture", projectRoot: root, bookId: "de-book" }`. Assert `requests[0].messages.filter(m => m.role === "system").map(m => m.content)` contains `outputLanguageDirective("German")` and that the first system message is still the length instruction; for an English book, the request's messages equal those without `bookId`.
+- [x] Run `env -u … pnpm --filter @actalk/inkos-core exec vitest run src/__tests__/chapter-length-request.flow.test.ts`; expect FAIL with the directive missing from the system contents (`toContain` fails).
+- [x] Insert `...await proseLanguageSystemMessages(ctx)` directly after the existing system message in the messages passed to `runWorkerAgentTool`.
+- [x] Run the same command; expect PASS. Commit `feat: chapter-length request follows the prose language`.
 
 ### Task 4: Unicode word counting
 
@@ -200,11 +200,11 @@ Row 1 checked 2026-12-11 on commit 3ef652e: `write next gate` made 5 invocations
 **Interfaces:**
 - Consumes: `countChapterLength(content, countingMode)` (exists; signature unchanged).
 
-- [ ] Write the failing test `counts words with non-ASCII letters and curly apostrophes` in `length-metrics.test.ts`: `en_words` counts `"It's a café."` 3, `"他走了。"` 0, `"Привет мир"` 2, `"rock'n'roll"` 2, `"naïve"` 1, `"It’s"` 1, `"He looked at the sky."` 5; `zh_chars` of `"他抬头看天。"` still 6.
-- [ ] Run `env -u … pnpm --filter @actalk/inkos-core exec vitest run src/__tests__/length-metrics.test.ts src/__tests__/german-prose.gate.test.ts`; expect FAIL with `expected 2 to be 1` (`naïve`), and G-3 German still red inside its zone.
-- [ ] Replace the `en_words` pattern with spec C-7's: `W = (?:(?![\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}])[\p{L}\p{M}\p{N}])` matched as `W+(?:['’]W+)?`, flags `gu`.
-- [ ] Run the same command; expect PASS except `G-3: a German sentence counts 8 words` XPASS: graduate it (remove the marker only). Planted violation: restore `[A-Za-z0-9]`; the German test fails (11); revert.
-- [ ] Run `pnpm --filter @actalk/inkos-core test`; an English test whose expected count changes only because of a non-ASCII letter or a curly apostrophe gets its new value with a comment naming C-7; any other change is a block. Commit `fix: count words with non-ASCII letters (C-7)`.
+- [x] Write the failing test `counts words with non-ASCII letters and curly apostrophes` in `length-metrics.test.ts`: `en_words` counts `"It's a café."` 3, `"他走了。"` 0, `"Привет мир"` 2, `"rock'n'roll"` 2, `"naïve"` 1, `"It’s"` 1, `"He looked at the sky."` 5; `zh_chars` of `"他抬头看天。"` still 6.
+- [x] Run `env -u … pnpm --filter @actalk/inkos-core exec vitest run src/__tests__/length-metrics.test.ts src/__tests__/german-prose.gate.test.ts`; expect FAIL with `expected 2 to be 1` (`naïve`), and G-3 German still red inside its zone.
+- [x] Replace the `en_words` pattern with spec C-7's: `W = (?:(?![\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}])[\p{L}\p{M}\p{N}])` matched as `W+(?:['’]W+)?`, flags `gu`.
+- [x] Run the same command; expect PASS except `G-3: a German sentence counts 8 words` XPASS: graduate it (remove the marker only). Planted violation: restore `[A-Za-z0-9]`; the German test fails (11); revert.
+- [x] Run `pnpm --filter @actalk/inkos-core test`; an English test whose expected count changes only because of a non-ASCII letter or a curly apostrophe gets its new value with a comment naming C-7; any other change is a block. Commit `fix: count words with non-ASCII letters (C-7)`.
 
 ### Task 5: State validator names the book's language
 

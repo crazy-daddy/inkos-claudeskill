@@ -14,6 +14,17 @@ describe("length metrics", () => {
     expect(countChapterLength("He looked at the sky.", "en_words")).toBe(5);
   });
 
+  it("counts words with non-ASCII letters and curly apostrophes", () => {
+    expect(countChapterLength("It's a café.", "en_words")).toBe(3);
+    expect(countChapterLength("他走了。", "en_words")).toBe(0);
+    expect(countChapterLength("Привет мир", "en_words")).toBe(2);
+    expect(countChapterLength("rock'n'roll", "en_words")).toBe(2);
+    expect(countChapterLength("naïve", "en_words")).toBe(1);
+    expect(countChapterLength("It’s", "en_words")).toBe(1);
+    expect(countChapterLength("He looked at the sky.", "en_words")).toBe(5);
+    expect(countChapterLength("他抬头看天。", "zh_chars")).toBe(6);
+  });
+
   it("defaults chapter length to the language-native unit", () => {
     expect(defaultChapterLength("zh")).toBe(3000);
     expect(defaultChapterLength("en")).toBe(2000);
