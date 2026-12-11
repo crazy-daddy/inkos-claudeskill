@@ -45,17 +45,19 @@ styleCommand
     }
   });
 
+const MAX_REFRESH_CHAPTERS = 8;
+
 export function parseChapterList(text: string): number[] {
   const invalid = () => new Error(`invalid --chapters list: ${text}`);
   const numbers = new Set<number>();
   for (const rawPart of text.split(",")) {
-    const part = rawPart.replace(/\s+/g, "");
-    const match = /^(\d+)(?:-(\d+))?$/.exec(part);
+    const match = /^(\d+)(?:\s*-\s*(\d+))?$/.exec(rawPart.trim());
     if (!match) throw invalid();
     const start = Number(match[1]);
     const end = match[2] === undefined ? start : Number(match[2]);
-    if (start < 1 || end < start) throw invalid();
+    if (start < 1 || end < start || end - start + 1 > MAX_REFRESH_CHAPTERS) throw invalid();
     for (let n = start; n <= end; n++) numbers.add(n);
+    if (numbers.size > MAX_REFRESH_CHAPTERS) throw invalid();
   }
   return [...numbers].sort((a, b) => a - b);
 }
