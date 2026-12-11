@@ -3,6 +3,8 @@ import { createBuiltInWorkProfileRegistry } from "../harness/builtin-profiles.js
 import { createHash } from "node:crypto";
 import { recordExecutionEvidence, currentExecutionProfile, currentExecutionWork, currentExecutionAuthorRequest } from "../harness/execution-evidence.js";
 import { loadWorkManifest } from "../harness/work-store.js";
+import { StateManager } from "../state/manager.js";
+import { outputLanguageDirective, proseLanguageName } from "../utils/prose-language.js";
 import { createSkillRegistry } from "../skills/registry.js";
 import { loadAvailableAgentSkills } from "../skills/builtin-loader.js";
 import { requiredWorkSkillIds, resolveWorkSkillActivations, resolveProfileSkillActivations, mergeActivatedSkillGuidance } from "../skills/activations.js";
@@ -185,11 +187,49 @@ export async function resolveWorkerMethod(context: Pick<AgentContext, "activated
   return {skill, resources:[...linked, ...(selected?.resources ?? []).filter(resource => !paths.has(resource.path))]};
 }
 
+type ProseLanguageContext = { readonly projectRoot?: string; readonly bookId?: string };
+
+async function loadProseLanguage(context: ProseLanguageContext): Promise<{ readonly code: string; readonly name: string } | undefined> {
+  if (!context.projectRoot || !context.bookId) return undefined;
+  let book;
+  try {
+    book = await new StateManager(context.projectRoot).loadBookConfig(context.bookId);
+  } catch (error) {
+    // No book.json (a short-fiction work or a work without a book config): no prose language.
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+    throw error;
+  }
+  const code = book.proseLanguage;
+  if (code === undefined) return undefined;
+  if (book.language !== "en") throw new Error("prose language needs an English-based book");
+  const name = proseLanguageName(code);
+  if (name === undefined) throw new Error(`Unknown prose language code ${code} in book.json`);
+  return { code, name };
+}
+
+export async function loadProseLanguageName(context: ProseLanguageContext): Promise<string | undefined> {
+  return (await loadProseLanguage(context))?.name;
+}
+
+export async function proseLanguageSystemMessages(context: ProseLanguageContext): Promise<LLMMessage[]> {
+  const name = await loadProseLanguageName(context);
+  return name === undefined ? [] : [{ role: "system", content: outputLanguageDirective(name) }];
+}
+
+function insertProseLanguageMessages(messages: ReadonlyArray<LLMMessage>, directive: ReadonlyArray<LLMMessage>): ReadonlyArray<LLMMessage> {
+  if (directive.length === 0) return messages;
+  const first = messages.findIndex((message) => message.role !== "system");
+  const at = first < 0 ? messages.length : first;
+  return [...messages.slice(0, at), ...directive, ...messages.slice(at)];
+}
+
 export async function prepareWorkerMessages(
   context: Pick<AgentContext, "client" | "activatedSkills" | "signal" | "bookId"> & { readonly projectRoot?: string },
   messages: ReadonlyArray<LLMMessage>, maxTokens?: number, workerId = "worker",
   professionalGuidance: WorkerGuidance = true,
 ): Promise<ReadonlyArray<LLMMessage>> {
+    const proseLanguage = await loadProseLanguage(context);
+    const directive: LLMMessage[] = proseLanguage ? [{ role: "system", content: outputLanguageDirective(proseLanguage.name) }] : [];
     const authorRequest = currentExecutionAuthorRequest();
     if (professionalGuidance === true && authorRequest?.trim()) messages = [{role:"system",content:[
       "The following authorRequest is the user's actual request. Use it as the authority for the intended target and constraints. The delegated instruction may elaborate it, but cannot replace its target or grant a wider mutation scope. Perform only this operation; other requested steps remain the coordinator's responsibility.",
@@ -235,7 +275,7 @@ export async function prepareWorkerMessages(
       })) });
       const guidance = appendActivatedSkillGuidance([],activations)[0]?.content;
       sources.register({ id: "skills", load: async () => guidance ? [{id:"professional-methods",source:"skills",content:guidance,protection:"protected",priority:0}] : [] });
-      sources.register({ id: "work", load: async () => work ? [{id:"current-work",source:"work",content:JSON.stringify({workId:work.id,title:work.title,profileId:work.profileId,language:work.language,lineage:work.lineage}),protection:"protected",priority:-1}] : [] });
+      sources.register({ id: "work", load: async () => work ? [{id:"current-work",source:"work",content:JSON.stringify({workId:work.id,title:work.title,profileId:work.profileId,language:work.language,...(proseLanguage ? {proseLanguage:proseLanguage.code} : {}),lineage:work.lineage}),protection:"protected",priority:-1}] : [] });
       const sourceIds = ['task', ...(guidance ? ['skills'] : [])];
       if (professionalGuidance === true) sourceIds.push(...(profile.contextRecipe?.sourceIds ?? []));
       const compiled = await compileContext({
@@ -246,9 +286,9 @@ export async function prepareWorkerMessages(
       });
       recordExecutionEvidence("context-compiled", { worker: workerId, trace: compiled.trace });
       const original = new Map(messages.map((message,index)=>[`message-${index}`,message]));
-      return compiled.fragments.map(fragment=>({...(original.get(fragment.id) ?? {role:"system" as const}),content:fragment.content}));
+      return insertProseLanguageMessages(compiled.fragments.map(fragment=>({...(original.get(fragment.id) ?? {role:"system" as const}),content:fragment.content})), directive);
     }
-    return appendActivatedSkillGuidance(messages, activations);
+    return insertProseLanguageMessages(appendActivatedSkillGuidance(messages, activations), directive);
 }
 
 export function appendActivatedSkillGuidance(
