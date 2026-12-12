@@ -10,6 +10,8 @@ import { resolveChapterLengthRequest } from "../agents/chapter-length-request.js
 import { runWorkerAgentTool, type WorkerResultTool } from "../agent/worker-agent.js";
 import { withExecutionEvidence } from "../harness/execution-evidence.js";
 import { buildLengthSpec } from "../utils/length-metrics.js";
+import { runInClaudeUsageScope, type ClaudeUsageSummary } from "../llm/claude-code/usage-ledger.js";
+import { WorkerToolSession } from "../agent/claude-code-worker.js";
 import { argValue, installFakeClaude, readFakeLog, type FakeScriptEntry } from "./helpers/fake-claude.js";
 
 const ENV_KEYS = ["PATH", "FAKE_CLAUDE_SCRIPT", "FAKE_CLAUDE_LOG", "ANTHROPIC_API_KEY"] as const;
@@ -64,14 +66,15 @@ describe("runClaudeCodeWorkerTool: chapter-length classifier", () => {
     const [invocation] = log;
     expect(argValue(invocation!.argv, "--model")).toBe("opus");
     expect(argValue(invocation!.argv, "--allowedTools")).toBe(`mcp__inkos__${TOOL}`);
-    expect(argValue(invocation!.argv, "--system-prompt")).toContain(`Finish by calling ${TOOL} exactly once.`);
+    expect(invocation!.systemPrompt).toContain(`Finish by calling ${TOOL} exactly once.`);
     expect(invocation!.anthropicKeys).toEqual([]);
     expect(invocation!.toolLists).toHaveLength(1);
     expect(invocation!.toolLists[0]!.map((tool) => tool.name)).toEqual([TOOL]);
     expect(invocation!.toolLists[0]![0]!.inputSchema).toMatchObject({
       type: "object", additionalProperties: false, required: ["target", "minimum", "maximum", "sourceQuote"],
     });
-    expect(invocation!.calls.map(({ isError, text }) => ({ isError, text }))).toEqual([{ isError: false, text: "Structured result received by the host." }]);
+    // Ended before the submit reply is written (C2): the fake sent the call; the resolved result shows the host accepted it.
+    expect(invocation!.sentCalls.map((call) => ({ name: call.name, args: call.args }))).toEqual([{ name: TOOL, args: VALID }]);
     const types = events.map((event) => event.type);
     expect(types).toEqual(expect.arrayContaining(["model-call-started", "model-attempt-completed", "model-call-completed"]));
   });
@@ -83,18 +86,20 @@ describe("runClaudeCodeWorkerTool: chapter-length classifier", () => {
       name: TOOL, label: "Length", description: "Length.",
       parameters: Type.Object({ target: Type.Integer(), minimum: Type.Integer(), maximum: Type.Integer(), sourceQuote: Type.String() }),
     }, { onUsage: (usage) => usages.push(usage) });
-    expect(usages).toEqual([{ promptTokens: 1000, completionTokens: 200, totalTokens: 1200 }]);
+    // Ended after the accepted submit: no result line, so usage is the messages' sum, output from each message_delta.
+    expect(usages).toEqual([{ promptTokens: 100, completionTokens: 50, totalTokens: 150 }]);
   });
 
   it("refuses an invalid submission with the validate() code and accepts the correction", async () => {
     const logPath = await install([{ responses: [submit(INVALID), submit(VALID)] }]);
     const { run, events } = await resolveLength();
     await expect(run).resolves.toMatchObject({ target: 12, minChapterLength: 8, maxChapterLength: 12 });
-    const [first, second] = readFakeLog(logPath)[0]!.calls;
+    const [invocation] = readFakeLog(logPath);
+    const [first] = invocation!.calls;
     expect(first).toMatchObject({ isError: true });
     expect(first!.text).toContain("CHAPTER_LENGTH_REQUEST_SOURCE_INVALID");
     expect(first!.text).toContain("Length values require an exact affirmative author instruction");
-    expect(second).toMatchObject({ isError: false });
+    expect(invocation!.sentCalls.map((call) => call.args)).toEqual([INVALID, VALID]);
     expect(events).toContainEqual(expect.objectContaining({ type: "worker-result-invalid" }));
   });
 
@@ -134,9 +139,34 @@ describe("runClaudeCodeWorkerTool: chapter-length classifier", () => {
   it("keeps the first valid result and refuses a later submission", async () => {
     const logPath = await install([{ responses: [submit(VALID), submit({ ...VALID, maximum: 11 })] }]);
     await expect((await resolveLength()).run).resolves.toMatchObject({ maxChapterLength: 12 });
-    const [, second] = readFakeLog(logPath)[0]!.calls;
-    expect(second).toMatchObject({ isError: true });
-    expect(second!.text).toContain("WORKER_RESULT_ALREADY_FINALIZED");
+    // The child is ended after the accepted submit, so the later submission is never sent;
+    // the WORKER_RESULT_ALREADY_FINALIZED branch stays as a guard.
+    const [invocation] = readFakeLog(logPath);
+    expect(invocation!.sentCalls.map((call) => call.args)).toEqual([VALID]);
+    expect(invocation!.results).toEqual([]);
+  });
+
+  it("refuses a tool call after the result is recorded, without throwing", async () => {
+    // Review focus 4: a call that got out before the kill is answered with an error result.
+    const session = new WorkerToolSession({ name: TOOL, label: "Length", description: "Length.", parameters: lengthSchema() }, 3, () => undefined);
+    session.hasSubmitted = true;
+    type Answer = (name: string, args: unknown, turn: number, messageId: string) => Promise<{ isError?: boolean; content: Array<{ type: string; text?: string }> }>;
+    const answer = (session as unknown as { answerCall: Answer }).answerCall.bind(session);
+    const late = await answer(TOOL, { ...VALID, maximum: 11 }, 1, "msg_late");
+    expect(late.isError).toBe(true);
+    expect(late.content[0]?.text).toContain("WORKER_RESULT_ALREADY_FINALIZED");
+  });
+
+  it("worker: a kill after submit is recorded as done", async () => {
+    const logPath = await install([{ responses: [{ toolCalls: [{ name: TOOL, args: VALID }, { name: TOOL, args: { ...VALID, maximum: 11 } }] }, { text: "done" }] }]);
+    let ledger: ClaudeUsageSummary | undefined;
+    const result = await runInClaudeUsageScope(async () => (await resolveLength()).run, (summary) => { ledger = summary; });
+    expect(result).toMatchObject({ maxChapterLength: 12 });
+    expect({ steps: ledger?.steps, failedSteps: ledger?.failedSteps }).toEqual({ steps: 1, failedSteps: 0 });
+    const [invocation] = readFakeLog(logPath);
+    // The kill may land before the second call is sent; when it is answered, it is refused, not thrown.
+    for (const late of invocation!.calls.slice(1)) expect(late.text).toContain("WORKER_RESULT_ALREADY_FINALIZED");
+    expect(invocation!.results).toEqual([]);
   });
 
   it("fails with WORKER_MODEL_ERROR when the child crashes", async () => {
@@ -246,7 +276,8 @@ describe("runClaudeCodeWorkerTool: supporting tools", () => {
     expect(argValue(invocation!.argv, "--allowedTools")).toBe("mcp__inkos__submit_probe,mcp__inkos__lookup,mcp__inkos__record_input");
     expect(invocation!.toolLists[0]!.map((t) => t.name)).toEqual(["submit_probe", "lookup", "record_input"]);
     expect(invocation!.toolLists[0]![1]!.inputSchema).toMatchObject({ type: "object", properties: { q: { type: "string" } }, required: ["q"] });
-    expect(invocation!.calls.map((c) => c.isError)).toEqual([false, false]);
+    expect(invocation!.calls[0]).toMatchObject({ name: "record_input", isError: false });
+    expect(invocation!.sentCalls.map((c) => c.name)).toEqual(["record_input", "submit_probe"]);
   });
 
   it("maps a supporting result's text and image blocks to MCP content", async () => {
@@ -288,12 +319,13 @@ describe("runClaudeCodeWorkerTool: supporting tools", () => {
     const { tool } = probeTool({ maxTurns: 4 });
     await expect(runWorkerAgentTool(client(), "opus", PROBE_MESSAGES, tool)).resolves.toEqual({ key: "Q1" });
     const [invocation] = readFakeLog(logPath);
-    const [, record, early, last] = invocation!.calls;
+    const [, record, early] = invocation!.calls;
+    const last = invocation!.sentCalls.at(-1);
     expect(record).toMatchObject({ name: "record_input", isError: false, response: 2 });
     expect(early).toMatchObject({ name: "submit_probe", isError: true, response: 2 });
     expect(JSON.parse(early!.text.split("\n")[0]!)).toMatchObject({ code: "WORKER_TOOL_UNAVAILABLE", tool: "submit_probe", allowedTools: ["record_input"] });
     expect(invocation!.toolLists.at(-1)!.map((t) => t.name)).toEqual(["submit_probe"]);
-    expect(last).toMatchObject({ name: "submit_probe", isError: false, response: 3 });
+    expect(last).toMatchObject({ name: "submit_probe", response: 3 });
   });
 
   it("refuses a supporting call on a final-turn response", async () => {
@@ -333,7 +365,7 @@ describe("runClaudeCodeWorkerTool: budget text and readback", () => {
     ] }]);
     await expect(runWorkerAgentTool(client(), "opus", PROBE_MESSAGES, probeTool().tool)).resolves.toEqual({ key: "Q1" });
     const [invocation] = readFakeLog(logPath);
-    const system = argValue(invocation!.argv, "--system-prompt")!;
+    const system = invocation!.systemPrompt!;
     expect(system).toContain(BUDGET);
     expect(system.endsWith(budget(1, 4))).toBe(true);
     const [lookup, record] = invocation!.calls;
@@ -349,10 +381,11 @@ describe("runClaudeCodeWorkerTool: budget text and readback", () => {
       { toolCalls: [call("submit_probe", { key: "Q1" })] },
     ] }]);
     await expect(runWorkerAgentTool(client(), "opus", PROBE_MESSAGES, probeTool({ maxTurns: 6 }).tool)).resolves.toEqual({ key: "Q1" });
-    const [, , early, last] = readFakeLog(logPath)[0]!.calls;
+    const [invocation] = readFakeLog(logPath);
+    const [, , early] = invocation!.calls;
     expect(early).toMatchObject({ name: "submit_probe", isError: true });
     expect(early!.text).toContain("WORKER_RESULT_READBACK_REQUIRED");
-    expect(last).toMatchObject({ name: "submit_probe", isError: false });
+    expect(invocation!.sentCalls.at(-1)).toMatchObject({ name: "submit_probe", response: 3 });
   });
 
   it("re-prompts with the budget block when supporting tools exist", async () => {
@@ -369,7 +402,7 @@ describe("runClaudeCodeWorkerTool: budget text and readback", () => {
   it("adds no budget text without supporting tools", async () => {
     const logPath = await install([{ responses: [submit(VALID)] }]);
     await (await resolveLength()).run;
-    expect(argValue(readFakeLog(logPath)[0]!.argv, "--system-prompt")).not.toContain("workerBudget");
+    expect(readFakeLog(logPath)[0]!.systemPrompt).not.toContain("workerBudget");
   });
 
   it("accepts the first of two submissions in one response while validate() is still running", async () => {
@@ -381,10 +414,11 @@ describe("runClaudeCodeWorkerTool: budget text and readback", () => {
       validate: async (value) => { await new Promise((resolve) => setTimeout(resolve, 50)); return value; },
     };
     await expect(runWorkerAgentTool(client(), "opus", [{ role: "user", content: "go" }], tool)).resolves.toMatchObject({ maximum: 12 });
-    const [first, second] = readFakeLog(logPath)[0]!.calls;
-    expect(first).toMatchObject({ isError: false });
-    expect(second).toMatchObject({ isError: true });
-    expect(second!.text).toContain("WORKER_RESULT_ALREADY_FINALIZED");
+    // The child is ended before the accepted submit's reply is written; the second submission is refused if it got out first.
+    const [invocation] = readFakeLog(logPath);
+    expect(invocation!.sentCalls[0]).toMatchObject({ name: TOOL, args: VALID });
+    for (const late of invocation!.calls.slice(1)) expect(late.text).toContain("WORKER_RESULT_ALREADY_FINALIZED");
+    expect(invocation!.results).toEqual([]);
   });
 
   it("names the CLI's stderr when the child crashes", async () => {
@@ -401,6 +435,18 @@ describe("runClaudeCodeWorkerTool: limits", () => {
   it("refuses a prompt past the context window before spawning", async () => {
     const logPath = await install([{ responses: [submit(VALID)] }]);
     await expect(runWorkerAgentTool(client(), "opus", [{ role: "user", content: "汉".repeat(140_000) }], lengthTool()))
+      .rejects.toMatchObject({ name: "ContextWindowExceededError" });
+    expect(readFakeLog(logPath)).toHaveLength(0);
+  });
+
+  it("worker: the context check counts every text block", async () => {
+    const logPath = await install([{ responses: [submit(VALID)] }]);
+    const messages = [
+      { role: "user" as const, content: "go" },
+      { role: "assistant" as const, content: "ok" },
+      { role: "user" as const, content: "汉".repeat(140_000) },
+    ];
+    await expect(runWorkerAgentTool(client(), "opus", messages, lengthTool()))
       .rejects.toMatchObject({ name: "ContextWindowExceededError" });
     expect(readFakeLog(logPath)).toHaveLength(0);
   });
@@ -434,7 +480,8 @@ describe("runClaudeCodeWorkerTool: limits", () => {
     await expect(runWorkerAgentTool(client(), "opus", [{ role: "user", content: AUTHOR_REQUEST }], lengthTool(),
       { recoverOutputLimit: true, maxTokens: 500, onUsage: (usage) => usages.push(usage) })).resolves.toMatchObject({ maximum: 12 });
     expect(readFakeLog(logPath).map((invocation) => invocation.maxOutputTokens)).toEqual(["500", "1000"]);
-    expect(usages).toEqual([{ promptTokens: 2000, completionTokens: 400, totalTokens: 2400 }]);
+    // First run: its result line (1000/200); second run ended after the submit: its message (100 in, 50 out from message_delta).
+    expect(usages).toEqual([{ promptTokens: 1100, completionTokens: 250, totalTokens: 1350 }]);
 
     logPath = await install([{ responses: [{ text: "x" }], apiError: "max_output_tokens" }, { responses: [submit(VALID)] }]);
     await expect(runWorkerAgentTool(client(), "opus", [{ role: "user", content: "go" }], lengthTool(), { maxTokens: 500 }))

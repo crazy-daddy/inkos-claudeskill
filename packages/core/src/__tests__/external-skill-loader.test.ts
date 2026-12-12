@@ -32,6 +32,7 @@ const BUILTIN_SKILL_IDS = [
   "inkos-story-import",
   "inkos-story-review",
   "inkos-storyboard",
+  "inkos-style-guide",
   "inkos-translation",
 ] as const;
 

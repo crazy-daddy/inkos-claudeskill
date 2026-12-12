@@ -21,7 +21,8 @@ it('binds reconciliation to proposed records and rechecks the repaired snapshot 
   const unchanged={...baseline,currentState:{...baseline.currentState,chapter:2},manifest:{...baseline.manifest,lastAppliedChapter:2}};
   const corrected=applyRuntimeStateDelta({snapshot:baseline,delta:{chapter:2,factOps:{upsert:[{subject:'Nina',predicate:'location',object:'hall'},{subject:'key',predicate:'location',object:'desk'}],expire:[]},hookOps:{upsert:[],mention:[],resolve:[],defer:[]},newHookCandidates:[]}});
   const output=(snapshot:RuntimeStateSnapshot)=>({chapterNumber:2,title:'Move',content:chapter,runtimeStateSnapshot:snapshot,
-    updatedState:renderCurrentStateProjection(snapshot.currentState,'en'),updatedHooks:renderHooksProjection(snapshot.hooks,'en')} as WriteChapterOutput);
+    runtimeStateDelta:{chapter:2,factOps:{upsert:snapshot===corrected?[{subject:'Nina',predicate:'location',object:'hall'},{subject:'key',predicate:'location',object:'desk'}]:[],expire:[]},hookOps:{upsert:[],mention:[],resolve:[],defer:[]},newHookCandidates:[]},
+    updatedState:renderCurrentStateProjection(snapshot.currentState,'en'),updatedHooks:renderHooksProjection(snapshot.hooks,'en')} as unknown as WriteChapterOutput);
   const requests:any[]=[],validationInputs:any[]=[];
   const server=createServer(async(req,res)=>{
     const chunks=[];for await(const chunk of req)chunks.push(chunk);const body=JSON.parse(Buffer.concat(chunks).toString());requests.push(body);
@@ -40,16 +41,20 @@ it('binds reconciliation to proposed records and rechecks the repaired snapshot 
   });server.listen(0,'127.0.0.1');await once(server,'listening');
   try{
     const client=createLLMClient({service:'custom',provider:'openai',configSource:'studio',model:'fixture',apiKey:'fixture',baseUrl:`http://127.0.0.1:${(server.address() as {port:number}).port}/v1`,apiFormat:'chat',stream:false,thinkingBudget:0});
-    const settleChapterState=vi.fn().mockResolvedValue(output(corrected));
-    const result=await validateChapterTruthPersistence({writer:{settleChapterState},validator:new StateValidatorAgent({client,model:'fixture',projectRoot:'/tmp'}),book:{} as never,bookDir:'/unused',chapterNumber:2,title:'Move',content:chapter,persistenceOutput:output(unchanged),previousTruth:{oldState:renderCurrentStateProjection(baseline.currentState,'en'),oldHooks:renderHooksProjection(baseline.hooks,'en'),snapshot:baseline},authorityContext:{storyFrame:'A future scene will end at the garden.',bookRules:'Build dramatic scenes.'},reducedControlInput:{chapterIntent:'Record the current scene.',contextPackage:{chapter:2,selectedContext:[]}},language:'en',logWarn:()=>{}});
+    const settleChapterState=vi.fn(),settleCorrectionState=vi.fn().mockResolvedValue(output(corrected)),projectDelta=vi.fn().mockResolvedValue(output(corrected));
+    const result=await validateChapterTruthPersistence({writer:{settleChapterState,settleCorrectionState,projectDelta},validator:new StateValidatorAgent({client,model:'fixture',projectRoot:'/tmp'}),book:{} as never,bookDir:'/unused',chapterNumber:2,title:'Move',content:chapter,persistenceOutput:output(unchanged),previousTruth:{oldState:renderCurrentStateProjection(baseline.currentState,'en'),oldHooks:renderHooksProjection(baseline.hooks,'en'),snapshot:baseline},authorityContext:{storyFrame:'A future scene will end at the garden.',bookRules:'Build dramatic scenes.'},reducedControlInput:{chapterIntent:'Record the current scene.',contextPackage:{chapter:2,selectedContext:[]}},language:'en',logWarn:()=>{}});
     expect(requests).toHaveLength(4);
     expect(validationInputs.map(input=>input.sources.map((source:any)=>source.sourceId))).toEqual([['chapter'],['chapter'],['chapter'],['chapter']]);
-    expect(validationInputs.map(input=>Object.fromEntries(input.targets.filter((t:any)=>t.active).map((t:any)=>[t.after.subject,t.after.object])))).toEqual([
+    expect(validationInputs.map(input=>Object.fromEntries([...input.targets.filter((t:any)=>t.active).map((t:any)=>[t.after.subject,t.after.object]),...(input.unchangedActive??[]).map((f:any)=>[f.subject,f.object])]))).toEqual([
       {Nina:'gallery',key:'pocket'},{Nina:'gallery',key:'pocket'},{Nina:'gallery',key:'pocket'},{Nina:'hall',key:'desk'},
     ]);
+    // Calls 1–3 list unchanged active facts; call 4, the re-check after the repair, lists only what the repair touched.
+    expect(validationInputs.map(input=>'unchangedActive' in input)).toEqual([true,true,true,false]);
     expect(JSON.parse(requests[1].messages.find((m:any)=>m.role==='tool').content)).toMatchObject({code:'STATE_CORRECTION_TARGET_INVALID'});
-    expect(settleChapterState).toHaveBeenCalledTimes(1);
-    const feedback=settleChapterState.mock.calls[0]![0].validationFeedback;
+    expect(settleChapterState).not.toHaveBeenCalled();
+    expect(settleCorrectionState).toHaveBeenCalledTimes(1);
+    expect(settleCorrectionState.mock.calls[0]![0].previous).toEqual(output(unchanged).runtimeStateDelta);
+    const feedback=settleCorrectionState.mock.calls[0]![0].trigger.feedback;
     expect(feedback).toContain('[state-reconciliation:fact-0]');expect(feedback).toContain('[state-reconciliation:fact-1]');expect(feedback).not.toContain('[state-projection-review]');
     expect(result.validation).toMatchObject({consistent:true,reconciliationRequired:false});expect(result.persistenceOutput.runtimeStateSnapshot).toEqual(corrected);
   }finally{server.closeAllConnections();await new Promise<void>((resolve,reject)=>server.close(error=>error?reject(error):resolve()));}
@@ -62,11 +67,12 @@ it('retains the same authority context through initial validation and settlement
   const validate=vi.fn<(...args:unknown[])=>Promise<ValidationResult>>()
     .mockResolvedValueOnce({consistent:false,reconciliationRequired:true,observations:[]})
     .mockResolvedValueOnce({consistent:true,reconciliationRequired:false,observations:[]});
-  const settleChapterState=vi.fn().mockResolvedValue(corrected);
-  const result=await validateChapterTruthPersistence({writer:{settleChapterState},validator:{validate},book:{} as never,bookDir:'/unused',chapterNumber:1,title:'Chapter',content:'Current chapter',persistenceOutput:initial,previousTruth:{oldState:'Baseline',oldHooks:'Prior hooks'},authorityContext:authority,reducedControlInput:{chapterIntent:'Current intent',contextPackage:{} as never},language:'en',logWarn:()=>{}});
+  const settleChapterState=vi.fn(),settleCorrectionState=vi.fn().mockResolvedValue(corrected),projectDelta=vi.fn().mockResolvedValue(corrected);
+  const result=await validateChapterTruthPersistence({writer:{settleChapterState,settleCorrectionState,projectDelta},validator:{validate},book:{} as never,bookDir:'/unused',chapterNumber:1,title:'Chapter',content:'Current chapter',persistenceOutput:initial,previousTruth:{oldState:'Baseline',oldHooks:'Prior hooks'},authorityContext:authority,reducedControlInput:{chapterIntent:'Current intent',contextPackage:{} as never},language:'en',logWarn:()=>{}});
   expect(validate).toHaveBeenCalledTimes(2);
   expect(validate.mock.calls.map(args=>args[7])).toEqual([authority,authority]);
-  expect(settleChapterState).toHaveBeenCalledTimes(1);
+  expect(settleChapterState).not.toHaveBeenCalled();
+  expect(settleCorrectionState).toHaveBeenCalledTimes(1);
   expect(result.persistenceOutput).toBe(corrected);
   expect(result.validation).toMatchObject({consistent:true,reconciliationRequired:false});
 });

@@ -11,6 +11,7 @@ import { runAsWorkflowTrajectory } from "../../llm/agent-trajectory.js";
 import {StateManager} from "../../state/manager.js";
 import type {WorkManifest} from "../contracts.js";
 import type {BookConfig} from "../../models/book.js";
+import { proseLanguageName, proseLanguageScriptSupported } from "../../utils/prose-language.js";
 
 interface LongformToolOptions {
   readonly activeWork?: {readonly work:WorkManifest;readonly projectRoot:string};
@@ -27,6 +28,7 @@ const BookCreateParams = Type.Object({
   genre: Type.Optional(Type.String()),
   platform: Type.Optional(Type.String({ minLength: 1 })),
   language: Type.Optional(Type.Union([Type.Literal("zh"), Type.Literal("en")])),
+  proseLanguage: Type.Optional(Type.String({ minLength: 2, maxLength: 35 })),
   targetChapters: Type.Optional(Type.Integer({ minimum: 1 })),
   chapterWordCount: Type.Optional(Type.Integer({ minimum: 1 })),
   minChapterLength: Type.Optional(Type.Integer({minimum:1,description:"Lower end of an explicitly requested per-chapter range. Preserve it as a Work constraint."})),
@@ -130,6 +132,13 @@ export function createBookFoundationTool(
           try{existing=await state.loadBookConfig(id);}catch(error){if((error as NodeJS.ErrnoException).code!=="ENOENT")throw error;}
         }
         const language = existing?.language ?? (options.activeWork ? options.activeWork.work.language==="en"?"en":"zh" : payload?.language ?? params.language ?? options.language ?? "zh");
+        const requestedProse = payload?.proseLanguage ?? params.proseLanguage ?? existing?.proseLanguage;
+        if (requestedProse !== undefined) {
+          if (proseLanguageName(requestedProse) === undefined) throw new Error(`create_book.proseLanguage "${requestedProse}" is not a known language code.`);
+          if (!proseLanguageScriptSupported(requestedProse)) throw new Error(`create_book.proseLanguage "${requestedProse}" uses a script that word counting does not support.`);
+          if (language !== "en") throw new Error('create_book.proseLanguage requires language "en".');
+        }
+        const proseLanguage = requestedProse === undefined ? undefined : Intl.getCanonicalLocales(requestedProse)[0];
         const skills = activatedSkills(options, "architect");
         const now = new Date().toISOString();
         progress(onUpdate, `Creating foundation for "${id}"...`);
@@ -140,6 +149,7 @@ export function createBookFoundationTool(
           genre: payload?.genre ?? params.genre ?? existing?.genre ?? "other",
           platform: payload?.platform ?? params.platform ?? existing?.platform ?? "other",
           language,
+          ...(proseLanguage !== undefined ? { proseLanguage } : {}),
           status: "outlining",
           targetChapters: payload?.targetChapters ?? params.targetChapters ?? existing?.targetChapters ?? 200,
           chapterWordCount: payload?.chapterWordCount ?? params.chapterWordCount ?? existing?.chapterWordCount ?? defaultChapterLength(language),
@@ -242,6 +252,7 @@ export function createWriteChaptersTool(
             wordCount: result.wordCount,
             observations: result.review.observations,
             ...(result.pendingStateProjection ? {pendingStateProjection:result.pendingStateProjection} : {}),
+            ...(result.stateFlags ? { stateFlags: result.stateFlags } : {}),
             ...(result.contextTrace ? { contextTrace: result.contextTrace } : {}),
           })),
         });
@@ -313,6 +324,7 @@ export function createReviseChapterTool(
             observations: result.observations,
             reviewedChapters:result.reviewedContentHash?[{chapterNumber:result.chapterNumber,contentHash:result.reviewedContentHash}]:[],
             ...(result.delivery?{delivery:result.delivery}:{}),
+            ...(result.stateFlags ? { stateFlags: result.stateFlags } : {}),
             skillIds: skills.map((skill) => skill.skill.id),
           },
         );
@@ -345,6 +357,38 @@ export function createGenerateStyleGuideTool(
         bookId,
         sourceName: params.sourceName,
         guideLength: guide.length,
+        skillIds: skills.map((skill) => skill.skill.id),
+      });
+    },
+  };
+}
+
+const RefreshStyleGuideParams = Type.Object({
+  chapters: Type.Array(Type.Integer({ minimum: 1 }), { minItems: 1 }),
+});
+
+export function createRefreshStyleGuideTool(
+  pipeline: PipelineRunner,
+  activeBookId: string,
+  options: LongformToolOptions = {},
+): AgentTool<typeof RefreshStyleGuideParams> {
+  return {
+    name: "refresh_style_guide",
+    label: "Refresh style guide",
+    description: "Rewrite the active book's style guide from the text of the named chapters; the old guide is backed up first.",
+    parameters: RefreshStyleGuideParams,
+    async execute(_toolCallId, params, signal) {
+      const bookId = resolveBookId("refresh_style_guide", undefined, activeBookId);
+      const skills = activatedSkills(options, "style-guide");
+      const result = await runPipeline(pipeline, signal, options, () => pipeline.refreshStyleGuide(bookId, params.chapters));
+      return textResult(`Refreshed style guide for "${bookId}".`, {
+        kind: "style_guide_refreshed",
+        workId: bookId,
+        bookId,
+        chapters: params.chapters,
+        guidePath: "story/style_guide.md",
+        ...(result.backupPath ? { backupPath: result.backupPath } : {}),
+        guideLength: result.guide.length,
         skillIds: skills.map((skill) => skill.skill.id),
       });
     },

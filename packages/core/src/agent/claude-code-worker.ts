@@ -21,7 +21,7 @@ import {
   type LLMClient,
   type LLMMessage,
 } from "../llm/provider.js";
-import { claudeCodeIdleTimeoutMs } from "../llm/claude-code/client.js";
+import { claudeCodeEffort, claudeCodeIdleTimeoutMs } from "../llm/claude-code/client.js";
 import { CLAUDE_CODE_MAX_OUTPUT_TOKENS } from "../llm/claude-code/constants.js";
 import { claudeCodeUsageLimitError, isClaudeCodeUsageLimit } from "../llm/claude-code/text-transport.js";
 import { TextModelCall } from "../llm/text-call-evidence.js";
@@ -390,14 +390,20 @@ function workerPrompt<T extends TSchema>(session: WorkerToolSession<T>, messages
 
 /** Spec decision 11, Q5: the structured path checks the context window before spawning, as chatCompletion does. */
 function assertPromptFits(client: LLMClient, modelId: string, prompt: WorkerPrompt, options: WorkerOptions): void {
-  const text = prompt.userContent.find((block) => block.type === "text");
+  const textTokens = prompt.userContent.reduce((sum, block) => sum + (block.type === "text" ? estimateTextTokens(block.text) : 0), 0);
   const images = prompt.userContent.filter((block) => block.type === "image").length;
   assertWithinContextWindow({
     piModel: client._piModel!,
     model: modelId,
-    estimatedInputTokens: estimateTextTokens(prompt.systemPrompt) + estimateTextTokens(text?.type === "text" ? text.text : "") + ESTIMATED_IMAGE_TOKENS * images,
+    estimatedInputTokens: estimateTextTokens(prompt.systemPrompt) + textTokens + ESTIMATED_IMAGE_TOKENS * images,
     reservedOutputTokens: options.maxTokens ?? client.defaults.maxTokens,
   });
+}
+
+/** The step's `--effort` (a role override's or `llm.effort`), when set. */
+function effortOf(client: LLMClient): { effort?: string } {
+  const effort = claudeCodeEffort(client.defaults.extra);
+  return effort ? { effort } : {};
 }
 
 /** Runs the child against a fresh tool server and returns its final result. */
@@ -405,20 +411,24 @@ async function runChild<T extends TSchema>(
   setup: WorkerRunSetup<T>, prompt: WorkerPrompt, hooks: RunHooks, run: { maxOutputTokens?: number; signal: AbortSignal },
 ): Promise<ClaudeRunResult> {
   const { session } = setup;
+  let child: ClaudeRun | undefined;
   const server = await startToolServer({
     listTools: AsyncResource.bind(() => session.listTools()),
     callTool: AsyncResource.bind((name: string, args: unknown) => {
       hooks.activity();
       return session.callTool(name, args).finally(() => hooks.activity());
     }),
+    // Spec C2: once the final submit is accepted, end the child before its reply
+    // is written, so it cannot make a closing request; the run is already done.
+    afterCall: async () => { if (session.hasSubmitted) await child?.finish(); },
   });
   hooks.notify = () => server.notifyToolsChanged();
   try {
-    let child: ClaudeRun | undefined;
     child = startClaude({
       model: setup.modelId, systemPrompt: prompt.systemPrompt, userContent: prompt.userContent, mcpUrl: server.url,
       allowedTools: session.permittedTools(),
       ...(run.maxOutputTokens !== undefined ? { maxOutputTokens: run.maxOutputTokens } : {}),
+      ...effortOf(setup.client),
       signal: run.signal,
     }, {
       onAssistantBlock: (messageId, block) => session.onAssistantBlock(messageId, block),

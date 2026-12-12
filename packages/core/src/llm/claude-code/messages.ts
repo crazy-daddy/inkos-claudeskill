@@ -1,4 +1,5 @@
-// Renders InkOS LLM messages into one `claude -p` prompt (claude-code provider).
+// Renders InkOS LLM messages into one `claude -p` prompt (claude-code provider),
+// one text block per message.
 // The spike showed an assistant line in stream-json input is not used as a
 // prefill, so prior assistant output is rendered into the user text instead.
 import type { ImageContent } from "@mariozechner/pi-ai";
@@ -27,9 +28,13 @@ export function toClaudePrompt(
   const systemPrompt = messages.filter((message) => message.role === "system").map((message) => message.content).join("\n\n");
   const rest = messages.filter((message) => message.role !== "system");
   if (rest.length === 0) throw new Error("toClaudePrompt: no user or assistant message to send.");
+  // One block per message: a shared prefix then ends a block, which the cache spike showed is what hits across runs.
   const parts = rest.map(renderMessage);
-  if (continuesAssistant(rest)) parts[parts.length - 1] = `${parts[parts.length - 1]}\n\n${CONTINUE_SENTENCE}`;
-  const userContent: ClaudeUserBlock[] = [{ type: "text", text: parts.join("\n\n") }];
+  const lastIndex = parts.length - 1;
+  const texts = continuesAssistant(rest)
+    ? parts.map((part, index) => (index === lastIndex ? `${part}\n\n${CONTINUE_SENTENCE}` : part))
+    : parts;
+  const userContent: ClaudeUserBlock[] = texts.map((text) => ({ type: "text", text }));
   for (const image of images) {
     userContent.push({ type: "image", source: { type: "base64", media_type: image.mimeType, data: image.data } });
   }

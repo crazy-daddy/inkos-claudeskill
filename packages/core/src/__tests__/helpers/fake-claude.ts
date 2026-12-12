@@ -17,6 +17,10 @@ export type FakeScriptEntry = {
   resultText?: string;
   /** After system:init and the first stdin line, silence this long before the first response. */
   hangMs?: number;
+  /** Usage on every assistant line instead of the default 100/20. */
+  messageUsage?: Record<string, unknown>;
+  /** No MCP wait before a response: the next request starts right after a tool result, as in the real CLI. */
+  noWait?: boolean;
   /** Written to stderr before the fake exits. */
   stderr?: string;
 };
@@ -24,6 +28,8 @@ export type FakeScriptEntry = {
 export type FakeInvocation = {
   index: number;
   argv: string[];
+  /** The system prompt the run was given, read by the fake from its file at start. */
+  systemPrompt?: string;
   cwd?: string;
   anthropicKeys: string[];
   useKeys: string[];
@@ -32,8 +38,13 @@ export type FakeInvocation = {
   stdinLines: unknown[];
   toolLists: Array<Array<{ name: string; inputSchema: unknown }>>;
   listChangedPushes: number;
+  /** Tool calls the fake sent, answered or not (a run ended after its submit never sees the reply). */
+  sentCalls: Array<{ name: string; args: unknown; response: number }>;
+  /** Tool calls the fake got a reply to. */
   calls: Array<{ name: string; args: unknown; isError: boolean; text: string; content?: unknown[]; response: number }>;
   results: Array<{ isError: boolean; apiError?: string }>;
+  /** Model requests the fake answered (its `response` events). */
+  responses: number;
   crashed: boolean;
 };
 
@@ -79,7 +90,7 @@ export async function installFakeClaude(dir: string, script: FakeScriptEntry[]):
 function emptyInvocation(index: number): FakeInvocation {
   return {
     index, argv: [], anthropicKeys: [], useKeys: [], stdinLines: [], toolLists: [],
-    listChangedPushes: 0, calls: [], results: [], crashed: false,
+    listChangedPushes: 0, sentCalls: [], calls: [], results: [], responses: 0, crashed: false,
   };
 }
 
@@ -90,6 +101,7 @@ function applyEvent(target: FakeInvocation, event: LogEvent): void {
     case "start":
       target.argv = event.argv as string[];
       target.cwd = event.cwd as string;
+      if (typeof event.systemPrompt === "string") target.systemPrompt = event.systemPrompt;
       target.anthropicKeys = event.anthropicKeys as string[];
       target.useKeys = event.useKeys as string[];
       if (typeof event.maxOutputTokens === "string") target.maxOutputTokens = event.maxOutputTokens;
@@ -98,6 +110,7 @@ function applyEvent(target: FakeInvocation, event: LogEvent): void {
     case "stdin": target.stdinLines.push(event.line); break;
     case "tools": target.toolLists.push(event.list as FakeInvocation["toolLists"][number]); break;
     case "listChanged": target.listChangedPushes += 1; break;
+    case "call-sent": target.sentCalls.push({ name: event.name as string, args: event.args, response: event.response as number }); break;
     case "call": target.calls.push({
       name: event.name as string, args: event.args, isError: event.isError as boolean,
       text: event.text as string, content: event.content as unknown[], response: event.response as number,
@@ -105,6 +118,7 @@ function applyEvent(target: FakeInvocation, event: LogEvent): void {
     case "result": target.results.push({
       isError: event.isError as boolean, ...(event.apiError ? { apiError: event.apiError as string } : {}),
     }); break;
+    case "response": target.responses += 1; break;
     case "crash": target.crashed = true; break;
     default: break;
   }

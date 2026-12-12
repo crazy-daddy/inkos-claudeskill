@@ -46,6 +46,14 @@ export function renderNarrativeSelectedContext(
 
   return entries
     .map((entry, index) => {
+      // Current-state facts carry no reason or protection worth rendering;
+      // the source id in the heading is enough to cite them.
+      if (entry.source.startsWith("runtime/current_state#")) {
+        return [
+          `### ${heading} ${index + 1}: ${entry.source}`,
+          entry.excerpt ? `- ${detailLabel}: ${entry.excerpt}` : "",
+        ].filter(Boolean).join("\n");
+      }
       const lines = [
         `### ${heading} ${index + 1}`,
         JSON.stringify({source:entry.source,protection:entry.protection}),

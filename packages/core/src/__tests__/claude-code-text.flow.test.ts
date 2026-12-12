@@ -57,7 +57,7 @@ describe("chatCompletion on a claude-code client", () => {
     expect(invocations(logPath)).toBe(1);
     expect(invocation!.argv).not.toContain("--mcp-config");
     expect(invocation!.maxOutputTokens).toBe("64000");
-    expect(argValue(invocation!.argv, "--system-prompt")).toBe("S");
+    expect(invocation!.systemPrompt).toBe("S");
     expect(deltas).toEqual(["hi"]);
     expect(events).toEqual(expect.arrayContaining(["model-call-started", "model-attempt-completed", "model-call-completed"]));
     expect(events).not.toContain("text-model-request-prepared");

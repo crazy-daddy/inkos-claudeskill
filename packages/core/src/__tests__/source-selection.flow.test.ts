@@ -71,7 +71,7 @@ it('keeps the complete source corpus without a model dependency when it fits, an
     const writer=vi.spyOn(WriterAgent.prototype,'writeChapter').mockRejectedValue(Object.assign(new Error('Writing boundary reached'),{code:'WRITER_BOUNDARY'}));
     await expect(new PipelineRunner({projectRoot:root,client,model:'fixture'}).writeChapters(book.id,1,{startChapterNumber:1})).rejects.toMatchObject({code:'WRITER_BOUNDARY'});
     expect(calls).toBe(5);
-    expect(new Set(writer.mock.calls[0]![0].contextPackage?.selectedContext.map(entry=>entry.source))).toEqual(new Set([...completeSources,'story/current_focus.md','story/author_intent.md']));
+    expect(new Set(writer.mock.calls[0]![0].contextPackage?.selectedContext.map(entry=>entry.source))).toEqual(new Set([...completeSources,'story/author_intent.md']) /* current_focus.md is still the shipped template: left out (spec Q16) */);
     const pipelineTrace=JSON.parse(await readFile(join(bookDir,'story/runtime/chapter-0001.trace.json'),'utf8'));
     expect(pipelineTrace.retrieval).toMatchObject({selectionMode:'complete',semanticSelectedIds:[]});
     expect(await state.loadChapterIndex(book.id)).toEqual([]);
@@ -98,3 +98,25 @@ it('selects a source by its bounded candidate number while preserving its exact 
     expect(calls).toBe(2);
   }finally{server.closeAllConnections();await new Promise<void>(resolve=>server.close(()=>resolve()));await rm(root,{recursive:true,force:true});}
 },15000);
+
+it('candidate ids keep stored numbering',async()=>{
+  const root=await mkdtemp(join(tmpdir(),'inkos-current-state-ids-'));
+  const bookDir=join(root,'works/story/source');
+  try{
+    await createInitialRuntimeState({bookDir,language:'en'});
+    const fact=(subject:string,object:string,validFromChapter:number,validUntilChapter:number|null)=>({subject,predicate:'location',object,validFromChapter,validUntilChapter,sourceChapter:validFromChapter});
+    await writeFile(join(bookDir,'story/state/current_state.json'),JSON.stringify({chapter:3,facts:[
+      fact('witness','station',1,1),fact('witness','harbor',2,null),fact('neighbour','market',1,null)]}));
+    const manifestPath=join(bookDir,'story/state/manifest.json');
+    await writeFile(manifestPath,JSON.stringify({...JSON.parse(await readFile(manifestPath,'utf8')),lastAppliedChapter:3}));
+    const candidates:Array<{source:string}>=[];
+    const goal='Continue the story.';
+    const plan={intent:{chapter:4,goal},memo:{chapter:4,goal,body:goal,threadRefs:[]},intentMarkdown:goal,runtimePath:'runtime/chapter-4.intent.md',plannerInputs:[]};
+    const book={id:'story',title:'Story',genre:'general',platform:'other' as const,status:'active' as const,targetChapters:5,chapterWordCount:1000,language:'en' as const,createdAt:new Date().toISOString(),updatedAt:new Date().toISOString()};
+    const client=createLLMClient({service:'custom',provider:'openai',configSource:'studio',model:'fixture',apiKey:'fixture',baseUrl:'http://127.0.0.1:9/v1',apiFormat:'chat',stream:false,thinkingBudget:0,temperature:0});
+    await new ComposerAgent({client,model:'fixture',projectRoot:root}).composeChapter({book,bookDir,chapterNumber:4,plan,
+      outlineSectionSelector:async request=>{if(request.kind==='current-state')candidates.push(...request.candidates);return request.candidates.map(candidate=>candidate.source);},
+      memorySemanticSelector:async request=>request.candidates.map(candidate=>candidate.id)});
+    expect(candidates.map(candidate=>candidate.source)).toEqual(['runtime/current_state#2-witness-location','runtime/current_state#3-neighbour-location']);
+  }finally{await rm(root,{recursive:true,force:true});}
+});

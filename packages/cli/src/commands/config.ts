@@ -160,7 +160,9 @@ configCommand
     }
   });
 
-const KNOWN_AGENTS = ["writer", "auditor", "reviser", "architect", "radar", "chapter-analyzer"] as const;
+const KNOWN_AGENTS = ["writer", "settler", "auditor", "reviser", "reviser-selection", "architect", "planner", "radar", "chapter-analyzer", "state-validator"] as const;
+/** Roles whose model follows another role's override when they have none (core runner resolveOverride). */
+const ROLE_FALLBACKS: Readonly<Record<string, string>> = { settler: "writer", "reviser-selection": "reviser" };
 const ENV_VAR_NAME_PATTERN = /^[A-Za-z_][A-Za-z0-9_]*$/;
 
 function validateApiKeyEnvName(value: string): string | undefined {
@@ -268,7 +270,7 @@ configCommand
         return;
       }
 
-      log(`Default model: ${defaultModel}\n`);
+      log(`Default model: ${defaultModel}${typeof config.llm?.effort === "string" ? ` (effort ${config.llm.effort})` : ""}\n`);
       if (Object.keys(overrides).length === 0) {
         log("No agent-specific overrides. All agents use the default model.");
         return;
@@ -279,14 +281,18 @@ configCommand
           log(`  ${agent} → ${value}`);
         } else {
           const o = value as Record<string, unknown>;
-          const parts = [o.model as string];
+          const parts = [typeof o.model === "string" ? o.model : `${defaultModel} (project model)`];
           if (o.baseUrl) parts.push(`@ ${o.baseUrl}`);
           if (o.stream === false) parts.push("[no-stream]");
+          if (typeof o.effort === "string") parts.push(`effort ${o.effort}`);
           log(`  ${agent} → ${parts.join(" ")}`);
         }
       }
       log("");
-      const usingDefault = KNOWN_AGENTS.filter((a) => !(a in overrides));
+      // "settler" and "reviser-selection" follow the writer's and reviser's overrides when they have none.
+      const followers = Object.entries(ROLE_FALLBACKS).filter(([role, parent]) => !(role in overrides) && parent in overrides);
+      for (const [role, parent] of followers) log(`  ${role} → as ${parent}`);
+      const usingDefault = KNOWN_AGENTS.filter((a) => !(a in overrides) && !followers.some(([role]) => role === a));
       if (usingDefault.length > 0) {
         log(`Using default: ${usingDefault.join(", ")}`);
       }

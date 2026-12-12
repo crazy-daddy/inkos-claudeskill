@@ -76,7 +76,9 @@ describe("claude-code: continuity audit through claude -p", () => {
     expect(calls[0]).toMatchObject({ name: "record_review_observation", isError: false });
     expect(calls[1]).toMatchObject({ name: "submit_chapter_review", isError: true });
     expect(calls[1]!.text).toContain("WORKER_RESULT_READBACK_REQUIRED");
-    expect(calls[2]).toMatchObject({ name: "submit_chapter_review", isError: false, text: expect.stringContaining("Structured result received by the host.") });
+    // C2: the run ends before the accepted submit's reply is written, so the fake logs it as sent;
+    // its acceptance is the persisted review below.
+    expect(log.flatMap((invocation) => invocation.sentCalls).filter((call) => call.name === "submit_chapter_review")).toHaveLength(2);
     expect(review.observations).toMatchObject([{ code: "COUNT", assessment: "issue" }]);
     expect((await state.loadChapterIndex("museum"))[0]!.observations).toEqual(review.observations);
     for (const invocation of log) {

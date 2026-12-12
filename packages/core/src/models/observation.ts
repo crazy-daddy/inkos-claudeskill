@@ -9,6 +9,8 @@ export const ObservationSchema = z.object({
   category: z.enum(["execution", "quality", "scope"]).optional(),
   assessment: z.enum(["issue", "resolved", "unavailable", "observation"]).optional(),
   scope: z.string().optional(),
+  /** For an issue: how far its fix reaches (set by the review). */
+  repairScope: z.enum(["local", "structural", "unknown"]).optional(),
   targetHash: z.string().optional(),
   target: z.object({ workId: z.string(), artifactId: z.string(), revisionId: z.string() }).strict().optional(),
   sourceRefs: z.array(z.object({ sourceId: z.string().min(1), quote: z.string().min(1) }).strict()).optional(),

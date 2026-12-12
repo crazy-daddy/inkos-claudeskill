@@ -14,6 +14,7 @@ import {
 import type { TextModelAttempt } from "../text-call-evidence.js";
 import { toClaudePrompt } from "./messages.js";
 import { runClaude, type ClaudeRunResult } from "./spawn.js";
+import { claudeCodeEffort } from "./client.js";
 
 export type ClaudeCodeRequestError = LLMProviderRequestError & { readonly apiError?: string; readonly replayable: boolean };
 
@@ -71,6 +72,7 @@ export async function chatCompletionViaClaudeCode(
   try {
     const result = await runClaude({
       model, systemPrompt: prompt.systemPrompt, userContent: prompt.userContent, maxOutputTokens: resolved.maxTokens,
+      ...(claudeCodeEffort(resolved.extra) ? { effort: claudeCodeEffort(resolved.extra) } : {}),
       ...(signal ? { signal } : {}),
     }, {
       onTextDelta: (delta) => { monitor.onChunk(delta); onTextDelta?.(delta); },

@@ -13,7 +13,7 @@ it("archives explicitly withdrawn premises, excludes them from future retrieval 
   const resolved: HookRecord = { ...planned, hookId: "past", status: "resolved" };
   const active: HookRecord = { ...planned, hookId: "active", status: "open" };
   try {
-    const settlement = createSettlementTools(new Set([planned.hookId, resolved.hookId, active.hookId]), false);
+    const settlement = createSettlementTools(new Set([planned.hookId, resolved.hookId, active.hookId]), false, []);
     expect(settlement.tools.some(t=>t.name==="propose_new_hook")).toBe(false);
     const update = settlement.tools.find(t=>t.name==="update_existing_hook")!;
     await expect(update.execute("bad", {...planned, hookId:"unknown"})).rejects.toMatchObject({code:"STATE_HOOK_ID_UNKNOWN"});

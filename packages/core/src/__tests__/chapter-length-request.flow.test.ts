@@ -11,6 +11,8 @@ import {persistChapterArtifacts} from '../pipeline/chapter-persistence.js';
 import {ChapterMetaSchema} from '../models/chapter.js';
 import {buildLengthSpec} from '../utils/length-metrics.js';
 import {readBookExportSource} from '../interaction/export-artifact.js';
+import {StateManager} from '../state/manager.js';
+import {outputLanguageDirective} from '../utils/prose-language.js';
 
 it('carries an original new-chapter range through repair, persisted metadata and export while preserving longer imported text',async()=>{
  const root=await mkdtemp(join(tmpdir(),'inkos-chapter-contract-'));
@@ -47,5 +49,31 @@ it('carries an original new-chapter range through repair, persisted metadata and
   expect(await resolveChapterLengthRequest(ctx,{authorRequest:'Write about twenty words.',workTitle:'After Closing',chapterNumber:2,fallback:saved.lengthSpec!})).toEqual(buildLengthSpec(20,'en'));
   await writeFile(join(dir,'0002_Return.md'),'# Chapter 2: Return\n\n'+'word '.repeat(18));
   expect((await readBookExportSource(state,'work')).delivery.chapters).toMatchObject([{chapterNumber:2,status:'needs_revision',measurements:{count:18}}]);
+ }finally{server.closeAllConnections();await new Promise<void>(resolve=>server.close(()=>resolve()));await rm(root,{recursive:true,force:true});}
+},20000);
+
+it('the chapter-length request tells a German book its language',async()=>{
+ const root=await mkdtemp(join(tmpdir(),'inkos-chapter-lang-'));
+ const requests:any[]=[];
+ const server=createServer(async(req,res)=>{
+  const chunks:Buffer[]=[];for await(const c of req)chunks.push(Buffer.from(c));requests.push(JSON.parse(Buffer.concat(chunks).toString()));
+  res.writeHead(200,{'Content-Type':'application/json'});res.end(JSON.stringify({choices:[{finish_reason:'tool_calls',message:{tool_calls:[{id:'lang-'+requests.length,type:'function',function:{name:'submit_chapter_length_bounds',arguments:JSON.stringify({target:0,minimum:0,maximum:0,sourceQuote:''})}}]}}]}));
+ });server.listen(0,'127.0.0.1');await once(server,'listening');
+ try{
+  const client=createLLMClient({provider:'openai',service:'custom',configSource:'studio',apiFormat:'chat',stream:false,model:'fixture',apiKey:'fixture',baseUrl:`http://127.0.0.1:${(server.address() as {port:number}).port}/v1`,thinkingBudget:0});
+  const now=new Date().toISOString();
+  const state=new StateManager(root);
+  const book=(id:string,proseLanguage?:string)=>state.saveBookConfig(id,{id,title:'Buch',genre:'general',platform:'other',status:'active',targetChapters:10,chapterWordCount:1000,language:'en',...(proseLanguage?{proseLanguage}:{}),createdAt:now,updatedAt:now});
+  await book('de-book','de');await book('en-book');
+  const input={authorRequest:'Make it quieter.',workTitle:'Buch',chapterNumber:1,fallback:buildLengthSpec(20,'en')};
+  const base={client,model:'fixture',projectRoot:root};
+  await resolveChapterLengthRequest({...base,bookId:'de-book'},input);
+  // The worker joins every system message into one wire system message.
+  const system=(i:number)=>requests[i].messages.filter((m:any)=>m.role==='system').map((m:any)=>m.content).join('\n\n');
+  expect(system(0)).toContain(outputLanguageDirective('German'));
+  expect(system(0)).toMatch(/^Identify the length instruction/);
+  await resolveChapterLengthRequest({...base,bookId:'en-book'},input);
+  await resolveChapterLengthRequest(base,input);
+  expect(requests[1].messages).toEqual(requests[2].messages);
  }finally{server.closeAllConnections();await new Promise<void>(resolve=>server.close(()=>resolve()));await rm(root,{recursive:true,force:true});}
 },20000);

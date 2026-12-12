@@ -8,6 +8,9 @@ import type { Logger } from "../utils/logger.js";
 import type { LengthLanguage } from "../utils/length-metrics.js";
 import { reconcileChapterStateAfterReview, unavailableStateValidation } from "./chapter-state-recovery.js";
 import { loadRuntimeStateSnapshot } from "../state/runtime-state-store.js";
+import type { Observation } from "../models/observation.js";
+import { applyFlaggedProjection, withFirstValidationNotes } from "./state-flags.js";
+import { isStateValidationStopError } from "./state-validation-stop.js";
 import {
   renderChapterSummariesProjection,
   renderCurrentStateProjection,
@@ -15,7 +18,7 @@ import {
 } from "../state/state-projections.js";
 
 export async function validateChapterTruthPersistence(params: {
-  readonly writer: Pick<WriterAgent, "settleChapterState">;
+  readonly writer: Pick<WriterAgent, "settleChapterState" | "settleCorrectionState" | "projectDelta">;
   readonly validator: Pick<StateValidatorAgent, "validate">;
   readonly book: BookConfig;
   readonly bookDir: string;
@@ -39,9 +42,11 @@ export async function validateChapterTruthPersistence(params: {
 }): Promise<{
   readonly validation: ValidationResult;
   readonly persistenceOutput: WriteChapterOutput;
+  readonly stateFlags: Observation[];
 }> {
   let validation: ValidationResult;
   let persistenceOutput = params.persistenceOutput;
+  let stateFlags: Observation[] = [];
 
   try {
     validation = await params.validator.validate(
@@ -55,11 +60,11 @@ export async function validateChapterTruthPersistence(params: {
       withStateProjectionContext(params.authorityContext,params.previousTruth.snapshot,persistenceOutput.runtimeStateSnapshot),
     );
   } catch (error) {
+    if (isStateValidationStopError(error)) throw error;
     params.logger?.warn(`State validation error for chapter ${params.chapterNumber}: ${String(error)}`);
-    return {
-      validation: unavailableStateValidation(error),
-      persistenceOutput: await preserveCanonicalRuntimeState(params, persistenceOutput),
-    };
+    const unavailable = unavailableStateValidation(error);
+    const flagged = applyFlaggedProjection(persistenceOutput, unavailable, params.language);
+    return { validation: unavailable, persistenceOutput: flagged.output, stateFlags: flagged.stateFlags };
   }
 
   if (validation.observations.length > 0) {
@@ -79,6 +84,8 @@ export async function validateChapterTruthPersistence(params: {
       book: params.book,
       bookDir: params.bookDir,
       chapterNumber: params.chapterNumber,
+      failedDelta: persistenceOutput.runtimeStateDelta,
+      failedSnapshot: persistenceOutput.runtimeStateSnapshot,
       title: params.title,
       content: params.content,
       reducedControlInput: params.reducedControlInput,
@@ -92,15 +99,18 @@ export async function validateChapterTruthPersistence(params: {
       logger: params.logger,
     });
 
-    persistenceOutput = recovery.kind === "reconciled"
-      ? recovery.output
-      : await preserveCanonicalRuntimeState(params, recovery.output);
-    validation = recovery.validation;
+    if (recovery.kind === "reconciled") {
+      persistenceOutput = recovery.output;
+    } else {
+      ({ output: persistenceOutput, stateFlags } = applyFlaggedProjection(recovery.output, recovery.validation, params.language));
+    }
+    validation = recovery.repairRecheck ? withFirstValidationNotes(validation, recovery.validation) : recovery.validation;
   }
 
   return {
     validation,
     persistenceOutput,
+    stateFlags,
   };
 }
 

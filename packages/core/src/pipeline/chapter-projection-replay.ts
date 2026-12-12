@@ -8,6 +8,11 @@ import type {RuntimeStateSnapshot} from "../state/state-reducer.js";
 import {loadRuntimeStateSnapshotAtChapter, runtimeProjectionWrites, type RuntimeStateProjection} from "../state/runtime-state-store.js";
 import type {AtomicFileWrite} from "../utils/atomic-file-set.js";
 import {captureWorkSourceState, syncWorkSourceArtifacts} from "../harness/source-sync.js";
+import type {Observation} from "../models/observation.js";
+import {STATE_FLAG_CODES, mergeStateFlags} from "./state-flags.js";
+
+/** A replayed chapter whose applied projection carries state flags. */
+export interface FlaggedChapter { readonly chapterNumber: number; readonly stateFlags: ReadonlyArray<Observation> }
 
 /** A missing summary alone does not establish a gap in an older book. Its checkpoint
  * can show that the chapter retained an earlier state after validation failed. */
@@ -52,7 +57,11 @@ async function projectionFingerprint(projectRoot: string, workId: string, chapte
 
 export async function replayChapterProjections(input: {
   projectRoot: string; bookDir: string; bookId: string; chapters: readonly ChapterMeta[]; first: number; allowNewHooks?: boolean; language: "en" | "zh";
-  project: (chapter: ChapterMeta, baseline: RuntimeStateSnapshot) => Promise<RuntimeStateProjection>;
+  project: (chapter: ChapterMeta, baseline: RuntimeStateSnapshot) => Promise<RuntimeStateProjection & {
+    readonly stateFlags?: ReadonlyArray<Observation>;
+    /** The chapter's state notes; they replace the chapter's old notes. */
+    readonly stateNotes?: ReadonlyArray<Observation>;
+  }>;
   signal?: AbortSignal;
 }) {
   const range = input.chapters.filter(c => c.number >= input.first).sort((a,b) => a.number-b.number);
@@ -77,9 +86,13 @@ export async function replayChapterProjections(input: {
     throw Object.assign(new Error("The selected checkpoint ends before the requested repair range."),{code:"STATE_PROJECTION_GAP",recovery:projectionRecovery(input.bookId,baseline.manifest.lastAppliedChapter+1)});
   }
   const writes: AtomicFileWrite[] = [];
+  const flaggedChapters: FlaggedChapter[] = [];
+  const notes = new Map<number, ReadonlyArray<Observation>>();
   for (const chapter of range) {
     input.signal?.throwIfAborted();
     const projection = await input.project(chapter, baseline);
+    if (projection.stateFlags?.length) flaggedChapters.push({chapterNumber: chapter.number, stateFlags: projection.stateFlags});
+    if (projection.stateNotes) notes.set(chapter.number, projection.stateNotes);
     if (projection.snapshot.manifest.lastAppliedChapter !== chapter.number) {
       throw Object.assign(new Error("The proposed projection did not reach its source chapter."), {code:"STATE_PROJECTION_INCOMPLETE",chapterNumber:chapter.number});
     }
@@ -90,9 +103,11 @@ export async function replayChapterProjections(input: {
   const updated = input.chapters.map(chapter => {
     if (chapter.number < input.first) return chapter;
     const {pendingStateProjection: _cleared, ...meta} = chapter;
-    return {...meta, observations: meta.observations.filter(o => o.scope !== "state-projection" &&
+    const kept = {...meta, observations: meta.observations.filter(o => o.scope !== "state-projection" &&
       o.code !== "state-validation-unavailable" && o.code !== "state-sync-required" && o.code !== "upstream-revision" &&
+      !STATE_FLAG_CODES.has(o.code) && o.code !== "state-validation" &&
       !(o.category === "execution" && (o.code.startsWith("state-reconciliation:") || o.code === "state-projection-review")))};
+    return mergeStateFlags(kept, flaggedChapters.find(f => f.chapterNumber === chapter.number)?.stateFlags ?? [], notes.get(chapter.number));
   });
   writes.push({relativePath:join("chapters","index.json"),content:JSON.stringify(updated,null,2)+"\n"});
   input.signal?.throwIfAborted();
@@ -102,5 +117,5 @@ export async function replayChapterProjections(input: {
     recordExecutionEvidence(rebuiltEvent, {workId: input.bookId, first: input.first, last, allowNewHooks,
       fingerprint: await projectionFingerprint(input.projectRoot, input.bookId, updated)});
   }
-  return {rebuiltChapters: range.map(c => c.number), reusedChapters: [] as number[]};
+  return {rebuiltChapters: range.map(c => c.number), reusedChapters: [] as number[], ...(flaggedChapters.length > 0 ? {flaggedChapters} : {})};
 }

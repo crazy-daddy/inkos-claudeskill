@@ -17,6 +17,10 @@ const LLMCoverConfigSchema = z.object({
   baseUrl: z.string().url().optional(),
 }).strict().optional();
 
+/** `claude --effort` levels (claude-code only; HTTP providers ignore it with a warning). */
+export const ClaudeCodeEffortSchema = z.enum(["low", "medium", "high", "max"]);
+export type ClaudeCodeEffort = z.infer<typeof ClaudeCodeEffortSchema>;
+
 export const LLMConfigSchema = z.object({
   provider: z.enum(["anthropic", "openai", "custom", "claude-code"]),
   service: z.string().default("custom"),
@@ -34,6 +38,8 @@ export const LLMConfigSchema = z.object({
   services: z.array(LLMServiceEntrySchema).optional(),
   defaultModel: z.string().min(1).optional(),
   cover: LLMCoverConfigSchema,
+  /** claude-code only: `claude --effort` for every step that has no override of its own. */
+  effort: ClaudeCodeEffortSchema.optional(),
   /** claude-code only: keep each `claude -p` run's transcript, one Claude Code project per book. */
   persistSessions: z.boolean().optional(),
 }).strict();
@@ -78,12 +84,16 @@ export const DetectionConfigSchema = z.object({
 export type DetectionConfig = z.infer<typeof DetectionConfigSchema>;
 
 export const AgentLLMOverrideSchema = z.object({
-  model: z.string().min(1),
+  /** Absent: the role keeps the project's model (an override may set only `effort`). */
+  model: z.string().min(1).optional(),
+  effort: ClaudeCodeEffortSchema.optional(),
   provider: z.enum(["anthropic", "openai", "custom"]).optional(),
   baseUrl: z.string().url().optional(),
   apiKeyEnv: z.string().optional(),
   stream: z.boolean().optional(),
-}).strict();
+}).strict().refine((override) => override.model !== undefined || (override.effort !== undefined && override.baseUrl === undefined), {
+  message: "A model override needs a model, or only an effort (an HTTP override with baseUrl always needs a model).",
+});
 
 export type AgentLLMOverride = z.infer<typeof AgentLLMOverrideSchema>;
 

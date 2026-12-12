@@ -75,6 +75,7 @@ export {
   createReviewChapterTool,
   createReviseChapterTool,
   createGenerateStyleGuideTool,
+  createRefreshStyleGuideTool,
 } from "./tools/longform-production.js";
 export {
   assertSafeTruthFileName,

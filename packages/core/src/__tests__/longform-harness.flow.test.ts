@@ -107,6 +107,7 @@ describe("long-form harness mini-flow", () => {
       await expect(withExecutionEvidence(()=>{},()=>runner().reviseDraft(id,1,'spot-fix','Clarify the final departure.'),undefined,before,authorRequest,before)).rejects.toMatchObject({code:'WORKER_SCHEMA_INVALID',recovery:{action:'longform__revise_chapter',workId:id}});
       expect(await readFile(sourcePath)).toEqual(bytes);expect(await loadRuntimeStateSnapshot(bookDir)).toEqual(snapshot);
       expect(revise).toHaveBeenCalledTimes(1);
+      expect((await revise.mock.results[0]!.value).changedRanges).toEqual([{before:'The witness leaves the room.',after:replacement}]);
       failProjection=false;
       const result=await withExecutionEvidence(()=>{},()=>runner().reviseDraft(id,1,'polish','Retry the failed state projection.'),undefined,before,authorRequest,before);
       expect(revise).toHaveBeenCalledTimes(1);
@@ -313,7 +314,7 @@ describe("long-form harness mini-flow", () => {
     expect(await readFile(join(bookDir,'chapters',chapterFile),'utf8')).toBe(legacy);
   });
 
-  it("keeps the chapter persistable when state review is unavailable", async () => {
+  it("applies and flags the chapter when state review is unavailable", async () => {
     const root = await tempRoot();
     const bookDir = join(root, "works", "novel", "source");
     await mkdir(join(bookDir, "story"), { recursive: true });
@@ -321,7 +322,7 @@ describe("long-form harness mini-flow", () => {
     const output = chapterOutput(2);
 
     const result = await validateChapterTruthPersistence({
-      writer: { settleChapterState: async () => output },
+      writer: { settleChapterState: async () => output, settleCorrectionState: async () => output, projectDelta: async () => output },
       validator: { validate: async () => { throw new Error("validator unavailable"); } },
       book: {
         id: "novel",
@@ -354,11 +355,13 @@ describe("long-form harness mini-flow", () => {
       code: result.validation.observations[0]?.code,
       needsReconciliation: result.validation.reconciliationRequired,
       stateApplied: result.persistenceOutput.runtimeStateApplied,
+      flags: result.stateFlags.map((f) => f.code),
     }).toEqual({
       content: output.content,
       code: "state-validation-unavailable",
       needsReconciliation: true,
-      stateApplied: false,
+      stateApplied: true,
+      flags: ["state-validation-unavailable"],
     });
   });
 

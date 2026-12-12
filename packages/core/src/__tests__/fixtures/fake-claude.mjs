@@ -11,8 +11,13 @@
 //     apiErrorStatus?: number   printed as the result's api_error_status,
 //     resultText?: string       printed as the result's `result` field,
 //     hangMs?: number           silence after the first stdin line, before any response,
+//     messageUsage?: object      usage on every assistant line (and message_start) instead of the default,
+//     messageDeltaUsage?: object  usage of each message's message_delta (default output_tokens 50),
+//     noMessageDelta?: boolean    no message_delta partial event at all,
+//     noWait?: boolean          no MCP wait before a response: the next request starts right after a tool result, as in the real CLI,
 //     stderr?: string }         written to stderr before the fake exits
-// env FAKE_CLAUDE_LOG     JSON-lines log, one event per line, tagged `inv`.
+// env FAKE_CLAUDE_LOG     JSON-lines log, one event per line, tagged `inv`; a `response`
+//   event { n } marks each model request (after the MCP wait, before any output).
 // env FAKE_CLAUDE_API_KEY_SOURCE  apiKeySource reported in system:init (default "none").
 // env FAKE_CLAUDE_AUTH_METHOD  authMethod `claude auth status` reports (default "claude.ai",
 //   or "apiKey" when FAKE_CLAUDE_API_KEY_SOURCE is set to anything but "none").
@@ -86,8 +91,12 @@ if (mcpConfigArg) {
 }
 const mode = mcpUrl ? "tools" : "text";
 const model = opt("--model");
+// The system prompt comes from --system-prompt-file (read now: the file goes with the run's temp folder) or --system-prompt.
+const systemPromptFile = opt("--system-prompt-file");
+const systemPrompt = systemPromptFile !== undefined ? fs.readFileSync(systemPromptFile, "utf8") : opt("--system-prompt");
 log("start", {
   argv,
+  systemPrompt,
   cwd: process.cwd(),
   anthropicKeys: Object.keys(process.env).filter((key) => key.startsWith("ANTHROPIC_")).sort(),
   useKeys: Object.keys(process.env).filter((key) => key.startsWith("CLAUDE_CODE_USE_")).sort(),
@@ -208,22 +217,39 @@ function printResult(text, apiError) {
 
 async function runResponse(response) {
   if (mcpUrl) {
-    await sleep(30);
+    if (!entry?.noWait) await sleep(30);
     if (listChangedSinceList) await listTools();
   }
   responseCount += 1;
+  log("response", { n: responseCount });
   const id = `msg_fake_${inv}_${responseCount}`;
-  const message = (block, stop) => ({ id, type: "message", role: "assistant", model, content: [block], stop_reason: stop, usage: MESSAGE_USAGE });
+  // Like the real CLI with --include-partial-messages: message_start carries the
+  // usage at that moment (the assistant lines repeat it); message_delta, the
+  // final output count, comes after the last block, and for a tool call only
+  // after the CLI already sent that call.
+  out({ type: "stream_event", event: { type: "message_start", message: { id, type: "message", role: "assistant", model, content: [], usage: entry?.messageUsage ?? MESSAGE_USAGE } } });
+  const messageDelta = () => {
+    if (!entry?.noMessageDelta) out({ type: "stream_event", event: { type: "message_delta", delta: { stop_reason: response.toolCalls?.length ? "tool_use" : "end_turn" }, usage: entry?.messageDeltaUsage ?? { output_tokens: 50 } } });
+  };
+  const message = (block, stop) => ({ id, type: "message", role: "assistant", model, content: [block], stop_reason: stop, usage: entry?.messageUsage ?? MESSAGE_USAGE });
   let text = "";
   if (response.text) {
     out({ type: "stream_event", event: { type: "content_block_delta", index: 0, delta: { type: "text_delta", text: response.text } } });
     out({ type: "assistant", message: message({ type: "text", text: response.text }, response.toolCalls?.length ? null : "end_turn"), parent_tool_use_id: null });
     text = response.text;
   }
-  for (const call of response.toolCalls ?? []) {
+  if (!response.toolCalls?.length) messageDelta();
+  for (const [index, call] of (response.toolCalls ?? []).entries()) {
     const toolUseId = `toolu_${randomUUID().slice(0, 8)}`;
     out({ type: "assistant", message: message({ type: "tool_use", id: toolUseId, name: `mcp__inkos__${call.name}`, input: call.args }, "tool_use"), parent_tool_use_id: null });
-    const result = await rpc("tools/call", { name: call.name, arguments: call.args });
+    // Logged before the call: a run ended right after an accepted submit never sees the reply.
+    log("call-sent", { name: call.name, args: call.args, response: responseCount });
+    const pending = rpc("tools/call", { name: call.name, arguments: call.args });
+    if (index === response.toolCalls.length - 1) {
+      await sleep(5);
+      messageDelta();
+    }
+    const result = await pending;
     const resultText = (result.content ?? []).filter((block) => block.type === "text").map((block) => block.text).join("\n");
     log("call", { name: call.name, args: call.args, isError: Boolean(result.isError), text: resultText, content: result.content, response: responseCount });
     out({ type: "user", message: { role: "user", content: [{ type: "tool_result", tool_use_id: toolUseId, content: result.content, is_error: Boolean(result.isError) }] }, parent_tool_use_id: null });

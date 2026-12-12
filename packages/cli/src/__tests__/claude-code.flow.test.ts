@@ -60,7 +60,7 @@ async function startTripwire(dir: string): Promise<{ child: ChildProcess; port: 
   return { child, port, requests };
 }
 
-async function setupGateBook(root: string): Promise<void> {
+async function setupGateBook(root: string, book: { proseLanguage?: string } = {}): Promise<void> {
   const id = "gate";
   const state = new StateManager(root);
   const bookDir = state.bookDir(id);
@@ -68,7 +68,7 @@ async function setupGateBook(root: string): Promise<void> {
   await saveWorkManifest(root, createWorkManifest({ id, title: "Gate", profileId: "longform-novel", language: "en" }));
   await state.saveBookConfig(id, {
     id, title: "Gate", genre: "general", platform: "other", status: "active", targetChapters: 1,
-    chapterWordCount: 20, minChapterLength: 1, maxChapterLength: 30, language: "en", createdAt: now, updatedAt: now,
+    chapterWordCount: 20, minChapterLength: 1, maxChapterLength: 30, language: "en", ...book, createdAt: now, updatedAt: now,
   });
   await mkdir(join(bookDir, "story/outline"), { recursive: true });
   const files: Record<string, string> = {
@@ -83,7 +83,7 @@ async function setupGateBook(root: string): Promise<void> {
   await state.snapshotState(id, 0);
 }
 
-async function setupGateProject(script: FakeScriptEntry[] = []): Promise<GateProject> {
+async function setupGateProject(script: FakeScriptEntry[] = [], book: { proseLanguage?: string } = {}): Promise<GateProject> {
   const base = await mkdtemp(join(tmpdir(), "inkos-claude-code-gate-"));
   const root = join(base, "project");
   const home = join(base, "home");
@@ -110,7 +110,7 @@ async function setupGateProject(script: FakeScriptEntry[] = []): Promise<GatePro
 
   const init = run(["init"]);
   if (init.code !== 0) throw new Error(`inkos init failed: ${init.stderr || init.stdout}`);
-  await setupGateBook(root);
+  await setupGateBook(root, book);
 
   return {
     root, env, logPath: fake.logPath, tripwireRequests: tripwire.requests, run,
@@ -324,11 +324,17 @@ describe("claude-code goal gate, parts 1-3: Claude Code writes a chapter, valida
   });
 
   gateTest("part1: the chapter's tokenUsage comes from the fake's usage", () => {
-    // Operator ruling (wave 3, Questions 2: A): the chapter counts the draft, settlement and review steps.
-    const counted = log.filter((i) => ["submit_chapter_draft", "submit_runtime_state_delta", "submit_chapter_review"].includes(firstTool(i))).length;
+    // Operator, 2026-12-10 (replaces wave 3, Questions 2: A): the chapter counts every step of its
+    // run, so the saved record matches the run's usage line.
     gateAssertions(() => {
-      expect({ entries: index.length, totalTokens: index[0]?.tokenUsage?.totalTokens ?? null })
-        .toEqual({ entries: 1, totalTokens: 1200 * counted });
+      expect({ entries: index.length, steps: log.map((i) => firstTool(i)), totalTokens: index[0]?.tokenUsage?.totalTokens ?? null })
+        // Token-usage spec C2: each run ends at its accepted submit, so usage is the messages' sum
+        // (100 in + 50 out from message_delta each): memo 1, draft 2, settlement 1, review 2, validation 1.
+        .toEqual({
+          entries: 1,
+          steps: ["submit_chapter_memo", "submit_chapter_draft", "submit_runtime_state_delta", "submit_chapter_review", "submit_state_validation"],
+          totalTokens: 1050,
+        });
     });
   });
 
@@ -361,7 +367,9 @@ describe("claude-code goal gate, parts 1-3: Claude Code writes a chapter, valida
   gateTest("part2: a second submission follows in the same invocation", () => {
     const draft = byTool("submit_chapter_draft");
     gateAssertions(() => {
-      expect({ second: draft?.calls[1]?.name === "submit_chapter_draft" && draft?.calls[1]?.isError === false })
+      // C2: the run ends before the accepted submit's reply is written, so the fake logs the second submission
+      // as sent; its acceptance shows in the chapter persisted from it (next test).
+      expect({ second: draft?.sentCalls[1]?.name === "submit_chapter_draft" && draft?.calls[0]?.isError === true })
         .toEqual({ second: true });
     });
   });
@@ -374,11 +382,16 @@ describe("claude-code goal gate, parts 1-3: Claude Code writes a chapter, valida
   });
 
   gateTest("part3: the first submit is refused for readback and the second accepted", () => {
-    const submits = (byTool("submit_chapter_review")?.calls ?? [])
+    const review = byTool("submit_chapter_review");
+    const answered = (review?.calls ?? [])
       .filter((c) => c.name === "submit_chapter_review")
       .map((c) => ({ isError: c.isError, readback: c.text.includes("WORKER_RESULT_READBACK_REQUIRED") }));
+    // C2: the run ends before the accepted submit's reply is written, so only the refused one is answered in the
+    // fake's log; the accepted one is the second sent, and its observation is persisted (next test).
+    const sent = (review?.sentCalls ?? []).filter((c) => c.name === "submit_chapter_review").length;
     gateAssertions(() => {
-      expect({ submits }).toEqual({ submits: [{ isError: true, readback: true }, { isError: false, readback: false }] });
+      expect({ first: answered[0] ?? null, laterRefused: answered.slice(1).some((a) => a.isError), sent })
+        .toEqual({ first: { isError: true, readback: true }, laterRefused: false, sent: 2 });
     });
   });
 
@@ -397,7 +410,8 @@ describe("claude-code goal gate, parts 1-3: Claude Code writes a chapter, valida
     const observed = {
       lines: usageLines.length,
       steps: rec?.steps === log.length,
-      tokens: rec ? rec.input + rec.output === 1200 * log.length : false,
+      // C2: 7 responses over the 5 runs (memo 1, draft 2, settlement 1, review 2, validation 1), 150 each.
+      tokens: rec ? rec.input + rec.output === 1050 : false,
       endsWithLine: write.stdout.trimEnd().split("\n").at(-1) === expectedLine,
     };
     gateAssertions(() => {
@@ -515,5 +529,321 @@ describe("doctor on a claude-code project", () => {
 
   it("sends nothing to the HTTP endpoint", () => {
     expect(project.tripwireRequests()).toEqual([]);
+  });
+});
+
+// State-flags goal gate, part 7 (spec 2026-12-10-state-reconciliation-review-cycle-design.md, wave 1).
+const SF_CHAPTER = "The witness closed the ledger.\n\nShe took the key and left the room without a word.";
+const sfSettle = (subject: string | null, keep = 1): FakeScriptEntry => ({
+  when: { tool: "submit_runtime_state_delta" },
+  responses: [
+    ...(subject ? [{ toolCalls: [{ name: "record_chapter_fact", args: { subject, predicate: "state", object: "set" } }] }] : []),
+    { toolCalls: [{ name: "submit_runtime_state_delta", args: {
+      postSettlement: "The witness left.", title: "The Key", characters: "The witness", events: "The witness left with the key.",
+      stateChanges: "The key left the room.", hookActivity: "none", mood: "quiet", chapterType: "departure", changeIds: subject ? [keep] : [],
+    } }] },
+  ],
+});
+const sfValidation = (dispute: boolean): FakeScriptEntry => ({
+  when: { tool: "submit_state_validation" },
+  responses: dispute
+    ? [
+      { toolCalls: [{ name: "record_state_correction", args: { targetId: "fact-0", reason: "The record contradicts line 1.", sourceRefs: [{ sourceId: "chapter", startLine: 1, endLine: 1 }] } }] },
+      { toolCalls: [{ name: "submit_state_validation", args: { correctionIds: [1], observations: "" } }] },
+    ]
+    : [{ toolCalls: [{ name: "submit_state_validation", args: { correctionIds: [], observations: "" } }] }],
+});
+const SF_MEMO: FakeScriptEntry = { when: { tool: "submit_chapter_memo" }, responses: [{ toolCalls: [{ name: "submit_chapter_memo", args: { goal: "The witness leaves with the key.", body: "## Plan\nThe witness leaves with the key.", threadRefs: [] } }] }] };
+const SF_DRAFT: FakeScriptEntry = { when: { tool: "submit_chapter_draft" }, responses: [{ toolCalls: [{ name: "submit_chapter_draft", args: { title: "The Key", content: SF_CHAPTER } }] }] };
+const SF_REVIEW: FakeScriptEntry = { when: { tool: "submit_chapter_review" }, responses: [{ toolCalls: [{ name: "submit_chapter_review", args: { summary: "No findings.", observationCodes: [] } }] }] };
+const sfCleanChapter = (): FakeScriptEntry[] => [SF_MEMO, SF_DRAFT, sfSettle(null), SF_REVIEW, sfValidation(false)];
+/** Chapter 4 whose records stay disputed: first settle, lean correction (receipt 1 is the earlier fact), full settle; three disputing validations. */
+const sfDisputedChapter = (): FakeScriptEntry[] => [
+  SF_MEMO, SF_DRAFT, sfSettle("lamp"), SF_REVIEW, sfValidation(true), sfSettle("door", 2), sfValidation(true), sfSettle("bell"), sfValidation(true),
+];
+/** write sync of chapter 4: replay settle, lean correction, full settle, three disputing validations, then sync's review. */
+const sfDisputedSync = (): FakeScriptEntry[] => [
+  sfSettle("lamp"), sfValidation(true), sfSettle("door", 2), sfValidation(true), sfSettle("bell"), sfValidation(true), SF_REVIEW,
+];
+
+async function sfProject(script: FakeScriptEntry[]): Promise<GateProject> {
+  const project = await setupGateProject(script);
+  const state = new StateManager(project.root);
+  const book = await state.loadBookConfig("gate");
+  await state.saveBookConfig("gate", { ...book, targetChapters: 8 });
+  return project;
+}
+
+describe("state-flags gate, part 7: CLI warning", () => {
+  let projectA: GateProject;
+  let seedA: RunResult;
+  let next4: RunResult;
+  let sync4: RunResult;
+  const warned = (r: RunResult) => r.stderr.split("\n").some((l) => l.includes("Chapter 4") && l.includes("disputed") && l.includes("inkos review"));
+
+  beforeAll(async () => {
+    projectA = await sfProject([...sfCleanChapter(), ...sfCleanChapter(), ...sfCleanChapter(), ...sfDisputedChapter(), ...sfDisputedSync()]);
+    seedA = projectA.run(["write", "next", "gate", "--count", "3"], {}, 180_000);
+    // A clean seed chapter whose script does not match the pipeline's calls is a setup failure.
+    if (seedA.code !== 0) throw new Error(`Seed run A failed: ${seedA.stderr || seedA.stdout}`);
+    next4 = projectA.run(["write", "next", "gate"], {}, 120_000);
+    sync4 = projectA.run(["write", "sync", "gate", "4"], {}, 120_000);
+  }, 600_000);
+
+  afterAll(async () => {
+    await projectA?.close();
+  });
+
+  gateTest("part7: write next warns on stderr", () => {
+    gateAssertions(() => {
+      expect({ code: next4.code, warned: warned(next4) }).toEqual({ code: 0, warned: true });
+    });
+  });
+
+  gateTest("part7: write sync warns on stderr", () => {
+    gateAssertions(() => {
+      expect({ code: sync4.code, warned: warned(sync4) }).toEqual({ code: 0, warned: true });
+    });
+  });
+});
+
+describe("state-flags gate, part 7: --json", () => {
+  let projectB: GateProject;
+  let jsonChapters: Array<{ chapterNumber: number; stateFlags?: unknown[] }>;
+
+  beforeAll(async () => {
+    projectB = await sfProject([...sfCleanChapter(), ...sfCleanChapter(), ...sfCleanChapter(), ...sfDisputedChapter()]);
+    const seedB = projectB.run(["write", "next", "gate", "--count", "3"], {}, 180_000);
+    if (seedB.code !== 0) throw new Error(`Seed run B failed: ${seedB.stderr || seedB.stdout}`);
+    const jsonRun = projectB.run(["write", "next", "gate", "--json"], {}, 120_000);
+    // A failed or unparsable --json run is a setup failure, never red inside the zone.
+    if (jsonRun.code !== 0) throw new Error(`write next --json failed: ${jsonRun.stderr || jsonRun.stdout}`);
+    jsonChapters = JSON.parse(jsonRun.stdout) as Array<{ chapterNumber: number; stateFlags?: unknown[] }>;
+    if (!Array.isArray(jsonChapters)) throw new Error(`write next --json printed no chapter list: ${jsonRun.stdout}`);
+  }, 600_000);
+
+  afterAll(async () => {
+    await projectB?.close();
+  });
+
+  gateTest("part7: write next --json carries stateFlags", () => {
+    gateAssertions(() => {
+      expect({ flags: jsonChapters.find((c) => c.chapterNumber === 4)?.stateFlags?.length ?? 0 }).toEqual({ flags: 1 });
+    });
+  });
+});
+
+describe("style-guide gate, G-3 (c)", () => {
+  let projectC: GateProject;
+  let refresh: RunResult;
+  let callsMade: number;
+
+  beforeAll(async () => {
+    projectC = await sfProject([...sfCleanChapter(), ...sfCleanChapter(), ...sfCleanChapter()]);
+    const seedC = projectC.run(["write", "next", "gate", "--count", "3"], {}, 180_000);
+    if (seedC.code !== 0) throw new Error(`Seed run C failed: ${seedC.stderr || seedC.stdout}`);
+    const before = readFakeLog(projectC.logPath).length;
+    refresh = projectC.run(["style", "refresh", "gate", "--chapters", "2-9"]);
+    callsMade = readFakeLog(projectC.logPath).length - before;
+  }, 600_000);
+
+  afterAll(async () => {
+    await projectC?.close();
+  });
+
+  gateTest("G-3c: refresh of missing chapters fails with the code", () => {
+    gateAssertions(() => {
+      expect({
+        nonZero: exitedNonZero(refresh.code),
+        code: (refresh.stdout + refresh.stderr).includes("STYLE_GUIDE_CHAPTERS_MISSING"),
+      }).toEqual({ nonZero: true, code: true });
+    });
+  });
+
+  gateTest("G-3c: refresh of missing chapters makes no model call", () => {
+    gateAssertions(() => {
+      expect({ calls: callsMade }).toEqual({ calls: 0 });
+    });
+  });
+});
+
+const DIRECTIVE_DE = "Output language: write all prose, names, titles, notes, summaries, findings and every other text you produce in German. Quote supplied text exactly as written; never translate a quotation. Keep supplied ids, codes, keys, subjects, predicates, tool names and field names exactly as given, and keep section headings, markers and delimiters that the requested output format specifies exactly as specified.";
+
+describe("german prose goal gate, G-1", () => {
+  let german: GateProject;
+  let english: GateProject;
+  let log: FakeInvocation[];
+  let englishLog: FakeInvocation[];
+  let chapterFiles: string[];
+
+  beforeAll(async () => {
+    german = await setupGateProject(GATE_WRITE_SCRIPT, { proseLanguage: "de" });
+    german.run(["write", "next", "gate"], {}, 120_000);
+    log = readFakeLog(german.logPath);
+    const chaptersDir = join(german.root, "works", "gate", "source", "chapters");
+    chapterFiles = existsSync(chaptersDir) ? readdirSync(chaptersDir) : [];
+    english = await setupGateProject(GATE_WRITE_SCRIPT);
+    english.run(["write", "next", "gate"], {}, 120_000);
+    englishLog = readFakeLog(english.logPath);
+  }, 300_000);
+
+  afterAll(async () => {
+    await german?.close();
+    await english?.close();
+  });
+
+  const sys = (invocation: FakeInvocation): string => invocation.systemPrompt ?? "";
+
+  gateTest("G-1: the German run writes chapter 1", () => {
+    const observed = { exists: chapterFiles.some((f) => /^0001_.*\.md$/.test(f)) };
+    gateAssertions(() => expect(observed).toEqual({ exists: true }));
+  });
+
+  gateTest("G-1: the German run makes at least 4 claude steps", () => {
+    const observed = { atLeastFour: log.length >= 4 };
+    gateAssertions(() => expect(observed).toEqual({ atLeastFour: true }));
+  });
+
+  gateTest("G-1: every German step's system prompt holds the directive", () => {
+    const observed = { steps: log.length >= 1, missing: log.filter((i) => !sys(i).includes(DIRECTIVE_DE)).length };
+    gateAssertions(() => expect(observed).toEqual({ steps: true, missing: 0 }));
+  });
+
+  gateTest("G-1: no German step mentions English", () => {
+    const observed = {
+      steps: log.length >= 1,
+      english: log.flatMap((i, n) => [sys(i), ...i.stdinLines.map((l) => JSON.stringify(l))]
+        .filter((t) => /\bEnglish\b/.test(t)).map(() => n)),
+    };
+    gateAssertions(() => expect(observed).toEqual({ steps: true, english: [] }));
+  });
+
+  gateTest("G-1: English prompts are unchanged", () => {
+    const observed = englishLog.map((i) => i.systemPrompt);
+    const expected = JSON.parse(readFileSync(join(testDir, "fixtures", "german-prose-en-system-prompts.json"), "utf-8"));
+    gateAssertions(() => expect(observed).toEqual(expected));
+  });
+});
+
+describe("book update on a German book", () => {
+  let project: GateProject;
+  const bookJson = (): string => readFileSync(join(project.root, "works", "gate", "source", "book.json"), "utf-8");
+
+  beforeAll(async () => {
+    project = await setupGateProject(undefined, { proseLanguage: "de" });
+  }, 60_000);
+
+  afterAll(async () => {
+    await project?.close();
+  });
+
+  it("book update --lang zh is refused and book.json is unchanged", () => {
+    const before = bookJson();
+    const { code, stdout, stderr } = project.run(["book", "update", "gate", "--lang", "zh"]);
+    expect(exitedNonZero(code)).toBe(true);
+    expect(stdout + stderr).toContain("this book's prose language is German; create a new book instead");
+    expect(bookJson()).toBe(before);
+  });
+
+  it("book update with no flags prints the prose language", () => {
+    const { code, stdout } = project.run(["book", "update", "gate"]);
+    expect(code).toBe(0);
+    expect(stdout).toContain("  Prose language: German (de)");
+  });
+});
+
+const GATE_CREATE_SCRIPT: FakeScriptEntry[] = [
+  { when: { tool: "submit_foundation_outline" }, responses: [{ toolCalls: [{ name: "submit_foundation_outline", args: {
+    storyFrame: "Evidence conflict",
+    volumes: [
+      { title: "Handover", sections: [{ firstChapter: 1, lastChapter: 2, direction: "Deliver the receipt." }] },
+      { title: "Return", sections: [{ firstChapter: 3, lastChapter: 3, direction: "Resolve the disputed delivery." }] },
+    ],
+  } }] }] },
+  { when: { tool: "submit_foundation_details" }, responses: [{ toolCalls: [{ name: "submit_foundation_details", args: {
+    bookRules: "Keep the receipt",
+    bookRulesData: { prohibitions: [], enableFullCastTracking: false, allowedDeviations: [] },
+    pendingHooks: [],
+  } }] }] },
+  { when: { tool: "submit_foundation_cast_index" }, responses: [{ toolCalls: [{ name: "submit_foundation_cast_index", args: {
+    roles: [{ tier: "major", name: "Mara" }, { tier: "minor", name: "Witness" }],
+  } }] }] },
+  { when: { tool: "submit_foundation_cast_documents" }, responses: [{ toolCalls: [{ name: "submit_foundation_cast_documents", args: {
+    role_1_content: "An adult clerk says \"Wait.\"\nThe witness keeps the original receipt.",
+    role_2_content: "Knows who signed the receipt.",
+  } }] }] },
+];
+
+describe("german prose goal gate, G-5", () => {
+  let project: GateProject;
+  let foundation: FakeInvocation[];
+  let saved: { proseLanguage?: string; language?: string };
+
+  beforeAll(async () => {
+    project = await setupGateProject(GATE_CREATE_SCRIPT);
+    await writeFile(join(project.root, "brief.md"), "A clerk and a witness argue over a receipt.");
+    project.run(["book", "create", "--title", "Test", "--genre", "children", "--platform", "other", "--prose-lang", "de",
+      "--target-chapters", "3", "--chapter-words", "950", "--brief", "brief.md"], {}, 120_000);
+    foundation = readFakeLog(project.logPath).filter((i) => firstTool(i).startsWith("submit_foundation_"));
+    const bookPath = join(project.root, "works", "test", "source", "book.json");
+    saved = existsSync(bookPath) ? JSON.parse(readFileSync(bookPath, "utf-8")) : {};
+  }, 180_000);
+
+  afterAll(async () => {
+    await project?.close();
+  });
+
+  const sys = (invocation: FakeInvocation): string => invocation.systemPrompt ?? "";
+
+  gateTest("G-5: book.json is German on an English base", () => {
+    const observed = { proseLanguage: saved.proseLanguage, language: saved.language };
+    gateAssertions(() => expect(observed).toEqual({ proseLanguage: "de", language: "en" }));
+  });
+
+  gateTest("G-5: the architect is told German", () => {
+    const observed = { stages: foundation.length >= 1, missing: foundation.filter((i) => !sys(i).includes(DIRECTIVE_DE)).length };
+    gateAssertions(() => expect(observed).toEqual({ stages: true, missing: 0 }));
+  });
+
+  gateTest("G-5: the architect is not told English", () => {
+    const observed = { stages: foundation.length >= 1, english: foundation.filter((i) => /\bEnglish\b/.test(sys(i))).length };
+    gateAssertions(() => expect(observed).toEqual({ stages: true, english: 0 }));
+  });
+});
+
+describe("german prose goal gate, G-4 (CLI)", () => {
+  let project: GateProject;
+
+  beforeAll(async () => {
+    project = await setupGateProject([]);
+  }, 60_000);
+
+  afterAll(async () => {
+    await project?.close();
+  });
+
+  const refused = (code: string) => {
+    const before = readFakeLog(project.logPath).length;
+    const result = project.run(["book", "create", "--title", "X", "--prose-lang", code]);
+    return {
+      nonZero: exitedNonZero(result.code),
+      invocations: readFakeLog(project.logPath).length - before,
+      bookDir: existsSync(join(project.root, "works", "x")),
+    };
+  };
+
+  gateTest("G-4: book create refuses xx-nonsense!", () => {
+    const observed = refused("xx-nonsense!");
+    gateAssertions(() => expect(observed).toEqual({ nonZero: true, invocations: 0, bookDir: false }));
+  });
+
+  gateTest("G-4: book create refuses zh", () => {
+    const observed = refused("zh");
+    gateAssertions(() => expect(observed).toEqual({ nonZero: true, invocations: 0, bookDir: false }));
+  });
+
+  gateTest("G-4: book create refuses ko", () => {
+    const observed = refused("ko");
+    gateAssertions(() => expect(observed).toEqual({ nonZero: true, invocations: 0, bookDir: false }));
   });
 });

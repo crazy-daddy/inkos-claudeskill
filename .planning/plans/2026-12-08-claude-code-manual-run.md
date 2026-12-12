@@ -6,7 +6,7 @@ Spec wording: "a chapter and a short story are written, and `inkos analytics` sh
 
 ## Steps
 
-1. Get the build: in `C:\Users\Adrian\inkos`, `git fetch` and check out the branch `claude/project-thread-f2k6nj`, then `pnpm install`, `pnpm build`, and `cd packages/cli; npm link` (newer pnpm versions refuse `pnpm link --global`). `inkos --version` must work in a new terminal.
+1. Get the build: in `<inkos checkout>`, `git fetch` and check out the branch `claude/project-thread-f2k6nj`, then `pnpm install`, `pnpm build`, and `cd packages/cli; npm link` (newer pnpm versions refuse `pnpm link --global`). `inkos --version` must work in a new terminal.
 2. Check Claude Code: `claude --version`, then `claude` and `/status`: it must show your subscription login, not an API key.
 3. Make a test project: `mkdir C:\inkos-accept; cd C:\inkos-accept; inkos init`. Check that `.claude\skills\inkos\SKILL.md` exists.
 4. Plant a bad key in this terminal only: `$env:ANTHROPIC_API_KEY = "sk-invalid-on-purpose"`.

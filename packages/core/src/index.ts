@@ -405,11 +405,14 @@ export { probeModelsFromUpstream, type ProbedModel } from "./llm/providers/probe
 
 // Agents
 export * from "./agents/short-drama.js";
-export { BaseAgent, type AgentContext } from "./agents/base.js";
+export { BaseAgent, type AgentContext, loadProseLanguageName, proseLanguageSystemMessages } from "./agents/base.js";
+export { proseLanguageScriptSupported, proseLanguageName, outputLanguageDirective, targetLanguageName } from "./utils/prose-language.js";
 export { ArchitectAgent, type ArchitectOutput } from "./agents/architect.js";
 export { WriterAgent, type WriteChapterInput, type WriteChapterOutput, type TokenUsage } from "./agents/writer.js";
 export { ContinuityAuditor, type AuditResult } from "./agents/continuity.js";
 export { ReviserAgent, DEFAULT_REVISE_MODE, type ReviseOutput, type ReviseMode } from "./agents/reviser.js";
+export { pickReviseMode, reviseModeForChapter } from "./pipeline/revise-mode.js";
+export { chapterReviewContentHash } from "./utils/chapter-review-hash.js";
 export { RadarAgent, type RadarResult, type RadarRecommendation } from "./agents/radar.js";
 export { FanqieRadarSource, QidianRadarSource, TextRadarSource, type RadarSource, type PlatformRankings, type RankingEntry } from "./agents/radar-source.js";
 export { readBookRules } from "./agents/rules-reader.js";
@@ -483,6 +486,7 @@ export { ScriptCreationAgent, StoryboardCreationAgent, InteractiveFilmCreationAg
 
 // State
 export { BookWriteLockError, StateManager } from "./state/manager.js";
+export { resolveStateFlags } from "./pipeline/state-flag-resolve.js";
 export { syncChapterWordCounts, type ChapterWordCountChange, type ChapterWordSyncDeps, type ChapterWordSyncResult } from "./state/chapter-word-sync.js";
 export { deleteLatestChapter, type ChapterDeleteDeps, type DeleteLatestChapterOptions, type DeleteLatestChapterResult } from "./state/chapter-delete.js";
 export {
@@ -628,6 +632,6 @@ export { exportInk } from "./interactive-film/export-ink.js";
 export { buildPlayableHtml } from "./interactive-film/export-html.js";
 export { ingestMaterial, type IngestMaterialInput, type MaterialAsset } from "./materials/ingest.js";
 export { runWorkerAgent, type WorkerAgentOptions } from "./agent/worker-agent.js";
-export { compileStyleGuide } from "./agents/style-guide.js";
+export { compileStyleGuide, composeStyleGuide, unquotedExemplars, STYLE_GUIDE_HEADINGS, STYLE_GUIDE_CAP, STYLE_GUIDE_SKILL_ID } from "./agents/style-guide.js";
 export { LLM_API_FORMATS, isLLMApiFormat, toPiApi, type LLMApiFormat } from "./llm/api-format.js";
 export * from "./harness/index.js";

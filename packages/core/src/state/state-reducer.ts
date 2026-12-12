@@ -12,6 +12,7 @@ import {
   type StateManifest,
 } from "../models/runtime-state.js";
 import { validateRuntimeState } from "./state-validator.js";
+import { isActiveFact } from "./state-projections.js";
 
 export interface RuntimeStateSnapshot {
   readonly manifest: StateManifest;
@@ -152,9 +153,7 @@ function applyFactOps(
   delta: RuntimeStateDelta,
 ): CurrentStateState {
   const nextFacts = currentState.facts.map((fact) => ({ ...fact }));
-  const active = (fact: CurrentStateState["facts"][number]) => (
-    fact.validUntilChapter === null || fact.validUntilChapter >= delta.chapter
-  );
+  const active = (fact: CurrentStateState["facts"][number]) => isActiveFact(fact, delta.chapter);
   const sameKey = (
     fact: CurrentStateState["facts"][number],
     selector: { readonly subject: string; readonly predicate: string; readonly object?: string },

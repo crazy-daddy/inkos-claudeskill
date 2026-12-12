@@ -12,6 +12,11 @@ export type McpCallResult = { content: McpContent[]; isError?: boolean };
 export interface ToolServerHandlers {
   listTools(): McpTool[];
   callTool(name: string, args: unknown): Promise<McpCallResult>;
+  /**
+   * Runs once a POST holding a tools/call request is answered, before the reply
+   * is written (awaited): a caller that ends the client here leaves it no time to act on it.
+   */
+  afterCall?(): void | Promise<void>;
 }
 
 export interface ToolServer {
@@ -88,6 +93,7 @@ async function handlePost(state: ServerState, request: IncomingMessage, response
     const answered = await reply(state, message);
     if (answered) replies.push(answered);
   }
+  if (messages.some((message) => message.method === "tools/call")) await state.handlers.afterCall?.();
   const headers = { "content-type": "application/json", ...sessionHeaders(state) };
   if (replies.length === 0) response.writeHead(202, headers).end();
   else response.writeHead(200, headers).end(JSON.stringify(Array.isArray(parsed) ? replies : replies[0]));

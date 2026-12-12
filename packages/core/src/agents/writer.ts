@@ -1,17 +1,19 @@
-import { BaseAgent } from "./base.js";
+import { BaseAgent, type AgentContext } from "./base.js";
 import { ReviserAgent } from "./reviser.js";
 import {renderChapterDocument} from '../utils/chapter-document.js';
 import type { BookConfig } from "../models/book.js";
 import type { BookRules } from "../models/book-rules.js";
 import { buildWriterSystemPrompt } from "./writer-prompts.js";
-import { buildSettlerSystemPrompt, buildSettlerUserPrompt } from "./settler-prompts.js";
-import { createSettlementTools, SettlementSelectionSchema } from "./settler-tool.js";
+import { buildSettlementBaseline, buildSettlerSystemPrompt, buildSettlerUserPrompt, buildTouchedFactsBlock } from "./settler-prompts.js";
+import { createSettlementTools, SettlementSelectionSchema, settlementDelta } from "./settler-tool.js";
+import { preissuedChanges, settleCorrection, type CorrectionTrigger, type StructuredSubmit } from "./settler-correction.js";
+import type { SettlerAgent } from "./settler-agent.js";
 import { ChapterDraftToolSchema } from "./writer-tool.js";
 import { readBookRules } from "./rules-reader.js";
 import type { ChapterIntent, ChapterMemo, ContextPackage } from "../models/input-governance.js";
 import type { LengthSpec } from "../models/length-governance.js";
 import type { ChapterMeta } from "../models/chapter.js";
-import { RuntimeStateDeltaSchema, type RuntimeStateDelta } from "../models/runtime-state.js";
+import type { RuntimeStateDelta } from "../models/runtime-state.js";
 import { buildLengthSpec, countChapterLength, assertChapterLength, chapterLengthDelivery } from "../utils/length-metrics.js";
 import {
   buildRuntimeStateArtifacts,
@@ -46,7 +48,12 @@ export interface WriteChapterInput {
   readonly temperatureOverride?: number;
   readonly candidateDraft?: {readonly title?:string;readonly content:string};
   readonly onCandidate?: (draft:{title:string;content:string})=>Promise<void>;
+  /** The previous chapter's state notes (`looseEndsBlock`); reaches this chapter's settle only. */
+  readonly knownLooseEnds?: string;
 }
+
+/** Context-entry source of the style guide; the writer holds it in its system prompt, the settler never needs it. */
+export const STYLE_GUIDE_SOURCE = "story/style_guide.md";
 
 export interface SettleChapterStateInput {
   readonly book: BookConfig;
@@ -61,6 +68,13 @@ export interface SettleChapterStateInput {
   readonly chapterIntent: string;
   readonly contextPackage: ContextPackage;
   readonly validationFeedback?: string;
+  /** The operator's note for this chapter (`write sync --brief`); reaches the full settle's prompt. */
+  readonly operatorGuidance?: string;
+}
+
+export interface SettleCorrectionInput extends SettleChapterStateInput {
+  readonly previous: RuntimeStateDelta;
+  readonly trigger: CorrectionTrigger;
 }
 
 export interface TokenUsage {
@@ -85,6 +99,14 @@ export interface WriteChapterOutput {
 }
 
 export class WriterAgent extends BaseAgent {
+  /** The settle and correction-settle submit ("settler" role); this agent's own when no settler is given. */
+  private readonly submitSettlement: StructuredSubmit;
+
+  constructor(ctx: AgentContext, options?: { readonly settler?: SettlerAgent }) {
+    super(ctx);
+    this.submitSettlement = options?.settler?.submitSettlement ?? ((messages, tool, submitOptions) => this.submitStructured(messages, tool, submitOptions));
+  }
+
   get name(): string {
     return "writer";
   }
@@ -229,6 +251,7 @@ export class WriterAgent extends BaseAgent {
       contextPackage: input.contextPackage,
       validationFeedback: undefined,
       baselineSnapshot: runtimeSnapshot,
+      knownLooseEnds: input.knownLooseEnds,
     });
     const settlement = settleResult.settlement;
     const settleUsage = settleResult.usage;
@@ -261,46 +284,94 @@ export class WriterAgent extends BaseAgent {
   }
 
   async settleChapterState(input: SettleChapterStateInput): Promise<WriteChapterOutput> {
-    const runtimeSnapshot = input.baselineSnapshot ?? await (input.baselineChapter === undefined
-        ? loadRuntimeStateSnapshot(input.bookDir)
-        : loadRuntimeStateSnapshotAtChapter({
-            bookDir: input.bookDir,
-            chapterNumber: input.baselineChapter,
-            language: input.book.language,
-          }));
-
-    const parsedBookRules = await readBookRules(input.bookDir);
-    const bookRules = parsedBookRules.rules;
-    const resolvedLanguage = input.book.language;
-
+    const { snapshot, bookRules } = await this.loadSettleBaseline(input);
     const settleResult = await this.settle({
       book: input.book,
       bookDir: input.bookDir,
       bookRules,
-      language: resolvedLanguage,
+      language: input.book.language,
       chapterNumber: input.chapterNumber,
       title: input.title,
       content: input.content,
       chapterIntent: input.chapterIntent,
       contextPackage: input.contextPackage,
       validationFeedback: input.validationFeedback,
-      baselineSnapshot: runtimeSnapshot,
+      baselineSnapshot: snapshot,
       allowNewHooks: input.allowNewHooks,
+      operatorGuidance: input.operatorGuidance,
     });
-    const settlement = settleResult.settlement;
-    const runtimeStateArtifacts = buildRuntimeStateArtifactsFromSnapshot({
-      snapshot: runtimeSnapshot, delta: this.normalizeRuntimeStateDeltaChapter(settlement.runtimeStateDelta, input.chapterNumber),
-      language: resolvedLanguage, allowReapply: input.allowReapply, allowNewHooks: input.allowNewHooks,
-    });
+    return this.settledOutput(input, snapshot, settleResult.settlement, settleResult.usage);
+  }
 
+  /**
+   * Lean correction of this chapter's projection: the earlier delta is
+   * pre-issued as receipts, with no Selected Context or control block.
+   * `validationFeedback` on the input is ignored; the trigger carries it.
+   */
+  async settleCorrectionState(input: SettleCorrectionInput): Promise<WriteChapterOutput> {
+    const { snapshot, bookRules } = await this.loadSettleBaseline(input);
+    this.logInfo(input.book.language, {
+      zh: `阶段 2：修正第${input.chapterNumber}章的运行时状态投影`,
+      en: `Phase 2: correcting chapter ${input.chapterNumber}'s runtime state projection`,
+    });
+    const { settlement, usage } = await settleCorrection({
+      submit: this.submitSettlement,
+      maxTokens: this.ctx.client.defaults.maxTokens,
+      book: input.book,
+      bookRules,
+      language: input.book.language,
+      chapterNumber: input.chapterNumber,
+      title: input.title,
+      content: input.content,
+      baselineSnapshot: snapshot,
+      allowNewHooks: input.allowNewHooks,
+      previous: input.previous,
+      trigger: input.trigger,
+    });
+    return this.settledOutput(input, snapshot, settlement, usage);
+  }
+
+  /**
+   * Project a given delta onto the settle baseline, with no model call (a
+   * repair amended by record identity). Hooks the delta created are not in
+   * the baseline, so they are applied as new-hook candidates, as the lean
+   * correction pre-issues them.
+   */
+  async projectDelta(input: SettleChapterStateInput, delta: RuntimeStateDelta): Promise<WriteChapterOutput> {
+    const { snapshot } = await this.loadSettleBaseline(input);
+    const changes = preissuedChanges(delta, snapshot, input.allowNewHooks ?? true);
+    return this.settledOutput(input, snapshot, { postSettlement: "", runtimeStateDelta: { ...delta, ...changes } },
+      { promptTokens: 0, completionTokens: 0, totalTokens: 0 });
+  }
+
+  private async loadSettleBaseline(input: SettleChapterStateInput): Promise<{ snapshot: RuntimeStateSnapshot; bookRules: BookRules | null }> {
+    const snapshot = input.baselineSnapshot ?? await (input.baselineChapter === undefined
+        ? loadRuntimeStateSnapshot(input.bookDir)
+        : loadRuntimeStateSnapshotAtChapter({
+            bookDir: input.bookDir,
+            chapterNumber: input.baselineChapter,
+            language: input.book.language,
+          }));
+    const parsedBookRules = await readBookRules(input.bookDir);
+    return { snapshot, bookRules: parsedBookRules.rules };
+  }
+
+  private settledOutput(
+    input: SettleChapterStateInput,
+    snapshot: RuntimeStateSnapshot,
+    settlement: { readonly postSettlement: string; readonly runtimeStateDelta: RuntimeStateDelta },
+    usage: TokenUsage,
+  ): WriteChapterOutput {
+    const language = input.book.language;
+    const runtimeStateArtifacts = buildRuntimeStateArtifactsFromSnapshot({
+      snapshot, delta: this.normalizeRuntimeStateDeltaChapter(settlement.runtimeStateDelta, input.chapterNumber),
+      language, allowReapply: input.allowReapply, allowNewHooks: input.allowNewHooks,
+    });
     return {
       chapterNumber: input.chapterNumber,
       title: input.title,
       content: input.content,
-      wordCount: countChapterLength(
-        input.content,
-        resolvedLanguage === "en" ? "en_words" : "zh_chars",
-      ),
+      wordCount: countChapterLength(input.content, language === "en" ? "en_words" : "zh_chars"),
       postSettlement: settlement.postSettlement,
       runtimeStateDelta: runtimeStateArtifacts.resolvedDelta,
       runtimeStateSnapshot: runtimeStateArtifacts.snapshot,
@@ -308,7 +379,7 @@ export class WriterAgent extends BaseAgent {
       updatedHooks: runtimeStateArtifacts.hooksMarkdown,
       updatedChapterSummaries: runtimeStateArtifacts.chapterSummariesMarkdown,
       runtimeStateApplied: true,
-      tokenUsage: settleResult.usage,
+      tokenUsage: usage,
     };
   }
 
@@ -325,6 +396,8 @@ export class WriterAgent extends BaseAgent {
     readonly validationFeedback?: string;
     readonly baselineSnapshot: RuntimeStateSnapshot;
     readonly allowNewHooks?: boolean;
+    readonly knownLooseEnds?: string;
+    readonly operatorGuidance?: string;
   }): Promise<{
     settlement: {
       readonly postSettlement: string;
@@ -345,6 +418,7 @@ export class WriterAgent extends BaseAgent {
       params.contextPackage,
       resolvedLang,
     );
+    const baseline = buildSettlementBaseline(params.baselineSnapshot, params.chapterNumber, params.allowNewHooks ?? true);
     const userPrompt = buildSettlerUserPrompt({
       chapterNumber: params.chapterNumber,
       title: params.title,
@@ -352,11 +426,13 @@ export class WriterAgent extends BaseAgent {
       governedControlBlock,
       validationFeedback: params.validationFeedback,
       language: resolvedLang,
-    }) + `\n\n## Settlement baseline\nApply the delta to this exact baseline. Existing hook operations may name only its hook IDs. Later projections in retrieved context are references, not the baseline to be mutated.\n${JSON.stringify({ chapter: params.baselineSnapshot.manifest.lastAppliedChapter, currentState: params.baselineSnapshot.currentState, hooks: params.baselineSnapshot.hooks, allowNewHooks: params.allowNewHooks ?? true })}`;
+      knownLooseEnds: params.knownLooseEnds,
+      operatorGuidance: params.operatorGuidance,
+    }) + baseline.text + buildTouchedFactsBlock(baseline.baselineFacts, params.chapterNumber, params.content, resolvedLang);
     const knownHookIds = new Set(params.baselineSnapshot.hooks.hooks.map((hook) => hook.hookId));
-    const settlement = createSettlementTools(knownHookIds, params.allowNewHooks ?? true);
+    const settlement = createSettlementTools(knownHookIds, params.allowNewHooks ?? true, baseline.baselineFacts);
     let changes!: ReturnType<typeof settlement.selectedChanges>;
-    const { result, usage } = await this.submitStructured(
+    const { result, usage } = await this.submitSettlement(
       [
         { role: "system", content: systemPrompt },
         { role: "user", content: userPrompt },
@@ -378,20 +454,7 @@ export class WriterAgent extends BaseAgent {
       },
       {maxTokens: Math.min(16384, this.ctx.client.defaults.maxTokens),professionalGuidance:false},
     );
-    const runtimeStateDelta = RuntimeStateDeltaSchema.parse({
-      chapter: params.chapterNumber,
-      ...changes,
-      chapterSummary: {
-        chapter: params.chapterNumber,
-        title: result.title,
-        characters: result.characters,
-        events: result.events,
-        stateChanges: result.stateChanges,
-        hookActivity: result.hookActivity,
-        mood: result.mood,
-        chapterType: result.chapterType,
-      },
-    });
+    const runtimeStateDelta = settlementDelta(params.chapterNumber, changes, result);
 
     return {
       settlement: {
@@ -466,7 +529,7 @@ export class WriterAgent extends BaseAgent {
       DIRECTION_SOURCES.has(entry.source),
     );
     const otherEntries = params.contextPackage.selectedContext.filter((entry) =>
-      !DIRECTION_SOURCES.has(entry.source),
+      !DIRECTION_SOURCES.has(entry.source) && entry.source !== STYLE_GUIDE_SOURCE,
     );
     const contextSections = renderNarrativeSelectedContext(otherEntries, language);
     const userDirectionBlock = directionEntries.length > 0
@@ -528,7 +591,11 @@ ${trimmed}
     contextPackage: ContextPackage,
     language: "zh" | "en",
   ): string {
-    const selectedContext = renderNarrativeSelectedContext(contextPackage.selectedContext, language)
+    // The chapter memo already reaches the projector through chapterIntent.
+    const entries = contextPackage.selectedContext.filter(
+      (entry) => entry.source !== "runtime/chapter_memo" && entry.source !== STYLE_GUIDE_SOURCE,
+    );
+    const selectedContext = renderNarrativeSelectedContext(entries, language)
       .replace(/^### /gm, "- ");
 
     if (language === "en") {
