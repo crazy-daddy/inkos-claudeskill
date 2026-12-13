@@ -2,6 +2,7 @@ import type { AuditResult } from "../agents/continuity.js";
 import type { WriteChapterOutput } from "../agents/writer.js";
 import type { ContextPackage } from "../models/input-governance.js";
 import type { LengthSpec } from "../models/length-governance.js";
+import { withBookRules } from "../utils/book-rules-context.js";
 import { countChapterLength } from "../utils/length-metrics.js";
 
 export interface ChapterReviewUsage {
@@ -57,8 +58,11 @@ export async function reviewChapterDraft(params: {
       params.book.genre,
       {
         language: params.lengthSpec.countingMode === "en_words" ? "en" : "zh",
-        contextPackage: params.controlInput.contextPackage,
-
+        contextPackage: await withBookRules(
+          params.bookDir,
+          params.controlInput.contextPackage,
+          "Book rules the chapter must keep.",
+        ),
       },
     );
   } catch (error) {

@@ -226,7 +226,7 @@ describe("narrative-audits gate, G-3", () => {
     staleMessage = await plannerMessage(true);
   });
 
-  markedGateTest("G-3: the planner sees the book rules once", () => {
+  gateTest("G-3: the planner sees the book rules once", () => {
     const actual = { rules: count(message, "RULES-MARKER") };
     gateAssertions(() => expect(actual).toEqual({ rules: 1 }));
   });
@@ -302,7 +302,7 @@ describe("narrative-audits gate, G-4", () => {
   });
   const sys = (i: number) => String(reviewRequests[i]!.messages[0]!.content);
 
-  markedGateTest("G-4a: the auditor gets the book rules", () => {
+  gateTest("G-4a: the auditor gets the book rules", () => {
     const actual = { rules: pkg!.selectedContext.filter((e) => e.source === "story/book_rules.md").map((e) => (e.excerpt ?? "").includes("RULES-MARKER")) };
     gateAssertions(() => expect(actual).toEqual({ rules: [true] }));
   });

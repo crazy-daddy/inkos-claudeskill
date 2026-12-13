@@ -18,6 +18,7 @@ import {
   getPlannerMemoSystemPrompt,
 } from "./planner-prompts.js";
 import { ComposerAgent } from "./composer.js";
+import { withBookRules } from "../utils/book-rules-context.js";
 
 function appendPlannerEntries(
   selected: ContextPackage,
@@ -83,7 +84,9 @@ export class PlannerAgent extends BaseAgent {
     const selected = withoutRepeatedSeedParts(taskContext, seedParts, input.externalContext);
     const previousCraftNote = await readPreviousCraftNote(input.bookDir, input.chapterNumber);
     const recentTrail = await readRecentChapterTrail(input.bookDir, input.chapterNumber);
-    const contextPackage = appendPlannerEntries(selected, [
+    const contextPackage = appendPlannerEntries(
+      await withBookRules(input.bookDir, selected, "Book rules: binding constraints for the plan."),
+      [
       seedMaterials.previousEndingExcerpt
         ? {
             source: `runtime/previous_chapter#${input.chapterNumber - 1}`,
@@ -108,7 +111,8 @@ export class PlannerAgent extends BaseAgent {
             protection: "protected",
           }
         : undefined,
-    ]);
+      ],
+    );
     const plannerInputs = contextPackage.selectedContext.map((entry) => entry.source);
 
     const lengthSpec = buildLengthSpec(

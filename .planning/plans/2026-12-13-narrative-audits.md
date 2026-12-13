@@ -85,7 +85,7 @@ Shared literals in the core gate file. They are written out in the file, not imp
   - `G-3: the planner does not see the previous chapter's first paragraph` (marked): `{ first: count(message, "FIRST-PARA-MARKER") }` equals `{ first: 0 }`
   - `G-3: a stale craft note is not shown` (unmarked, stale variant): `{ craft: count(staleMessage, "CRAFT-MARKER") }` equals `{ craft: 0 }`
 - Fails today with:
-  - `G-3: the planner sees the book rules once`: received `{ rules: 0 }`.
+  - `G-3: the planner sees the book rules once`: holds today (graduated in Task 6; was received `{ rules: 0 }`; violation: `withBookRules` returns the package unchanged).
   - `G-3: the planner sees the previous craft note once`: holds today (graduated in Task 4; was received `{ craft: 0 }`; violation: `readPreviousCraftNote` returns undefined for every chapter).
   - `G-3: the planner sees chapter 2's type once`: holds today (graduated in Task 5; was received `{ type: 0 }`; violation: `readRecentChapterTrail` returns undefined for every chapter).
   - `G-3: the planner sees chapter 2's mood once`: holds today (graduated in Task 5; was received `{ mood: 0 }`; violation: `readRecentChapterTrail` returns undefined for every chapter).
@@ -110,7 +110,7 @@ Shared literals in the core gate file. They are written out in the file, not imp
     - `G-4c: two craft findings fold to one craft-note` (marked): `{ codes: craft.map((o) => o.code) }` equals `{ codes: ["craft-note"] }`
     - `G-4c: it is an observation without repair scope` (marked): `{ shape: craft.map((o) => ({ assessment: o.assessment, repairScope: o.repairScope ?? null })) }` equals `{ shape: [{ assessment: "observation", repairScope: null }] }`
 - Fails today with:
-  - `G-4a: the auditor gets the book rules`: received `{ rules: [] }`.
+  - `G-4a: the auditor gets the book rules`: holds today (graduated in Task 6; was received `{ rules: [] }`; violation: `withBookRules` returns the package unchanged).
   - `G-4b: an en full audit asks for a craft note`: received `{ craft: false }`.
   - `G-4b: a zh full audit asks for a craft note`: received `{ craft: false }`.
   - `G-4b: a scoped re-review does not ask for one`: holds today.
@@ -321,19 +321,19 @@ Checked 2026-12-13 on `6478ac03`:
 - Consumes: `ContextPackage` (`models/input-governance.ts`); `appendPlannerEntries` (Task 4).
 - Produces: `export const BOOK_RULES_SOURCE = "story/book_rules.md"` and `export async function withBookRules(bookDir: string, contextPackage: ContextPackage, reason: string): Promise<ContextPackage>` in `utils/book-rules-context.ts`.
 
-- [ ] Write the failing tests:
+- [x] Write the failing tests:
   - A file with `"# Rules\nR1"` → one entry appended last: `{ source: "story/book_rules.md", reason, excerpt: "# Rules\nR1", protection: "protected" }`.
   - A missing file → the same package, unchanged and not copied.
   - A package that already has a `story/book_rules.md` entry → unchanged.
   - A file that is only whitespace → unchanged.
   - Any other read error (a directory at that path) → throws.
-- [ ] Run `env -u … pnpm --filter @actalk/inkos-core exec vitest run src/__tests__/book-rules-context.test.ts`; expect FAIL with `Failed to load url ../utils/book-rules-context.js` (the module does not exist).
-- [ ] Implement `withBookRules`. Wire it into three callers:
+- [x] Run `env -u … pnpm --filter @actalk/inkos-core exec vitest run src/__tests__/book-rules-context.test.ts`; expect FAIL with `Failed to load url ../utils/book-rules-context.js` (the module does not exist).
+- [x] Implement `withBookRules`. Wire it into three callers:
   - `planChapter`: reason `"Book rules: binding constraints for the plan."`. It is the first appended entry, after `selected`.
   - `reviewChapterDraft`: `contextPackage: await withBookRules(params.bookDir, params.controlInput.contextPackage, "Book rules the chapter must keep.")`.
   - `prepareExistingChapterContext`: replace the inline `readFile` and the appended entry with `withBookRules(bookDir, { ...contextPackage, selectedContext }, "Author constraints for the existing chapter.")`, keeping the same reason as today.
-- [ ] Run the file, the G-3 and G-4 gate tests, `longform-harness.flow.test.ts` and `voice-drift.test.ts`. Graduate `G-3: the planner sees the book rules once` and `G-4a: the auditor gets the book rules`. Planted violation: `withBookRules` returns its input, and both fail. Revert.
-- [ ] Run `pnpm check`; expect PASS. Commit `feat: send book rules to the planner and auditor`.
+- [x] Run the file, the G-3 and G-4 gate tests, `longform-harness.flow.test.ts` and `voice-drift.test.ts`. Graduate `G-3: the planner sees the book rules once` and `G-4a: the auditor gets the book rules`. Planted violation: `withBookRules` returns its input, and both fail. Revert.
+- [x] Run `pnpm check`; expect PASS. Commit `feat: send book rules to the planner and auditor`.
 
 ### Task 7: Previous-chapter tail for planner and writer
 

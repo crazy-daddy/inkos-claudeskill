@@ -9,6 +9,7 @@ import {readPinnedParentCanon} from "../harness/parent-canon.js";
 import {renderChapterDocument,chapterDocumentBody} from '../utils/chapter-document.js';
 import {changedSourceRegion} from '../utils/source-text.js';
 import {withTokenUsageMeter,type TokenUsageMeter} from '../utils/token-usage-meter.js';
+import {withBookRules} from '../utils/book-rules-context.js';
 import {chapterReviewContentHash} from '../utils/chapter-review-hash.js';
 import {createBuiltInWorkProfileRegistry} from "../harness/builtin-profiles.js";
 import type { LLMClient, OnStreamProgress } from "../llm/provider.js";
@@ -2384,16 +2385,13 @@ export class PipelineRunner {
     const contextPackage=await new ComposerAgent(this.agentCtxFor('composer',book.id)).selectTaskContext({
       bookDir:this.state.bookDir(book.id),chapterNumber,goal:chapterIntent,language:book.language,checkpointChapter,
     });
-    const rules=await readFile(join(this.state.bookDir(book.id),'story/book_rules.md'),'utf8');
     const authorRequest=currentExecutionAuthorRequest();
     // selectTaskContext synthesizes this memo from the coordinator's task.
     // It is not an author-authored rule or an established story fact.
     const selectedContext=authorRequest?contextPackage.selectedContext.map(entry=>entry.source==='runtime/chapter_memo'
       ? {source:'author_request',reason:'Original author request for this operation.',excerpt:authorRequest,protection:'protected' as const}
       : entry):contextPackage.selectedContext;
-    return {chapterIntent,contextPackage:{...contextPackage,selectedContext:[...selectedContext,
-      {source:'story/book_rules.md',reason:'Author constraints for the existing chapter.',excerpt:rules,protection:'protected' as const},
-    ]}};
+    return {chapterIntent,contextPackage:await withBookRules(this.state.bookDir(book.id),{...contextPackage,selectedContext},'Author constraints for the existing chapter.')};
   }
 
   private async createGovernedArtifacts(
