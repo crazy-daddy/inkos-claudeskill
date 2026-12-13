@@ -31,10 +31,9 @@ const count = (text: string, needle: string) => text.split(needle).length - 1;
 const EN_BOOK = (words: number): BookConfig => ({
   id: "story", title: "Story", genre: "general", platform: "other", status: "active", targetChapters: 3, chapterWordCount: words, language: "en", createdAt: NOW, updatedAt: NOW,
 });
-const PREV_BODY = Array.from({ length: 40 }, (_, i) => {
-  const marker = i === 0 ? "FIRST-PARA-MARKER " : i === 39 ? "LAST-PARA-MARKER " : "";
-  return `${marker}${"word ".repeat(i === 0 || i === 39 ? 48 : 50).trim()}`;
-}).join("\n\n");
+const PREV_PARAS = Array.from({ length: 40 }, (_, i) =>
+  [i === 0 ? "FIRST-PARA-MARKER" : i === 39 ? "LAST-PARA-MARKER" : `Para${i}`, ...Array(49).fill("word")].join(" "));
+const PREV_BODY = PREV_PARAS.join("\n\n");
 const SETTLE_ARGS = {
   postSettlement: "The key is returned.", changeIds: [], title: "Return", characters: "Mara", events: "The key is returned.",
   stateChanges: "", hookActivity: "", mood: "calm", chapterType: "resolution",
