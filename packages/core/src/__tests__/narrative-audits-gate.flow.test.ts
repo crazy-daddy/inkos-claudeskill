@@ -159,7 +159,7 @@ describe("narrative-audits gate, G-2", () => {
     const actual = { first: count(draftUser, "FIRST-PARA-MARKER") };
     gateAssertions(() => expect(actual).toEqual({ first: 0 }));
   });
-  markedGateTest("G-2: the draft holds the memo once", () => {
+  gateTest("G-2: the draft holds the memo once", () => {
     const actual = { memo: count(draftUser, "MEMO-MARKER") };
     gateAssertions(() => expect(actual).toEqual({ memo: 1 }));
   });

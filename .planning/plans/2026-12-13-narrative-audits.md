@@ -67,7 +67,7 @@ Shared literals in the core gate file. They are written out in the file, not imp
 - Fails today with:
   - `G-2: the draft holds the previous chapter's last paragraph once`: holds today (graduated in Task 7; was received `{ last: 0 }`; violation: `readPreviousChapterTail` returns undefined).
   - `G-2: the draft does not hold the previous chapter's first paragraph`: holds today.
-  - `G-2: the draft holds the memo once`: received `{ memo: 2 }`.
+  - `G-2: the draft holds the memo once`: holds today (graduated in Task 8; was received `{ memo: 2 }`; violation: `writer.ts` before Task 8, which keeps the memo entry in the context block).
   - `G-2: the settle request holds neither paragraph marker`: holds today.
 - Planted violation: today's writer shows `MEMO-MARKER` twice and no previous-chapter text. For the unmarked tests in Task 1: temporarily append `{ source: "runtime/previous_chapter#1", reason: "x", excerpt: PREV_BODY, protection: "protected" }` to `input.contextPackage` at the top of `writeChapter`. Both unmarked tests must then fail. Revert.
 - Differs from the spec wording: no.
@@ -375,10 +375,10 @@ Checked 2026-12-13 on `6478ac03`:
 - Consumes: `STYLE_GUIDE_SOURCE` (`agents/writer.ts:56`).
 - Produces: nothing new.
 
-- [ ] Run the G-2 gate tests; expect `G-2: the draft holds the memo once` XFAIL with `{ memo: 2 }`.
-- [ ] Implement: `otherEntries` also drops `entry.source === "runtime/chapter_memo"`.
-- [ ] Run the G-2 tests; expect XPASS and graduate. Planted violation: remove the new condition, and the test fails with `{ memo: 2 }`. Revert.
-- [ ] Run `pnpm check`; expect PASS. Commit `fix: send the chapter memo to the writer once`.
+- [x] Run the G-2 gate tests; expect `G-2: the draft holds the memo once` XFAIL with `{ memo: 2 }`.
+- [x] Implement: `otherEntries` also drops `entry.source === "runtime/chapter_memo"`.
+- [x] Run the G-2 tests; expect XPASS and graduate. Planted violation: remove the new condition, and the test fails with `{ memo: 2 }`. Revert.
+- [x] Run `pnpm check`; expect PASS. Commit `fix: send the chapter memo to the writer once`.
 
 ### Task 9: Book prohibitions without a protagonist
 

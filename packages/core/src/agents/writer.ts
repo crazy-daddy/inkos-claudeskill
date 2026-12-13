@@ -534,7 +534,9 @@ export class WriterAgent extends BaseAgent {
       DIRECTION_SOURCES.has(entry.source),
     );
     const otherEntries = params.contextPackage.selectedContext.filter((entry) =>
-      !DIRECTION_SOURCES.has(entry.source) && entry.source !== STYLE_GUIDE_SOURCE,
+      !DIRECTION_SOURCES.has(entry.source)
+      && entry.source !== STYLE_GUIDE_SOURCE
+      && entry.source !== "runtime/chapter_memo",
     );
     const contextSections = renderNarrativeSelectedContext(otherEntries, language);
     const userDirectionBlock = directionEntries.length > 0
