@@ -497,3 +497,9 @@ None: one wave.
 ## Blocks
 
 <!-- harness-check: plan ok d05532c2 spec c8dfb57c 2026-12-13 -->
+
+## Build state
+
+- Wave base: `ccc875526864ee1807704f3c4188f825090014a5`
+- Paused after Task 8
+- Date: 2026-12-13
