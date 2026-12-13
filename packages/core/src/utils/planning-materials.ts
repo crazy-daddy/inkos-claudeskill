@@ -56,7 +56,15 @@ export async function readPreviousChapterTail(
     if (!body) {
       return undefined;
     }
-    const paragraphs = body.split(/\n\s*\n/);
+    let paragraphs = body.split(/\n\s*\n/);
+    // A chapter whose paragraphs are separated by single newlines would otherwise come back whole.
+    if (
+      paragraphs.length === 1
+      && body.includes("\n")
+      && countChapterLength(body, countingMode) > TAIL_MINIMUM[countingMode]
+    ) {
+      paragraphs = body.split(/\n+/).filter((line) => line.trim());
+    }
     const taken: string[] = [];
     for (let i = paragraphs.length - 1; i >= 0; i--) {
       taken.unshift(paragraphs[i]!);

@@ -170,6 +170,15 @@ describe("readPreviousChapterTail", () => {
     expect(await readPreviousChapterTail(await bookWith(body), 2, "en_words")).toBe(body);
   });
 
+  it("splits on single newlines when the chapter has no blank lines", async () => {
+    const tail = (await readPreviousChapterTail(await bookWith(PARAS.join("\n")), 2, "en_words"))!;
+    expect(tail).not.toContain("FIRST-PARA-MARKER");
+    expect(tail.split("LAST-PARA-MARKER")).toHaveLength(2);
+    expect(tail.endsWith(PARAS[39]!)).toBe(true);
+    expect(countChapterLength(tail, "en_words")).toBeGreaterThanOrEqual(600);
+    expect(countChapterLength(tail, "en_words")).toBeLessThan(900);
+  });
+
   it("counts Han characters for zh_chars", async () => {
     const paras = Array.from({ length: 30 }, (_, i) => String(i % 10).repeat(50).replace(/\d/g, "字"));
     const tail = (await readPreviousChapterTail(await bookWith(paras.join("\n\n")), 2, "zh_chars"))!;
