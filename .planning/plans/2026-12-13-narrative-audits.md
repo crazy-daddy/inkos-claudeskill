@@ -142,8 +142,8 @@ Shared literals in the core gate file. They are written out in the file, not imp
   - `G-6: en prompt with a protagonist is unchanged` (unmarked): `{ prompt: buildWriterSystemPrompt(book("en"), WITH_HERO, "", "") }` equals `{ prompt: HERO_EN }`
   - `G-6: zh prompt with a protagonist is unchanged` (unmarked): the same with `book("zh")` and `HERO_ZH`
 - Fails today with:
-  - `G-6: en prompt has prohibitions without a protagonist`: received `{ has: false }`.
-  - `G-6: zh prompt has prohibitions without a protagonist`: received `{ has: false }`.
+  - `G-6: en prompt has prohibitions without a protagonist`: holds today (graduated in Task 9; was received `{ has: false }`; violation: `prohibitionsContract` returns `""` always).
+  - `G-6: zh prompt has prohibitions without a protagonist`: holds today (graduated in Task 9; was received `{ has: false }`; violation: `prohibitionsContract` returns `""` always).
   - `G-6: en prompt with a protagonist is unchanged`: holds today.
   - `G-6: zh prompt with a protagonist is unchanged`: holds today.
 - Planted violation: today the marker is missing when there is no protagonist. For the unmarked tests in Task 1: temporarily add `## Book prohibitions\n…` whether or not there is a protagonist; both fail. Revert.
@@ -391,10 +391,10 @@ Checked 2026-12-13 on `6478ac03`:
 - Consumes: `BookRules` (`models/book-rules.ts`).
 - Produces: module-private `prohibitionsContract(bookRules: BookRules | null, language: "zh" | "en"): string`.
 
-- [ ] Run the G-6 gate tests; expect the two marked tests XFAIL.
-- [ ] Implement `prohibitionsContract`. It returns `""` when there is a protagonist or the list is empty. Otherwise it returns `## Book prohibitions\n- <p>` (one line per prohibition) in English, or `## 本书禁忌\n- <p>` in Chinese. Place it right after `protagonistContract` in both section lists.
-- [ ] Run the G-6 tests: the two marked tests XPASS (graduate them) and the two unmarked tests still pass. Run `writer-prompts.test.ts`. Planted violation: drop the protagonist check, and the unmarked tests fail. Revert.
-- [ ] Run `pnpm check`; expect PASS. The German fixture does not change: the gate book has `prohibitions: []`. Commit `fix: book prohibitions reach the writer`.
+- [x] Run the G-6 gate tests; expect the two marked tests XFAIL.
+- [x] Implement `prohibitionsContract`. It returns `""` when there is a protagonist or the list is empty. Otherwise it returns `## Book prohibitions\n- <p>` (one line per prohibition) in English, or `## 本书禁忌\n- <p>` in Chinese. Place it right after `protagonistContract` in both section lists.
+- [x] Run the G-6 tests: the two marked tests XPASS (graduate them) and the two unmarked tests still pass. Run `writer-prompts.test.ts`. Planted violation: drop the protagonist check, and the unmarked tests fail. Revert.
+- [x] Run `pnpm check`; expect PASS. The German fixture does not change: the gate book has `prohibitions: []`. Commit `fix: book prohibitions reach the writer`.
 
 ### Task 10: Length repair keeps the chapter's context
 

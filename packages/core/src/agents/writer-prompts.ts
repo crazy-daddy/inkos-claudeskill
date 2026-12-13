@@ -21,6 +21,7 @@ export function buildWriterSystemPrompt(
         lengthContract(resolvedLength, "en"),
         narrativePersonContract(bookRules, "en"),
         protagonistContract(bookRules, "en"),
+        prohibitionsContract(bookRules, "en"),
         authorityBlock("Book rules", bookRulesBody),
         authorityBlock("Style guide", styleGuide),
       ]
@@ -30,6 +31,7 @@ export function buildWriterSystemPrompt(
         lengthContract(resolvedLength, "zh"),
         narrativePersonContract(bookRules, "zh"),
         protagonistContract(bookRules, "zh"),
+        prohibitionsContract(bookRules, "zh"),
         authorityBlock("本书规则", bookRulesBody),
         authorityBlock("文风指南", styleGuide),
       ];
@@ -67,6 +69,12 @@ function protagonistContract(bookRules: BookRules | null, language: "zh" | "en")
   return language === "en"
     ? `## Protagonist authority\nName: ${protagonist.name}\nPersonality: ${locks || "(none)"}\nBehavioral constraints: ${boundaries || "(none)"}\nBook prohibitions: ${prohibitions || "(none)"}`
     : `## 主角权威\n名字：${protagonist.name}\n性格锁：${locks || "（无）"}\n行为约束：${boundaries || "（无）"}\n本书禁忌：${prohibitions || "（无）"}`;
+}
+
+function prohibitionsContract(bookRules: BookRules | null, language: "zh" | "en"): string {
+  if (!bookRules || bookRules.protagonist || bookRules.prohibitions.length === 0) return "";
+  const lines = bookRules.prohibitions.map((p) => `- ${p}`).join("\n");
+  return language === "en" ? `## Book prohibitions\n${lines}` : `## 本书禁忌\n${lines}`;
 }
 
 function authorityBlock(title: string, body: string | undefined): string {

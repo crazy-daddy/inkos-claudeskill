@@ -365,11 +365,11 @@ describe("narrative-audits gate, G-6", () => {
   const WITH_HERO = BookRulesSchema.parse({ ...RULES, protagonist: { name: "Mara", personalityLock: ["steady"], behavioralConstraints: ["keeps promises"] } });
   const book = (language: "zh" | "en"): BookConfig => ({ ...EN_BOOK(1000), id: "b1", title: "T", targetChapters: 10, language });
 
-  markedGateTest("G-6: en prompt has prohibitions without a protagonist", () => {
+  gateTest("G-6: en prompt has prohibitions without a protagonist", () => {
     const actual = { has: buildWriterSystemPrompt(book("en"), RULES, "", "").includes("PROHIBIT-MARKER") };
     gateAssertions(() => expect(actual).toEqual({ has: true }));
   });
-  markedGateTest("G-6: zh prompt has prohibitions without a protagonist", () => {
+  gateTest("G-6: zh prompt has prohibitions without a protagonist", () => {
     const actual = { has: buildWriterSystemPrompt(book("zh"), RULES, "", "").includes("PROHIBIT-MARKER") };
     gateAssertions(() => expect(actual).toEqual({ has: true }));
   });
