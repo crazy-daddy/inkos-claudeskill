@@ -483,12 +483,12 @@ Checked 2026-12-13 on `6478ac03`:
 - Consumes: `token-usage-gate.flow.test.ts`; the layout of `.planning/plans/2026-12-11-german-style-guide-run.md`.
 - Produces: the run sheet.
 
-- [ ] D-9: if `INKOS_TOKEN_FIXTURE` is set, run `env -u … INKOS_TOKEN_FIXTURE=$INKOS_TOKEN_FIXTURE pnpm --filter @actalk/inkos-core exec vitest run src/__tests__/token-usage-gate.flow.test.ts`. If a writer or auditor ceiling is crossed, stop and write a "Blocks" entry with the measured characters against `Math.floor(0.8 * TODAY_CHARS.<role>)`. If it is not set, record "D-9 skipped: no fixture here; the operator runs it on their PC (ruling Q2)" in the wave result.
-- [ ] Write the run sheet in the layout of the 12-11 sheet, with placeholders `<project-dir>`, `<book-id>` and `<agg.py>` and nothing about the book's content:
+- [x] D-9: if `INKOS_TOKEN_FIXTURE` is set, run `env -u … INKOS_TOKEN_FIXTURE=$INKOS_TOKEN_FIXTURE pnpm --filter @actalk/inkos-core exec vitest run src/__tests__/token-usage-gate.flow.test.ts`. If a writer or auditor ceiling is crossed, stop and write a "Blocks" entry with the measured characters against `Math.floor(0.8 * TODAY_CHARS.<role>)`. If it is not set, record "D-9 skipped: no fixture here; the operator runs it on their PC (ruling Q2)" in the wave result.
+- [x] Write the run sheet in the layout of the 12-11 sheet, with placeholders `<project-dir>`, `<book-id>` and `<agg.py>` and nothing about the book's content:
   1. Before the first trial chapter: list and delete `story/runtime/chapter-NNNN.intent.md` for all five trial chapters; check that the outline's next-volume headings have the `Chapter N` / `Chapters N–M` form; check that the last rows of `story/state/chapter_summaries.json` have non-empty `chapterType` and `mood`; run the token gate command (ruling Q2) with `INKOS_TOKEN_FIXTURE=<snapshot>`.
   2. Per chapter: `inkos write next <book-id>`; record the total cost including any repair or correction, the cost per worker per call (from `<agg.py>`), whether a craft note came, whether the operator would act on it, and whether the opening retells the previous chapter's ending.
   3. Judge against the ch 18–22 baseline: more than about 10% per clean chapter breaks the spend guard; a craft note on nearly every chapter about trivia is noise; a retelling opening is a failure. Each comes from "A failure even if every check passes" in the spec.
-- [ ] Run `pnpm check`; expect PASS. Commit `docs: add the narrative-audits trial run sheet`.
+- [x] Run `pnpm check`; expect PASS. Commit `docs: add the narrative-audits trial run sheet`.
 
 ## Later waves
 
