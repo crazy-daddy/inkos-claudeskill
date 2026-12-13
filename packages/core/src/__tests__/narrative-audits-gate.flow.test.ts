@@ -234,11 +234,11 @@ describe("narrative-audits gate, G-3", () => {
     const actual = { craft: count(message, "CRAFT-MARKER") };
     gateAssertions(() => expect(actual).toEqual({ craft: 1 }));
   });
-  markedGateTest("G-3: the planner sees chapter 2's type once", () => {
+  gateTest("G-3: the planner sees chapter 2's type once", () => {
     const actual = { type: count(message, "TYPE-TWO") };
     gateAssertions(() => expect(actual).toEqual({ type: 1 }));
   });
-  markedGateTest("G-3: the planner sees chapter 2's mood once", () => {
+  gateTest("G-3: the planner sees chapter 2's mood once", () => {
     const actual = { mood: count(message, "MOOD-TWO") };
     gateAssertions(() => expect(actual).toEqual({ mood: 1 }));
   });

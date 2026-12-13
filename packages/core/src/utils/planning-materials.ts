@@ -3,6 +3,7 @@ import { isTemplateCurrentFocus } from "./control-templates.js";
 import { join } from "node:path";
 import { z } from "zod";
 import { ChapterMetaSchema } from "../models/chapter.js";
+import { ChapterSummariesStateSchema } from "../models/runtime-state.js";
 import { CRAFT_NOTE_CODE } from "../agents/continuity.js";
 import { readStoredChapterContent } from "../pipeline/revise-mode.js";
 import { chapterReviewContentHash } from "./chapter-review-hash.js";
@@ -114,4 +115,25 @@ export async function readPreviousCraftNote(
   }
   const hash = chapterReviewContentHash(text, previous);
   return notes.find((o) => o.targetHash === hash)?.summary;
+}
+
+export async function readRecentChapterTrail(
+  bookDir: string,
+  chapterNumber: number,
+): Promise<string | undefined> {
+  let raw: string;
+  try {
+    raw = await readFile(join(bookDir, "story/state/chapter_summaries.json"), "utf-8");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+    throw error;
+  }
+  const { rows } = ChapterSummariesStateSchema.parse(JSON.parse(raw));
+  const recent = rows
+    .filter((row) => row.chapter < chapterNumber)
+    .sort((a, b) => a.chapter - b.chapter)
+    .filter((row) => row.chapterType.trim() !== "" || row.mood.trim() !== "")
+    .slice(-5);
+  if (recent.length === 0) return undefined;
+  return recent.map((row) => `Chapter ${row.chapter}: ${row.chapterType} · ${row.mood}`).join("\n");
 }

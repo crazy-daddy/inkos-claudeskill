@@ -11,7 +11,7 @@ import {
   type ChapterMemo,
   type ContextPackage,
 } from "../models/input-governance.js";
-import { loadPlanningSeedMaterials, readPreviousCraftNote } from "../utils/planning-materials.js";
+import { loadPlanningSeedMaterials, readPreviousCraftNote, readRecentChapterTrail } from "../utils/planning-materials.js";
 import { ChapterMemoToolSchema } from "./planner-tool.js";
 import {
   buildPlannerUserMessage,
@@ -82,6 +82,7 @@ export class PlannerAgent extends BaseAgent {
     });
     const selected = withoutRepeatedSeedParts(taskContext, seedParts, input.externalContext);
     const previousCraftNote = await readPreviousCraftNote(input.bookDir, input.chapterNumber);
+    const recentTrail = await readRecentChapterTrail(input.bookDir, input.chapterNumber);
     const contextPackage = appendPlannerEntries(selected, [
       seedMaterials.previousEndingExcerpt
         ? {
@@ -96,6 +97,14 @@ export class PlannerAgent extends BaseAgent {
             source: `runtime/previous_craft_note#${input.chapterNumber - 1}`,
             reason: "A craft weakness the review found in the previous chapter; do not repeat it.",
             excerpt: previousCraftNote,
+            protection: "protected",
+          }
+        : undefined,
+      recentTrail
+        ? {
+            source: "runtime/recent_chapter_trail",
+            reason: "Recent chapter types and moods: vary the next chapter rather than repeat them.",
+            excerpt: recentTrail,
             protection: "protected",
           }
         : undefined,

@@ -87,8 +87,8 @@ Shared literals in the core gate file. They are written out in the file, not imp
 - Fails today with:
   - `G-3: the planner sees the book rules once`: received `{ rules: 0 }`.
   - `G-3: the planner sees the previous craft note once`: holds today (graduated in Task 4; was received `{ craft: 0 }`; violation: `readPreviousCraftNote` returns undefined for every chapter).
-  - `G-3: the planner sees chapter 2's type once`: received `{ type: 0 }`.
-  - `G-3: the planner sees chapter 2's mood once`: received `{ mood: 0 }`.
+  - `G-3: the planner sees chapter 2's type once`: holds today (graduated in Task 5; was received `{ type: 0 }`; violation: `readRecentChapterTrail` returns undefined for every chapter).
+  - `G-3: the planner sees chapter 2's mood once`: holds today (graduated in Task 5; was received `{ mood: 0 }`; violation: `readRecentChapterTrail` returns undefined for every chapter).
   - `G-3: the planner sees the previous chapter's last paragraph once`: holds today.
   - `G-3: the planner does not see the previous chapter's first paragraph`: received `{ first: 1 }`.
   - `G-3: a stale craft note is not shown`: holds today.
@@ -300,15 +300,15 @@ Checked 2026-12-13 on `6478ac03`:
 - Consumes: `ChapterSummariesStateSchema` (`models/runtime-state.ts:52`); `appendPlannerEntries` (Task 4).
 - Produces: `export async function readRecentChapterTrail(bookDir: string, chapterNumber: number): Promise<string | undefined>` in `utils/planning-materials.ts`.
 
-- [ ] Write the failing tests:
+- [x] Write the failing tests:
   - Rows 1–7 with type `T<n>` and mood `M<n>`, called for chapter 8 → exactly `"Chapter 3: T3 · M3\nChapter 4: T4 · M4\nChapter 5: T5 · M5\nChapter 6: T6 · M6\nChapter 7: T7 · M7"`.
   - Rows after N are ignored.
   - A row with both fields `""` is skipped, and the five come from the rows that are left.
   - Every row empty → `undefined`; no file → `undefined`; called for chapter 1 → `undefined`.
-- [ ] Run `planning-materials.test.ts`; expect FAIL with `readRecentChapterTrail is not a function`.
-- [ ] Implement it. Read `story/state/chapter_summaries.json` and parse it with `ChapterSummariesStateSchema`; ENOENT returns `undefined`. Take the rows with `chapter < chapterNumber` sorted by chapter, drop rows where both `chapterType.trim()` and `mood.trim()` are empty, keep the last five, and render each one as `` `Chapter ${chapter}: ${chapterType} · ${mood}` `` joined with `"\n"`. In `planChapter`, add `{ source: "runtime/recent_chapter_trail", reason: "Recent chapter types and moods: vary the next chapter rather than repeat them.", excerpt, protection: "protected" }`.
-- [ ] Run the file and the G-3 gate tests. Graduate `G-3: the planner sees chapter 2's type once` and `… mood once`. Planted violation: drop the entry, and both fail. Revert.
-- [ ] Run `pnpm check`; expect PASS. Commit `feat: give the planner the recent type/mood trail`.
+- [x] Run `planning-materials.test.ts`; expect FAIL with `readRecentChapterTrail is not a function`.
+- [x] Implement it. Read `story/state/chapter_summaries.json` and parse it with `ChapterSummariesStateSchema`; ENOENT returns `undefined`. Take the rows with `chapter < chapterNumber` sorted by chapter, drop rows where both `chapterType.trim()` and `mood.trim()` are empty, keep the last five, and render each one as `` `Chapter ${chapter}: ${chapterType} · ${mood}` `` joined with `"\n"`. In `planChapter`, add `{ source: "runtime/recent_chapter_trail", reason: "Recent chapter types and moods: vary the next chapter rather than repeat them.", excerpt, protection: "protected" }`.
+- [x] Run the file and the G-3 gate tests. Graduate `G-3: the planner sees chapter 2's type once` and `… mood once`. Planted violation: drop the entry, and both fail. Revert.
+- [x] Run `pnpm check`; expect PASS. Commit `feat: give the planner the recent type/mood trail`.
 
 ### Task 6: Book rules for planner, auditor and existing-chapter context
 
