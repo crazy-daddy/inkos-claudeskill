@@ -306,11 +306,11 @@ describe("narrative-audits gate, G-4", () => {
     const actual = { rules: pkg!.selectedContext.filter((e) => e.source === "story/book_rules.md").map((e) => (e.excerpt ?? "").includes("RULES-MARKER")) };
     gateAssertions(() => expect(actual).toEqual({ rules: [true] }));
   });
-  markedGateTest("G-4b: an en full audit asks for a craft note", () => {
+  gateTest("G-4b: an en full audit asks for a craft note", () => {
     const actual = { craft: sys(0).includes("craft-note") };
     gateAssertions(() => expect(actual).toEqual({ craft: true }));
   });
-  markedGateTest("G-4b: a zh full audit asks for a craft note", () => {
+  gateTest("G-4b: a zh full audit asks for a craft note", () => {
     const actual = { craft: sys(1).includes("craft-note") };
     gateAssertions(() => expect(actual).toEqual({ craft: true }));
   });
@@ -318,11 +318,11 @@ describe("narrative-audits gate, G-4", () => {
     const actual = { craft: sys(2).includes("craft-note") };
     gateAssertions(() => expect(actual).toEqual({ craft: false }));
   });
-  markedGateTest("G-4c: two craft findings fold to one craft-note", () => {
+  gateTest("G-4c: two craft findings fold to one craft-note", () => {
     const actual = { codes: craft.map((o) => o.code) };
     gateAssertions(() => expect(actual).toEqual({ codes: ["craft-note"] }));
   });
-  markedGateTest("G-4c: it is an observation without repair scope", () => {
+  gateTest("G-4c: it is an observation without repair scope", () => {
     const actual = { shape: craft.map((o) => ({ assessment: o.assessment, repairScope: o.repairScope ?? null })) };
     gateAssertions(() => expect(actual).toEqual({ shape: [{ assessment: "observation", repairScope: null }] }));
   });

@@ -111,11 +111,11 @@ Shared literals in the core gate file. They are written out in the file, not imp
     - `G-4c: it is an observation without repair scope` (marked): `{ shape: craft.map((o) => ({ assessment: o.assessment, repairScope: o.repairScope ?? null })) }` equals `{ shape: [{ assessment: "observation", repairScope: null }] }`
 - Fails today with:
   - `G-4a: the auditor gets the book rules`: holds today (graduated in Task 6; was received `{ rules: [] }`; violation: `withBookRules` returns the package unchanged).
-  - `G-4b: an en full audit asks for a craft note`: received `{ craft: false }`.
-  - `G-4b: a zh full audit asks for a craft note`: received `{ craft: false }`.
+  - `G-4b: an en full audit asks for a craft note`: holds today (graduated in Task 11; was received `{ craft: false }`; violation: the C-5 craft text removed from both full-audit prompts).
+  - `G-4b: a zh full audit asks for a craft note`: holds today (graduated in Task 11; was received `{ craft: false }`; violation: the C-5 craft text removed from both full-audit prompts).
   - `G-4b: a scoped re-review does not ask for one`: holds today.
-  - `G-4c: two craft findings fold to one craft-note`: received `["craft-note", "craft-note-2"]`.
-  - `G-4c: it is an observation without repair scope`: received two entries, each `issue` with `repairScope: "local"`.
+  - `G-4c: two craft findings fold to one craft-note`: holds today (graduated in Task 11; was received `["craft-note", "craft-note-2"]`; violation: `auditChapter` folds voice-drift only, without the craft fold).
+  - `G-4c: it is an observation without repair scope`: holds today (graduated in Task 11; was received two entries, each `issue` with `repairScope: "local"`; violation: `auditChapter` folds voice-drift only, without the craft fold).
 - Planted violation: today the package has no rules entry, the prompt has no craft instruction, and both findings come back as issues. For the unmarked test in Task 1: temporarily append ` craft-note` to `RE_REVIEW_PROMPT`; it fails. Revert.
 - Differs from the spec wording: (c) the second finding's code is `craft-note-2`, not `craft-note`. The review tool keeps one finding per code ("Resubmitting the same code replaces that finding", `agents/base.ts:142`), and C-5 folds every code with the `craft-note` prefix. The 2026-12-11 voice-drift gate did the same.
 
@@ -423,19 +423,19 @@ Checked 2026-12-13 on `6478ac03`:
 - Consumes: `CRAFT_NOTE_CODE` (Task 4); `VOICE_DRIFT_CODE`.
 - Produces: `export function foldOnce<T extends Observation>(observations: ReadonlyArray<T>, code: string): T[]`, and `foldVoiceDrift = (observations) => foldOnce(observations, VOICE_DRIFT_CODE)`, keeping its name and signature.
 
-- [ ] Write the failing tests in `craft-note.test.ts`:
+- [x] Write the failing tests in `craft-note.test.ts`:
   - `foldOnce` on `[craft-note-a issue local, continuity issue, craft-note issue]` with `"craft-note"` gives `[{ code: "craft-note", assessment: "observation" }` without `repairScope`, continuity unchanged`]`.
   - Folding voice drift and then craft note keeps one of each.
   - C-6, copied from `voice-drift.test.ts:46-75` with `craft-note`: after `reviewChapter`, an explicit `reviseDraft(…, "spot-fix", "Tighten the middle.")` hands an observation with code `craft-note` to the reviser, and a bare one makes no reviser request.
-- [ ] Run `env -u … pnpm --filter @actalk/inkos-core exec vitest run src/__tests__/craft-note.test.ts`; expect FAIL with `foldOnce is not a function`, and the C-6 test with `expected … to contain 'craft-note'`.
-- [ ] Implement:
+- [x] Run `env -u … pnpm --filter @actalk/inkos-core exec vitest run src/__tests__/craft-note.test.ts`; expect FAIL with `foldOnce is not a function`, and the C-6 test with `expected … to contain 'craft-note'`.
+- [x] Implement:
   - `foldOnce`, the generalised body of `foldVoiceDrift`.
   - `auditChapter` returns `foldOnce(foldOnce(result.observations, VOICE_DRIFT_CODE), CRAFT_NOTE_CODE)`.
   - The full-audit prompts (not `RE_REVIEW_PROMPT`) end with the C-5 text. English, appended after one space: `Trace the opening pressure, decisive choice and changed end state. Find the strongest passage where cutting a beat would lose nothing, a promised story line stalls, dialogue becomes interchangeable, or narration explains what the scene already showed. Report it as at most one observation with code craft-note: cite the lines, the reader consequence and the smallest edit. Return no craft note if none is supported.` Chinese, appended directly: `梳理本章的开场压力、关键抉择和结尾状态变化。找出最明显的一处：删掉某个节拍也不损失什么、已承诺的故事线停滞、对白换人说也一样，或叙述在解释场景已经呈现的内容。最多报告一条代码为 craft-note 的观察：引用行号，说明对读者的影响和最小改法。没有证据支持时不报告 craft-note。`
   - Runner D-15 filter: `|| observation.code === VOICE_DRIFT_CODE || observation.code === CRAFT_NOTE_CODE`, with the comment updated.
-- [ ] Run `craft-note.test.ts`, `voice-drift.test.ts` and the G-4 gate tests. Graduate the four marked G-4 (b, c) tests. Planted violation: `auditChapter` without the craft fold makes both G-4 (c) tests fail; the craft text added to `RE_REVIEW_PROMPT` too makes `G-4b: a scoped re-review does not ask for one` fail. Revert.
-- [ ] D-8: `claude-code.flow.test.ts` "G-1: English prompts are unchanged" now fails on entry 3 only. In the fixture, insert the English C-5 text, after one space, directly behind `An empty observations array is valid.` in entry 3. `git diff` of the fixture must show only that insertion. Run `env -u … pnpm -C packages/cli exec vitest run src/__tests__/claude-code.flow.test.ts -t "English prompts"`; expect PASS. If any other entry differs, or the number of entries changes, stop: that is a new or changed model call.
-- [ ] Run `pnpm check`; expect PASS. Commit `feat: the auditor reports one craft note`.
+- [x] Run `craft-note.test.ts`, `voice-drift.test.ts` and the G-4 gate tests. Graduate the four marked G-4 (b, c) tests. Planted violation: `auditChapter` without the craft fold makes both G-4 (c) tests fail; the craft text added to `RE_REVIEW_PROMPT` too makes `G-4b: a scoped re-review does not ask for one` fail. Revert.
+- [x] D-8: `claude-code.flow.test.ts` "G-1: English prompts are unchanged" now fails on entry 3 only. In the fixture, insert the English C-5 text, after one space, directly behind `An empty observations array is valid.` in entry 3. `git diff` of the fixture must show only that insertion. Run `env -u … pnpm -C packages/cli exec vitest run src/__tests__/claude-code.flow.test.ts -t "English prompts"`; expect PASS. If any other entry differs, or the number of entries changes, stop: that is a new or changed model call.
+- [x] Run `pnpm check`; expect PASS. Commit `feat: the auditor reports one craft note`.
 
 ### Task 12: Bare revise changes nothing without an open issue
 

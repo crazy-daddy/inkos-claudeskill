@@ -27,19 +27,21 @@ export interface AuditResult {
 export const VOICE_DRIFT_CODE = "voice-drift";
 export const CRAFT_NOTE_CODE = "craft-note";
 
-/** Keeps the first voice-drift finding as one observation without repair scope; drops later ones. */
-export function foldVoiceDrift<T extends Observation>(observations: ReadonlyArray<T>): T[] {
+/** Keeps the first finding whose code starts with `code` as one observation without repair scope, renamed to exactly `code`; drops later ones. */
+export function foldOnce<T extends Observation>(observations: ReadonlyArray<T>, code: string): T[] {
   const result: T[] = [];
   let seen = false;
   for (const observation of observations) {
-    if (!observation.code.startsWith(VOICE_DRIFT_CODE)) { result.push(observation); continue; }
+    if (!observation.code.startsWith(code)) { result.push(observation); continue; }
     if (seen) continue;
     seen = true;
     const { repairScope: _repairScope, ...rest } = observation;
-    result.push({ ...rest, code: VOICE_DRIFT_CODE, assessment: "observation" } as unknown as T);
+    result.push({ ...rest, code, assessment: "observation" } as unknown as T);
   }
   return result;
 }
+
+export const foldVoiceDrift = <T extends Observation>(observations: ReadonlyArray<T>): T[] => foldOnce(observations, VOICE_DRIFT_CODE);
 
 export class ContinuityAuditor extends BaseAgent {
   get name(): string {
@@ -79,8 +81,8 @@ export class ContinuityAuditor extends BaseAgent {
     const systemPrompt = scopedReReview
       ? (isEnglish ? RE_REVIEW_PROMPT : RE_REVIEW_PROMPT_ZH) + auditFormat
       : isEnglish
-      ? "Audit this chapter against the activated review Skill and supplied governed context. Identify each observation with a code, assessment and exact numbered source lines. Do not estimate length; the host computes it. Return a concise overall summary. An empty observations array is valid."
-      : "按已激活的审稿 Skill 和权威上下文审查本章。为每条观察提交代码、判断以及所给编号原文中的确切证据行。不估算字数，字数由宿主计算。提交简短总结，observations 为空是合法结果。";
+      ? "Audit this chapter against the activated review Skill and supplied governed context. Identify each observation with a code, assessment and exact numbered source lines. Do not estimate length; the host computes it. Return a concise overall summary. An empty observations array is valid. Trace the opening pressure, decisive choice and changed end state. Find the strongest passage where cutting a beat would lose nothing, a promised story line stalls, dialogue becomes interchangeable, or narration explains what the scene already showed. Report it as at most one observation with code craft-note: cite the lines, the reader consequence and the smallest edit. Return no craft note if none is supported."
+      : "按已激活的审稿 Skill 和权威上下文审查本章。为每条观察提交代码、判断以及所给编号原文中的确切证据行。不估算字数，字数由宿主计算。提交简短总结，observations 为空是合法结果。梳理本章的开场压力、关键抉择和结尾状态变化。找出最明显的一处：删掉某个节拍也不损失什么、已承诺的故事线停滞、对白换人说也一样，或叙述在解释场景已经呈现的内容。最多报告一条代码为 craft-note 的观察：引用行号，说明对读者的影响和最小改法。没有证据支持时不报告 craft-note。";
     const governedContext = renderNarrativeSelectedContext(
       options.contextPackage.selectedContext,
       options.language,
@@ -168,7 +170,7 @@ export class ContinuityAuditor extends BaseAgent {
     );
     const reviewedContentHash = chapterReviewContentHash(chapterContent,chapterNumber);
     return {
-      observations: foldVoiceDrift(result.observations).map(observation => ({...observation,targetHash:reviewedContentHash})),
+      observations: foldOnce(foldOnce(result.observations, VOICE_DRIFT_CODE), CRAFT_NOTE_CODE).map(observation => ({...observation,targetHash:reviewedContentHash})),
       summary: result.summary,
       tokenUsage: usage,
       reviewedContentHash,
