@@ -9,20 +9,16 @@
 
 - **This plan builds:** everything under "After the build" in the spec, in one wave of 13 tasks: the 7 gate parts first, then one task per fix, then the token-gate run and the trial run sheet. The build will hand off to a fresh session after about Task 8.
 - **Goal gate:** 7 parts. G-4 (c) differs: the two craft findings carry the codes `craft-note` and `craft-note-2`, because the review tool keeps only one finding per code. This is the same as the voice-drift gate you accepted on 12-11. No other part differs.
-- **Deviations:** none beyond the two questions below.
+- **Deviations:** none.
 - **Assumptions checked:** 4 of the 5 held against the code. The cost row can only be settled by the trial.
-- **Questions:**
-  - Q1. For a bare revise whose saved findings are on older text, the spec prints "run inkos review <n> to refresh". But `inkos review` only shows saved findings: it takes no chapter number and re-reviews nothing, and no CLI command re-reviews a single chapter. What should that line say?
-    - "<n> findings are for an earlier text and are not shown." (recommended): it only states what happened and sends you to no command.
-    - keep the spec's wording: it sends you to a command that won't refresh anything.
-  - Q2. D-9 runs the token gate on your book snapshot (`INKOS_TOKEN_FIXTURE`), and that snapshot isn't in this sandbox. Where should it run?
-    - on your PC, after the build and before the first trial chapter (recommended): Task 13 runs it here, where it is skipped, and the run sheet gives you the command.
-    - here: put the snapshot's path in this project's `.env` as `INKOS_TOKEN_FIXTURE` before the build reaches Task 13.
-- **Next:** answer Q1 and Q2, then start `harness:build` with this plan's path.
+- **Questions:** none (Q1 and Q2 answered 2026-12-13 09:13 UTC; see Rulings).
+- **Next:** start `harness:build` with this plan's path.
 
 ## Rulings
 
 - 2026-12-13 08:59 UTC, operator ("approved"): spec approved, approach B (D-1); Q6 (D-7), Q7 (D-8), Q8 (D-9), Q9 (D-10) answered in the spec.
+- 2026-12-13 09:13 UTC, operator ("Q1: yes"): the stale line of a bare revise reads `<n> findings are for an earlier text and are not shown.`; a chapter re-review command is left as a seed (`docs/project/seeds/2026-12-13-chapter-re-review-command.md`) for the later multi-spec rework.
+- 2026-12-13 09:13 UTC, operator ("Q2: agreed"): the D-9 token gate runs on the operator's PC after the build; Task 13 runs it here only if `INKOS_TOKEN_FIXTURE` is set, and the run sheet carries the command.
 - 2026-12-11 (standing, coordinator relay): upstream mergeability is a soft tie-breaker; nothing publishing-oriented.
 
 ## Goal gate
@@ -206,8 +202,8 @@ Checked 2026-12-13 on `6478ac03`:
 - Row 3: the trial settles it.
 - Row 4: `resolveGovernedPlan` returns `loadPersistedPlan(bookDir, chapterNumber)` before it calls `planChapter` (`pipeline/runner.ts:2444-2449`). Holds.
 - Row 5: `reviewOutputCap("claude-code")` = 8192 (`llm/claude-code/output-caps.ts:6-7`). Holds; whether it fits can only be seen in the trial.
-- Not in the spec: `inkos review` takes only `[book-id]` and shows saved findings (`packages/cli/src/commands/review.ts:5-8`). No CLI command re-reviews one chapter. See Q1.
-- Not in the spec: `token-usage-gate.flow.test.ts` is `describe.skipIf(!TOKEN_FIXTURE)`, and `INKOS_TOKEN_FIXTURE` is not set in this sandbox. See Q2.
+- Not in the spec: `inkos review` takes only `[book-id]` and shows saved findings (`packages/cli/src/commands/review.ts:5-8`). No CLI command re-reviews one chapter. Ruled 2026-12-13 (Q1).
+- Not in the spec: `token-usage-gate.flow.test.ts` is `describe.skipIf(!TOKEN_FIXTURE)`, and `INKOS_TOKEN_FIXTURE` is not set in this sandbox. Ruled 2026-12-13 (Q2).
 
 ## Review focus
 
@@ -459,14 +455,14 @@ Checked 2026-12-13 on `6478ac03`:
   - No chapter number → the latest chapter.
 - [ ] Write the failing test cases in `revise-bare.test.ts` (cli), with the mocks of Task 2 plus `vi.mock("../notify-helper.js", …)` recording `sendCommandNotification`:
   - `--json` bare, with two current observations → logs JSON equal to `{ chapterNumber: 1, changed: false, observations: [both] }` and makes no tool call.
-  - One current observation and one stale issue → logs `"1 findings are for an earlier text and are not shown."` (the wording depends on the answer to Q1) and makes no tool call.
+  - One current observation and one stale issue → logs `"1 findings are for an earlier text and are not shown."` (ruling Q1) and makes no tool call.
   - `--notify` bare → one notification whose body equals `formatNotifyReviseBody("en", { chapterNumber: 1, changed: false, wordCount: 5, observationCount: 2 })`.
   - A book whose index has no entry for the chapter → the tool is called with `DEFAULT_REVISE_MODE`.
   - `--brief "x"` with no open issue → the tool is called.
 - [ ] Run both files; expect FAIL with `reviseTarget is not a function` (core) and, in cli, the `--json` case receiving a tool call (`calls` equal to `["rewrite"]`).
 - [ ] Implement. In `revise.ts`, when `opts.mode === undefined && !opts.brief?.trim()`, call `reviseTarget(state.bookDir(bookId), index, chapterNumber)`. If it is defined and `openIssues === 0`:
   - with `--json`, log `JSON.stringify({ chapterNumber, changed: false, observations: current }, null, 2)`;
-  - otherwise log one line per current finding, `` `  ${code}: ${summary}` ``, then `"  No open issue: nothing revised. Use --mode or --brief to act on a finding."`, and when `stale > 0`, the Q1 line;
+  - otherwise log one line per current finding, `` `  ${code}: ${summary}` ``, then `"  No open issue: nothing revised. Use --mode or --brief to act on a finding."`, and when `stale > 0`, `` `  ${stale} findings are for an earlier text and are not shown.` `` (ruling Q1);
   - with `--notify`, send the revise notification as above, with the entry's `wordCount` and `current.length`;
   - then `return`, so the exit code is 0.
   Otherwise the mode is `opts.mode ?? target?.mode ?? DEFAULT_REVISE_MODE`, as today. The `--mode` help text becomes `Revise mode: spot-fix, polish, rewrite, rework, anti-detect (default: from the chapter's open issues; with none, nothing is revised unless --brief is given)`.
@@ -487,9 +483,9 @@ Checked 2026-12-13 on `6478ac03`:
 - Consumes: `token-usage-gate.flow.test.ts`; the layout of `.planning/plans/2026-12-11-german-style-guide-run.md`.
 - Produces: the run sheet.
 
-- [ ] D-9: if `INKOS_TOKEN_FIXTURE` is set, run `env -u … INKOS_TOKEN_FIXTURE=$INKOS_TOKEN_FIXTURE pnpm --filter @actalk/inkos-core exec vitest run src/__tests__/token-usage-gate.flow.test.ts`. If a writer or auditor ceiling is crossed, stop and write a "Blocks" entry with the measured characters against `Math.floor(0.8 * TODAY_CHARS.<role>)`. If it is not set, record "D-9 skipped: no fixture here" in the wave result (see Q2).
+- [ ] D-9: if `INKOS_TOKEN_FIXTURE` is set, run `env -u … INKOS_TOKEN_FIXTURE=$INKOS_TOKEN_FIXTURE pnpm --filter @actalk/inkos-core exec vitest run src/__tests__/token-usage-gate.flow.test.ts`. If a writer or auditor ceiling is crossed, stop and write a "Blocks" entry with the measured characters against `Math.floor(0.8 * TODAY_CHARS.<role>)`. If it is not set, record "D-9 skipped: no fixture here; the operator runs it on their PC (ruling Q2)" in the wave result.
 - [ ] Write the run sheet in the layout of the 12-11 sheet, with placeholders `<project-dir>`, `<book-id>` and `<agg.py>` and nothing about the book's content:
-  1. Before the first trial chapter: list and delete `story/runtime/chapter-NNNN.intent.md` for all five trial chapters; check that the outline's next-volume headings have the `Chapter N` / `Chapters N–M` form; check that the last rows of `story/state/chapter_summaries.json` have non-empty `chapterType` and `mood`; if Q2 chose the PC, run the token gate command with `INKOS_TOKEN_FIXTURE=<snapshot>`.
+  1. Before the first trial chapter: list and delete `story/runtime/chapter-NNNN.intent.md` for all five trial chapters; check that the outline's next-volume headings have the `Chapter N` / `Chapters N–M` form; check that the last rows of `story/state/chapter_summaries.json` have non-empty `chapterType` and `mood`; run the token gate command (ruling Q2) with `INKOS_TOKEN_FIXTURE=<snapshot>`.
   2. Per chapter: `inkos write next <book-id>`; record the total cost including any repair or correction, the cost per worker per call (from `<agg.py>`), whether a craft note came, whether the operator would act on it, and whether the opening retells the previous chapter's ending.
   3. Judge against the ch 18–22 baseline: more than about 10% per clean chapter breaks the spend guard; a craft note on nearly every chapter about trivia is noise; a retelling opening is a failure. Each comes from "A failure even if every check passes" in the spec.
 - [ ] Run `pnpm check`; expect PASS. Commit `docs: add the narrative-audits trial run sheet`.
@@ -500,4 +496,4 @@ None: one wave.
 
 ## Blocks
 
-<!-- harness-check: plan ok dd2e00d2 spec c8dfb57c 2026-12-13 -->
+<!-- harness-check: plan ok d05532c2 spec c8dfb57c 2026-12-13 -->
