@@ -17,3 +17,5 @@ Asked: "Why now? What did you notice in your books, or in your usage, that made 
 Asked: "the target is reader-visible quality from chapter 20 onwards on a new long book, with token spend as the guard rail ... Does that match what you're after?" (2026-12-13)
 
 > You are correct in calling that out; I want to ensure to get "bang for the buck" before committing more tokens to the book though. I'd focus on "obvious wins" thus and then write a few more chapters to judge the gains on before going for a "multi-spec-rework"
+
+<!-- Approach chosen 2026-12-13 08:22 UTC: B (six plumbing fixes + auditor craft nudge + recent type/mood trail). Recorded under Design when the spec is written. -->
