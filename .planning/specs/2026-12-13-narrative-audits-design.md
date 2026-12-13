@@ -13,3 +13,7 @@ Asked: "Why now? What did you notice in your books, or in your usage, that made 
 > Why now: I realized quite a bit of "downward trend" even starting chapter 20 onwards. Before investing tokens into a new long-form book I want to make sure they are well spent and produce enjoyable content
 >
 > For kids' books it's arguably not as important, agreed
+
+Asked: "the target is reader-visible quality from chapter 20 onwards on a new long book, with token spend as the guard rail ... Does that match what you're after?" (2026-12-13)
+
+> You are correct in calling that out; I want to ensure to get "bang for the buck" before committing more tokens to the book though. I'd focus on "obvious wins" thus and then write a few more chapters to judge the gains on before going for a "multi-spec-rework"
