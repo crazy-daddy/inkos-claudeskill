@@ -349,11 +349,11 @@ describe("narrative-audits gate, G-5", () => {
     repair = JSON.stringify(requests.find((r) => r.tool === "submit_revised_chapter")!.messages);
   });
 
-  markedGateTest("G-5: the length repair holds the style guide", () => {
+  gateTest("G-5: the length repair holds the style guide", () => {
     const actual = { style: repair.includes("STYLE-MARKER") };
     gateAssertions(() => expect(actual).toEqual({ style: true }));
   });
-  markedGateTest("G-5: the length repair holds the book rules", () => {
+  gateTest("G-5: the length repair holds the book rules", () => {
     const actual = { rules: repair.includes("RULES-MARKER") };
     gateAssertions(() => expect(actual).toEqual({ rules: true }));
   });

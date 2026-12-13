@@ -27,6 +27,7 @@ import type { RuntimeStateSnapshot } from "../state/state-reducer.js";
 import { renderMemoAsNarrativeBlock, renderNarrativeSelectedContext } from "../utils/narrative-control.js";
 import { readFile, writeFile, mkdir, readdir } from "node:fs/promises";
 import { join } from "node:path";
+import { withBookRules } from "../utils/book-rules-context.js";
 import { commitAtomicFileSet, type AtomicFileWrite } from "../utils/atomic-file-set.js";
 import {
   renderChapterSummariesProjection,
@@ -208,11 +209,11 @@ export class WriterAgent extends BaseAgent {
           language:resolvedLanguage,
           chapterTitle:creativeSubmission.title,
           lengthSpec:resolvedLengthSpec,
-          contextPackage:{chapter:chapterNumber,selectedContext:[{
+          contextPackage:await withBookRules(bookDir,{chapter:chapterNumber,selectedContext:[...input.contextPackage.selectedContext,{
             source:"length-check",protection:"protected",
             reason:"The saved chapter does not meet the original explicit length bounds.",
             excerpt:"Revise this existing chapter to satisfy its length contract. Preserve its core events, causal connections, character motives and ending. Do not add new scenes or expand the chapter task.",
-          }]},
+          }]},"Book rules the repaired chapter must keep."),
           onCandidate:async content=>{
             const replacementCount=content.split('\uFFFD').length-1;
             if(replacementCount>sourceReplacementCount){

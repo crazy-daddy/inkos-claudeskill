@@ -127,8 +127,8 @@ Shared literals in the core gate file. They are written out in the file, not imp
   - `G-5: the length repair holds the style guide` (marked): `{ style: repair.includes("STYLE-MARKER") }` equals `{ style: true }`
   - `G-5: the length repair holds the book rules` (marked): `{ rules: repair.includes("RULES-MARKER") }` equals `{ rules: true }`
 - Fails today with:
-  - `G-5: the length repair holds the style guide`: received `{ style: false }`.
-  - `G-5: the length repair holds the book rules`: received `{ rules: false }`.
+  - `G-5: the length repair holds the style guide`: holds today (graduated in Task 10; was received `{ style: false }`; violation: the repair's old one-entry `contextPackage` restored).
+  - `G-5: the length repair holds the book rules`: holds today (graduated in Task 10; was received `{ rules: false }`; violation: the repair's old one-entry `contextPackage` restored).
 - Planted violation: today the repair request holds only the length-check note, with neither marker.
 - Differs from the spec wording: no.
 
@@ -407,10 +407,10 @@ Checked 2026-12-13 on `6478ac03`:
 - Consumes: `withBookRules` (Task 6).
 - Produces: nothing new.
 
-- [ ] Run the G-5 gate tests; expect both XFAIL.
-- [ ] Implement: the repair's `contextPackage` becomes `await withBookRules(bookDir, { chapter: chapterNumber, selectedContext: [...input.contextPackage.selectedContext, <the existing length-check entry, unchanged>] }, "Book rules the repaired chapter must keep.")`. The mode stays `rewrite`.
-- [ ] Run the G-5 tests and `chapter-revision-recovery.flow.test.ts`. Graduate both G-5 tests. Planted violation: the old one-entry package makes both fail. Revert.
-- [ ] Run `pnpm check`; expect PASS. Commit `fix: length repair keeps the chapter context`.
+- [x] Run the G-5 gate tests; expect both XFAIL.
+- [x] Implement: the repair's `contextPackage` becomes `await withBookRules(bookDir, { chapter: chapterNumber, selectedContext: [...input.contextPackage.selectedContext, <the existing length-check entry, unchanged>] }, "Book rules the repaired chapter must keep.")`. The mode stays `rewrite`.
+- [x] Run the G-5 tests and `chapter-revision-recovery.flow.test.ts`. Graduate both G-5 tests. Planted violation: the old one-entry package makes both fail. Revert.
+- [x] Run `pnpm check`; expect PASS. Commit `fix: length repair keeps the chapter context`.
 
 ### Task 11: The auditor's craft note
 
