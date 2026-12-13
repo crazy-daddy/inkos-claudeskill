@@ -11,13 +11,23 @@ import {
   type ChapterMemo,
   type ContextPackage,
 } from "../models/input-governance.js";
-import { loadPlanningSeedMaterials } from "../utils/planning-materials.js";
+import { loadPlanningSeedMaterials, readPreviousCraftNote } from "../utils/planning-materials.js";
 import { ChapterMemoToolSchema } from "./planner-tool.js";
 import {
   buildPlannerUserMessage,
   getPlannerMemoSystemPrompt,
 } from "./planner-prompts.js";
 import { ComposerAgent } from "./composer.js";
+
+function appendPlannerEntries(
+  selected: ContextPackage,
+  entries: ReadonlyArray<ContextPackage["selectedContext"][number] | undefined>,
+): ContextPackage {
+  const added = entries.filter((entry) => entry !== undefined);
+  return added.length === 0
+    ? selected
+    : { ...selected, selectedContext: [...selected.selectedContext, ...added] };
+}
 
 export interface PlanChapterInput {
   readonly book: BookConfig;
@@ -71,20 +81,25 @@ export class PlannerAgent extends BaseAgent {
       language: input.book.language,
     });
     const selected = withoutRepeatedSeedParts(taskContext, seedParts, input.externalContext);
-    const contextPackage: ContextPackage = seedMaterials.previousEndingExcerpt
-      ? {
-          ...selected,
-          selectedContext: [
-            ...selected.selectedContext,
-            {
-              source: `runtime/previous_chapter#${input.chapterNumber - 1}`,
-              reason: "Previous chapter text required for chapter transition planning.",
-              excerpt: seedMaterials.previousEndingExcerpt,
-              protection: "protected",
-            },
-          ],
-        }
-      : selected;
+    const previousCraftNote = await readPreviousCraftNote(input.bookDir, input.chapterNumber);
+    const contextPackage = appendPlannerEntries(selected, [
+      seedMaterials.previousEndingExcerpt
+        ? {
+            source: `runtime/previous_chapter#${input.chapterNumber - 1}`,
+            reason: "Previous chapter text required for chapter transition planning.",
+            excerpt: seedMaterials.previousEndingExcerpt,
+            protection: "protected",
+          }
+        : undefined,
+      previousCraftNote
+        ? {
+            source: `runtime/previous_craft_note#${input.chapterNumber - 1}`,
+            reason: "A craft weakness the review found in the previous chapter; do not repeat it.",
+            excerpt: previousCraftNote,
+            protection: "protected",
+          }
+        : undefined,
+    ]);
     const plannerInputs = contextPackage.selectedContext.map((entry) => entry.source);
 
     const lengthSpec = buildLengthSpec(

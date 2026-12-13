@@ -25,6 +25,7 @@ export interface AuditResult {
 }
 
 export const VOICE_DRIFT_CODE = "voice-drift";
+export const CRAFT_NOTE_CODE = "craft-note";
 
 /** Keeps the first voice-drift finding as one observation without repair scope; drops later ones. */
 export function foldVoiceDrift<T extends Observation>(observations: ReadonlyArray<T>): T[] {

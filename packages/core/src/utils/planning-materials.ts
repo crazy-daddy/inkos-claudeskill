@@ -1,6 +1,11 @@
 import { readFile, readdir } from "node:fs/promises";
 import { isTemplateCurrentFocus } from "./control-templates.js";
 import { join } from "node:path";
+import { z } from "zod";
+import { ChapterMetaSchema } from "../models/chapter.js";
+import { CRAFT_NOTE_CODE } from "../agents/continuity.js";
+import { readStoredChapterContent } from "../pipeline/revise-mode.js";
+import { chapterReviewContentHash } from "./chapter-review-hash.js";
 
 export interface PlanningSeedMaterials {
   readonly authorIntent: string;
@@ -80,4 +85,33 @@ export async function loadPlanningSeedMaterials(params: {
     brief,
     previousEndingExcerpt,
   };
+}
+
+/** The previous chapter's craft note, when it was made for the chapter's current text. */
+export async function readPreviousCraftNote(
+  bookDir: string,
+  chapterNumber: number,
+): Promise<string | undefined> {
+  const previous = chapterNumber - 1;
+  if (previous < 1) return undefined;
+  let raw: string;
+  try {
+    raw = await readFile(join(bookDir, "chapters", "index.json"), "utf-8");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+    throw error;
+  }
+  const entry = z.array(ChapterMetaSchema).parse(JSON.parse(raw)).find((c) => c.number === previous);
+  const notes = entry?.observations.filter((o) => o.code === CRAFT_NOTE_CODE) ?? [];
+  if (notes.length === 0) return undefined;
+  let text: string;
+  try {
+    text = await readStoredChapterContent(bookDir, previous);
+  } catch (error) {
+    // No chapter file (or chapters directory) means there is no text to match a note against.
+    if ((error as NodeJS.ErrnoException).code === "ENOENT" || /file not found/.test((error as Error).message)) return undefined;
+    throw error;
+  }
+  const hash = chapterReviewContentHash(text, previous);
+  return notes.find((o) => o.targetHash === hash)?.summary;
 }

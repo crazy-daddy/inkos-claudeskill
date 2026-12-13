@@ -86,7 +86,7 @@ Shared literals in the core gate file. They are written out in the file, not imp
   - `G-3: a stale craft note is not shown` (unmarked, stale variant): `{ craft: count(staleMessage, "CRAFT-MARKER") }` equals `{ craft: 0 }`
 - Fails today with:
   - `G-3: the planner sees the book rules once`: received `{ rules: 0 }`.
-  - `G-3: the planner sees the previous craft note once`: received `{ craft: 0 }`.
+  - `G-3: the planner sees the previous craft note once`: holds today (graduated in Task 4; was received `{ craft: 0 }`; violation: `readPreviousCraftNote` returns undefined for every chapter).
   - `G-3: the planner sees chapter 2's type once`: received `{ type: 0 }`.
   - `G-3: the planner sees chapter 2's mood once`: received `{ mood: 0 }`.
   - `G-3: the planner sees the previous chapter's last paragraph once`: holds today.
@@ -276,18 +276,18 @@ Checked 2026-12-13 on `6478ac03`:
 - Consumes: `ChapterMetaSchema` (`models/chapter.ts:5`); `readStoredChapterContent` (`pipeline/revise-mode.ts`); `chapterReviewContentHash`.
 - Produces: `export const CRAFT_NOTE_CODE = "craft-note"` in `agents/continuity.ts`, next to `VOICE_DRIFT_CODE`. `export async function readPreviousCraftNote(bookDir: string, chapterNumber: number): Promise<string | undefined>` in `utils/planning-materials.ts`. A private `appendPlannerEntries(selected: ContextPackage, entries: ReadonlyArray<ContextPackage["selectedContext"][number] | undefined>): ContextPackage` in `planner.ts`; Tasks 5, 6 and 7 add their entries through it.
 
-- [ ] Write the failing tests in `planning-materials.test.ts`. Each one builds the index with `saveChapterIndexAt` and chapter files as in G-3's `plannerBook`.
+- [x] Write the failing tests in `planning-materials.test.ts`. Each one builds the index with `saveChapterIndexAt` and chapter files as in G-3's `plannerBook`.
   - A current craft note on chapter 2 → `readPreviousCraftNote(bookDir, 3)` returns its summary.
   - A stale `targetHash` → `undefined`.
   - The note sits on chapter 1 and the call is for chapter 3 → `undefined`.
   - No `chapters/index.json` → `undefined`.
   - Chapter 2 has two `craft-note` observations → the first one's summary.
   - A `voice-drift` observation only → `undefined`.
-- [ ] Run `env -u … pnpm --filter @actalk/inkos-core exec vitest run src/__tests__/planning-materials.test.ts`; expect FAIL with `readPreviousCraftNote is not a function` (or the TypeScript import error naming it).
-- [ ] Implement `readPreviousCraftNote`. Read `chapters/index.json`; ENOENT returns `undefined`, and any other error is thrown. Parse it with `z.array(ChapterMetaSchema)` and find entry `chapterNumber - 1`. Hash `readStoredChapterContent(bookDir, n - 1)` with `chapterReviewContentHash(text, n - 1)`, and return the `summary` of the first observation with `code === CRAFT_NOTE_CODE` and that `targetHash`. A missing chapter file returns `undefined`, with a comment.
-- [ ] In `planChapter`, after `withoutRepeatedSeedParts`, build the package with `appendPlannerEntries`. Keep the existing previous-chapter entry as it is (Task 7 changes it). Add `{ source: \`runtime/previous_craft_note#${n - 1}\`, reason: "A craft weakness the review found in the previous chapter; do not repeat it.", excerpt: note, protection: "protected" }` when the note is defined. `plannerInputs` lists the new source.
-- [ ] Run the file and the G-3 gate tests. `G-3: the planner sees the previous craft note once` should XPASS: graduate it. Planted violation: skip the hash comparison, and `G-3: a stale craft note is not shown` fails. Revert.
-- [ ] Run `pnpm check`; expect PASS. Commit `feat: feed the previous craft note to the planner`.
+- [x] Run `env -u … pnpm --filter @actalk/inkos-core exec vitest run src/__tests__/planning-materials.test.ts`; expect FAIL with `readPreviousCraftNote is not a function` (or the TypeScript import error naming it).
+- [x] Implement `readPreviousCraftNote`. Read `chapters/index.json`; ENOENT returns `undefined`, and any other error is thrown. Parse it with `z.array(ChapterMetaSchema)` and find entry `chapterNumber - 1`. Hash `readStoredChapterContent(bookDir, n - 1)` with `chapterReviewContentHash(text, n - 1)`, and return the `summary` of the first observation with `code === CRAFT_NOTE_CODE` and that `targetHash`. A missing chapter file returns `undefined`, with a comment.
+- [x] In `planChapter`, after `withoutRepeatedSeedParts`, build the package with `appendPlannerEntries`. Keep the existing previous-chapter entry as it is (Task 7 changes it). Add `{ source: \`runtime/previous_craft_note#${n - 1}\`, reason: "A craft weakness the review found in the previous chapter; do not repeat it.", excerpt: note, protection: "protected" }` when the note is defined. `plannerInputs` lists the new source.
+- [x] Run the file and the G-3 gate tests. `G-3: the planner sees the previous craft note once` should XPASS: graduate it. Planted violation: skip the hash comparison, and `G-3: a stale craft note is not shown` fails. Revert.
+- [x] Run `pnpm check`; expect PASS. Commit `feat: feed the previous craft note to the planner`.
 
 ### Task 5: Type and mood trail for the planner
 

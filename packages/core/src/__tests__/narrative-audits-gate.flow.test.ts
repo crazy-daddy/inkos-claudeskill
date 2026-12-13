@@ -231,7 +231,7 @@ describe("narrative-audits gate, G-3", () => {
     const actual = { rules: count(message, "RULES-MARKER") };
     gateAssertions(() => expect(actual).toEqual({ rules: 1 }));
   });
-  markedGateTest("G-3: the planner sees the previous craft note once", () => {
+  gateTest("G-3: the planner sees the previous craft note once", () => {
     const actual = { craft: count(message, "CRAFT-MARKER") };
     gateAssertions(() => expect(actual).toEqual({ craft: 1 }));
   });
