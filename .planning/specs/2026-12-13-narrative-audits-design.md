@@ -18,4 +18,111 @@ Asked: "the target is reader-visible quality from chapter 20 onwards on a new lo
 
 > You are correct in calling that out; I want to ensure to get "bang for the buck" before committing more tokens to the book though. I'd focus on "obvious wins" thus and then write a few more chapters to judge the gains on before going for a "multi-spec-rework"
 
-<!-- Approach chosen 2026-12-13 08:22 UTC: B (six plumbing fixes + auditor craft nudge + recent type/mood trail). Recorded under Design when the spec is written. -->
+Asked: Round 1, Q4 "Judging the gains" (2026-12-13):
+
+> Q4 also yes   -   In principle I agree with Codex, but even with A/B it's very hard to "judge" accurately. The "second read" will be influenced by story fatigue from having read the first. In addition there's token cost and "time cost"
+
+Sources: `.planning/research/2026-12-13-narrative-audits/AGY_LONG_FORM_NARRATIVE_AUDIT.md` and `.planning/research/2026-12-13-narrative-audits/CODEX_LONG_FORM_NARRATIVE_AUDIT.md` (committed unchanged, operator Q5).
+
+## After the build
+
+The operator continues their existing long book on the new branch with `inkos write next` and gets chapters where:
+
+- the writer continues from the last ~600 words of the previous chapter instead of from summaries alone, and the planner plans from that same ending instead of the whole previous chapter;
+- the writer reads the chapter memo once, not twice;
+- the outline filter sends only the current volume's sections when the outline uses single-chapter headings, so later volumes' reveals stop reaching the planner and writer;
+- the planner and the post-draft auditor see `book_rules.md`; book prohibitions reach the writer even when no protagonist is set;
+- a length repair rewrites with the chapter's real context (style guide, roles, rules) instead of a one-line length note;
+- the auditor reports at most one craft note per chapter (weakest beat, stalled thread, interchangeable dialogue, over-explanation), and the next chapter's planner reads that note plus the last five chapters' type and mood;
+- a bare `inkos revise` on a chapter with no open issue prints the saved findings and changes nothing.
+
+Still impossible after this build: relevance-budgeted context selection (the full history still goes to every worker below ~68k tokens), a leaner settler, per-worker skill routing, claims-vs-facts state, structured scene memos, foundation changes. Those wait for the multi-spec rework the operator will decide on after the trial chapters.
+
+## Non-goals
+
+- Everything in both audits not listed under "After the build": AGY #1, #3, #4, #10, #12, #15, most of #16; Codex #1, #3, #5, #6, #7, #11, #12 (beyond book rules to planner and auditor).
+- No change to the manual `inkos review` / `revise` path's whole-previous-chapter context (`withPreviousChapterContext`).
+- No craft finding ever becomes an `issue`; the craft note never starts a revision by itself.
+- No A/B or blind trial; no new model call anywhere in `write next`.
+- No publishing-oriented work (standing rule).
+
+A failure even if every check passes:
+- the trial chapters cost noticeably more than the ch 18–22 baseline (more than about 10% per clean chapter), so the spend guard is broken;
+- the craft note turns into noise: a note on nearly every chapter about trivia, with nothing the operator would act on;
+- the writer recaps the previous chapter's tail instead of continuing from it.
+
+## Constraints
+
+- The repo is public: tests and fixtures use synthetic text only; no operator name, local path or book content.
+- Every prompt change ships in both English and Chinese; German books run through the English prompts (`countingMode` `en_words`).
+- `pnpm check` stays green; new tests are Vitest under `packages/core/src/__tests__/` and `packages/cli/src/__tests__/`.
+- Upstream mergeability is a soft constraint (operator, 2026-12-11): when two options are equal, take the more mergeable one.
+- Earlier rulings that bind: voice-drift stays one observation (style-guide spec); an explicit revise hands the voice-drift note to the reviser (D-15 of that spec).
+- The `write next` path keeps its current model calls: planner, writer (+ length repair when needed), settler, auditor, state validator.
+
+## Approaches
+
+- **A. Plumbing fixes only**: volume filter, memo dedup, previous-chapter tail, length-repair context, book rules to planner and auditor, bare revise. Low risk, roughly token-neutral, but only reaches the "drag" through continuity.
+- **B. A plus two small craft nudges** (picked by the operator, 2026-12-13): an auditor craft note (Codex #4, one observation) and a recent chapter type/mood trail for the planner. About +150–300 input tokens a chapter; the only option aimed straight at pacing, which is what the operator noticed.
+- **C. A plus a context relevance budget** (both audits' top token item). Biggest saving but risks dropping old payoffs; needs recall fixtures. Not an obvious win; left for the later rework.
+
+## Design
+
+Ids: `D-n` are the operator's decisions, `C-n` are my calls.
+
+- **D-1 Approach B.** The operator picked B: the six plumbing fixes plus the craft note and the type/mood trail.
+- **D-2 Previous-chapter tail.** The writer and the planner each get the previous chapter's ending: whole paragraphs taken from the end until at least 600 words (`en_words`) or 1,000 characters (`zh_chars`), never more than the whole chapter. The planner no longer gets the whole previous chapter. The post-draft auditor is unchanged.
+  - New `readPreviousChapterTail(bookDir: string, chapterNumber: number, countingMode: LengthCountingMode): Promise<string | undefined>` in `packages/core/src/utils/planning-materials.ts` replaces the body of `readPreviousEndingExcerpt` (that function returns the whole body today). `loadPlanningSeedMaterials` gets a `language` parameter and returns the tail as `previousEndingExcerpt`; `PlannerAgent.planChapter` passes `input.book.language` and keeps the `runtime/previous_chapter#N` entry with reason "Ending of the previous chapter, for the chapter transition."
+  - `WriterAgent.writeChapter` reads the tail itself (it has `bookDir` and `chapterNumber`) and passes it to `buildGovernedUserPrompt`, which renders it as `## Previous chapter ending` (zh `## 上一章结尾`) with the line "Continue from this point. Do not retell it." directly above the memo block. It is not added to `contextPackage`, so the settler, auditor and length repair do not receive it.
+- **D-3 Craft note feeds forward.** The previous chapter's craft note (C-5) goes to the next chapter's planner only, and only the most recent chapter's note. New `readPreviousCraftNote(bookDir: string, chapterNumber: number): Promise<string | undefined>` in `planning-materials.ts` reads `chapters/index.json`, finds chapter N-1, and returns the `summary` of its first observation whose `code` is `craft-note`. `PlannerAgent.planChapter` adds it as entry `runtime/previous_craft_note#<N-1>`, protection `protected`, reason "A craft weakness the review found in the previous chapter; do not repeat it."
+- **D-4 Bare revise changes nothing without an open issue.** In `packages/cli/src/commands/revise.ts`, when neither `--brief` nor `--mode` is given and the target chapter has no open issue, the command prints the chapter's saved findings and exits 0 without calling `executeExplicitCapabilityTool`. `--brief` and `--mode` behave as today. Mechanism: new `reviseTarget(bookDir: string, index: ReadonlyArray<ChapterMeta>, chapterNumber?: number): Promise<{ chapterNumber: number; mode: ReviseMode; openIssues: number; current: Observation[]; stale: number } | undefined>` in `packages/core/src/pipeline/revise-mode.ts` (exported from the package index); `reviseModeForChapter` becomes a thin call of it. "Open issue" is exactly `pickReviseMode`'s filter. `current` is the observations whose `targetHash` matches the stored text; `stale` counts the rest. Output: one line per current finding (`<code>: <summary>`), then "No open issue: nothing revised. Use --mode or --brief to act on a finding."; when `stale > 0`, also "<n> findings are for an earlier text; run inkos review <n> to refresh." With `--json` it prints `{ chapterNumber, changed: false, observations: current }`. When `reviseTarget` returns `undefined` (no index entry) the command behaves as today.
+- **D-5 Trial.** The gains are judged on 5 more chapters of the operator's existing long book on this branch: tokens per chapter against the ch 18–22 baseline with `agg.py`, quality by the operator's own reading plus the craft notes. No A/B. A run sheet goes to `.planning/plans/` with the plan, with placeholders for paths and the book id.
+- **D-6 Audits committed.** The two audits are committed unchanged under `.planning/research/2026-12-13-narrative-audits/` (done 2026-12-13).
+
+### Calls
+
+- **C-1 Memo once.** `WriterAgent.buildGovernedUserPrompt` (`packages/core/src/agents/writer.ts:531`) also filters `entry.source !== "runtime/chapter_memo"` from `otherEntries`. The memo still reaches the writer through `renderMemoAsNarrativeBlock`.
+- **C-2 Volume filter.** `coversChapter` in `packages/core/src/utils/volume-sections.ts` also accepts a single-chapter heading as rendered by `renderFoundationVolumes` (`packages/core/src/agents/architect-tool.ts:38`): `Chapter N` at the heading start (case-insensitive, not followed by a range) and `第N章`. Incidental numbers later in the heading are ignored, because both forms are anchored at the start.
+- **C-3 Book rules to planner and auditor.** New `withBookRules(bookDir: string, contextPackage: ContextPackage, reason: string): Promise<ContextPackage>` in `packages/core/src/utils/book-rules-context.ts` appends `story/book_rules.md` as one `protected` entry (no entry when the file is missing or already present). Callers: `PlannerAgent.planChapter` (reason "Book rules: binding constraints for the plan."), `reviewChapterDraft` in `packages/core/src/pipeline/chapter-review.ts` before it calls `auditChapter` (reason "Book rules the chapter must keep."), and `prepareExistingChapterContext` in `runner.ts`, replacing its inline read. The writer prompt is unchanged: it already has the rules in its system prompt.
+- **C-4 Prohibitions without protagonist.** `buildWriterSystemPrompt` (`packages/core/src/agents/writer-prompts.ts`) adds `## Book prohibitions` (zh `## 本书禁忌`) with `bookRules.prohibitions` when there is no protagonist and the list is not empty. With a protagonist the output is unchanged.
+- **C-5 Craft note.** The full-audit system prompt in `ContinuityAuditor.auditChapter` (`packages/core/src/agents/continuity.ts`; not the scoped re-review prompt) gains, in English and Chinese: "Trace the opening pressure, decisive choice and changed end state. Find the strongest passage where cutting a beat would lose nothing, a promised story line stalls, dialogue becomes interchangeable, or narration explains what the scene already showed. Report it as at most one observation with code craft-note: cite the lines, the reader consequence and the smallest edit. Return no craft note if none is supported." `foldVoiceDrift` is generalised to `foldOnce(code: string)` and applied to both `voice-drift` and `craft-note`: the first finding with that code prefix is kept as an `observation` without `repairScope`, later ones are dropped.
+- **C-6 Explicit revise sees the craft note.** The D-15 filter in `_reviseDraftMetered` (`packages/core/src/pipeline/runner.ts:1131`) also keeps `craft-note`, so `--mode` or `--brief` can act on it.
+- **C-7 Type/mood trail.** New `readRecentChapterTrail(bookDir: string, chapterNumber: number): Promise<string | undefined>` in `planning-materials.ts` reads `story/state/chapter_summaries.json` and renders the last five rows before chapter N as `Chapter <n>: <chapterType> · <mood>`, skipping rows where both fields are empty. `PlannerAgent.planChapter` adds it as entry `runtime/recent_chapter_trail`, protection `protected`, reason "Recent chapter types and moods: vary the next chapter rather than repeat them." Planner only.
+- **C-8 Length repair keeps the context.** The length repair in `WriterAgent.writeChapter` (`packages/core/src/agents/writer.ts:202`) passes `{ chapter, selectedContext: [...input.contextPackage.selectedContext, <the existing length-check entry>] }` instead of the length-check entry alone. Mode stays `rewrite`.
+- **C-9 Branch.** Built on a branch off master, one PR to master; no engine/cc split.
+
+## Goal gate
+
+Each part is a Vitest test written before the build against synthetic books, frozen once the spec is approved.
+
+- **G-1 Volume filter (exists today: `currentVolumeSections`).** Given sections `## Volume 1 · A`, `### Chapter 1 · a`, `### Chapter 2 · b`, `## Volume 2 · B`, `### Chapter 3 · c`, `### Chapter 4 · d` and the same in Chinese (`## 第1卷 · A`, `### 第1章 · a`, …), `currentVolumeSections(sections, 3)` returns exactly the three Volume 2 headings and `currentVolumeSections(sections, 2)` exactly the three Volume 1 headings, in both languages. Range headings (`### Chapters 3–4`) still work. Planted violation: today's code returns all six headings for chapter 3.
+- **G-2 Writer prompt (exists today: `WriterAgent.writeChapter` with a scripted client that captures requests, as in `chapter-revision-recovery.flow.test.ts`).** Given a book whose chapter 1 has 40 paragraphs of 50 words each, the first containing `FIRST-PARA-MARKER` and the last `LAST-PARA-MARKER`, and a context package for chapter 2 containing a `runtime/chapter_memo` entry whose text is the memo with `MEMO-MARKER`, the creative user message contains `LAST-PARA-MARKER` once, does not contain `FIRST-PARA-MARKER`, and contains `MEMO-MARKER` once; the settler's request contains neither paragraph marker. Planted violation: today's writer shows `MEMO-MARKER` twice and no previous-chapter text.
+- **G-3 Planner inputs (exists today: `PlannerAgent.planChapter` with `planChapterMemo` spied, as in `planner-context-dedup.test.ts`).** Given a book at chapter 3 with `story/book_rules.md` containing `RULES-MARKER`, chapter 2 as in G-2, a chapter index whose chapter 2 holds an observation `craft-note` with summary `CRAFT-MARKER`, and `chapter_summaries.json` rows 1–2 with chapterType `TYPE-ONE`/`TYPE-TWO` and mood `MOOD-ONE`/`MOOD-TWO`, the planner message contains `RULES-MARKER`, `CRAFT-MARKER`, `TYPE-TWO`, `MOOD-TWO` and `LAST-PARA-MARKER` once each, and does not contain `FIRST-PARA-MARKER`. Planted violation: today the planner gets the whole chapter 2 (both markers) and none of the other four.
+- **G-4 Auditor (exists today: `reviewChapterDraft` with a stub auditor, and `ContinuityAuditor.auditChapter` with a scripted server, as in `chapter-review-scope.flow.test.ts`).** (a) Given a book with `story/book_rules.md` containing `RULES-MARKER`, `reviewChapterDraft` hands the auditor a context package with one `story/book_rules.md` entry holding `RULES-MARKER`. (b) A full audit's system prompt contains `craft-note` in English and in Chinese; a scoped re-review's does not. (c) When the model returns two `craft-note` findings, both with `repairScope: "local"` and assessment `issue`, the result holds one `craft-note` observation with assessment `observation` and no `repairScope`. Planted violation: today the package has no rules entry, the prompt has no craft instruction, and both findings come back as issues.
+- **G-5 Length repair context (exists today: `WriterAgent.writeChapter` with a scripted client whose first draft misses the length bounds).** Given a context package with a `story/style_guide.md` entry containing `STYLE-MARKER`, the length-repair request contains `STYLE-MARKER`. Planted violation: today the repair request holds only the length-check note.
+- **G-6 Prohibitions (exists today: `buildWriterSystemPrompt`).** Given book rules with no protagonist and prohibitions `["PROHIBIT-MARKER"]`, the English and Chinese system prompts each contain `PROHIBIT-MARKER`; with a protagonist the output equals today's. Planted violation: today the marker is missing without a protagonist (the test passes an empty `book_rules.md` body).
+- **G-7 Bare revise (exists today: the `inkos revise` command under the mocks of `packages/cli/src/__tests__/revise-mode.test.ts`).** Given chapter 1 whose saved observations on the current text are one `voice-drift` and one `craft-note` (both `observation`), `inkos revise tide 1` does not call `executeExplicitCapabilityTool` and logs both codes and "nothing revised"; `inkos revise tide 1 --mode rewrite` calls it with mode `rewrite`; a chapter with an open `local` issue still calls it with `spot-fix`. Planted violation: today the bare command calls it with mode `rewrite`.
+
+## Build step 0
+
+None.
+
+## Build step 1
+
+Demonstration: G-1, the volume filter on a two-volume outline (the smallest case).
+
+Kinds of case: deterministic code fixes (volume filter, memo dedup, prohibitions, bare revise: 4); new planner/writer/auditor inputs (tail for writer, tail for planner, book rules for planner, book rules for auditor, craft note to planner, type/mood trail: 6); prompt wording plus result folding (craft note in the auditor: 1); repair context (length repair: 1). The commonest kind is "new inputs", so the second demonstration is G-3's tail-for-planner case alone (chapter 2 tail reaches the planner, chapter 2's first paragraph does not).
+
+## Assumptions and fallbacks
+
+| Assumption | The builder notices it is false when | Then |
+| --- | --- | --- |
+| Outline headings are written by `renderFoundationVolumes` (`Chapter N` / `Chapters N–M` / `第N章`) | a test book or the operator's book uses another heading form | leave other forms on today's fallback (all sections); note it in the report |
+| The reviser renders every `contextPackage` entry, including `story/style_guide.md`, in a length repair | G-5 stays red with the full package passed | pass the style guide through the reviser's existing options if it has one; otherwise stop |
+| Every book has `story/book_rules.md` | a flow test or real book has no file | `withBookRules` adds no entry; no error |
+| Saved observations in `chapters/index.json` keep `code` and `summary` | the index schema drops or renames them | stop |
+| `chapter_summaries.json` rows carry `chapterType` and `mood` | rows are empty strings in real books | skip empty rows; if all are empty the trail entry is left out |
+| The writer can read the previous chapter from `bookDir/chapters` the same way the planner does | the writer runs with a `bookDir` that has no chapters folder (some flow tests) | no tail block; no error |
+| The added inputs keep a clean chapter's cost about flat (planner loses ~3k tokens of full chapter; writer +~800, rules +their size, craft +~300) | the trial's clean chapters cost more than ~10% over the ch 18–22 baseline | report to the operator; no code change in this build |
+| A bare `revise` has no other caller that relies on today's rewrite default | a search finds the inkos skill or a harness tool calling revise without mode or brief | keep the short-circuit in the CLI only; list the caller in the report |
+<!-- harness-check: spec ok 32382167 2026-12-13 -->
