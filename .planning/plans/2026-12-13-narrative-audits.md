@@ -163,9 +163,9 @@ Shared literals in the core gate file. They are written out in the file, not imp
   - Issue run: observations `[obs("f0", "issue", { repairScope: "local" })]`, then `revise(["tide", "1"])`.
     - `G-7: an open local issue still picks spot-fix` (unmarked): `{ calls }` equals `{ calls: ["spot-fix"] }`
 - Fails today with:
-  - `G-7: a bare revise without an open issue makes no tool call`: received `calls: ["rewrite"]`.
-  - `G-7: it logs both codes`: received `[false, false]`.
-  - `G-7: it says nothing was revised`: received `nothing: false`.
+  - `G-7: a bare revise without an open issue makes no tool call`: holds today (graduated in Task 12; was received `calls: ["rewrite"]`; violation: the early exit in `revise.ts` skipped, `if (false && target && target.openIssues === 0)`).
+  - `G-7: it logs both codes`: holds today (graduated in Task 12; was received `[false, false]`; violation: the early exit in `revise.ts` skipped, `if (false && target && target.openIssues === 0)`).
+  - `G-7: it says nothing was revised`: holds today (graduated in Task 12; was received `nothing: false`; violation: the early exit in `revise.ts` skipped, `if (false && target && target.openIssues === 0)`).
   - `G-7: --mode rewrite still revises`: holds today.
   - `G-7: an open local issue still picks spot-fix`: holds today.
 - Planted violation: today the bare command calls the tool with mode `rewrite`. For the unmarked tests in Task 2: temporarily force `mode = "polish"` in `revise.ts`; both fail. Revert.
@@ -448,29 +448,29 @@ Checked 2026-12-13 on `6478ac03`:
 - Consumes: `pickReviseMode`, `readStoredChapterContent` (`pipeline/revise-mode.ts`); `formatNotifyReviseBody` (`packages/cli/src/localization.ts:239`); `sendCommandNotification` (`packages/cli/src/notify-helper.ts`).
 - Produces: `export function openIssues(observations: ReadonlyArray<Observation>, currentHash: string): Observation[]`, which is `pickReviseMode`'s filter and now used by it. `export async function reviseTarget(bookDir: string, index: ReadonlyArray<ChapterMeta>, chapterNumber?: number): Promise<{ chapterNumber: number; mode: ReviseMode; openIssues: number; current: Observation[]; stale: number } | undefined>`. `reviseModeForChapter` becomes `(await reviseTarget(…))?.mode ?? DEFAULT_REVISE_MODE`. Both new functions are exported from the core index.
 
-- [ ] Write the failing test cases in `revise-mode.test.ts` (core):
+- [x] Write the failing test cases in `revise-mode.test.ts` (core):
   - `reviseTarget` on a chapter with one current observation and one stale issue → `{ chapterNumber: 1, mode: DEFAULT_REVISE_MODE, openIssues: 0, current: [the observation], stale: 1 }`.
   - With one current local issue → `mode: "spot-fix", openIssues: 1`.
   - No index entry → `undefined`.
   - No chapter number → the latest chapter.
-- [ ] Write the failing test cases in `revise-bare.test.ts` (cli), with the mocks of Task 2 plus `vi.mock("../notify-helper.js", …)` recording `sendCommandNotification`:
+- [x] Write the failing test cases in `revise-bare.test.ts` (cli), with the mocks of Task 2 plus `vi.mock("../notify-helper.js", …)` recording `sendCommandNotification`:
   - `--json` bare, with two current observations → logs JSON equal to `{ chapterNumber: 1, changed: false, observations: [both] }` and makes no tool call.
   - One current observation and one stale issue → logs `"1 findings are for an earlier text and are not shown."` (ruling Q1) and makes no tool call.
   - `--notify` bare → one notification whose body equals `formatNotifyReviseBody("en", { chapterNumber: 1, changed: false, wordCount: 5, observationCount: 2 })`.
   - A book whose index has no entry for the chapter → the tool is called with `DEFAULT_REVISE_MODE`.
   - `--brief "x"` with no open issue → the tool is called.
-- [ ] Run both files; expect FAIL with `reviseTarget is not a function` (core) and, in cli, the `--json` case receiving a tool call (`calls` equal to `["rewrite"]`).
-- [ ] Implement. In `revise.ts`, when `opts.mode === undefined && !opts.brief?.trim()`, call `reviseTarget(state.bookDir(bookId), index, chapterNumber)`. If it is defined and `openIssues === 0`:
+- [x] Run both files; expect FAIL with `reviseTarget is not a function` (core) and, in cli, the `--json` case receiving a tool call (`calls` equal to `["rewrite"]`).
+- [x] Implement. In `revise.ts`, when `opts.mode === undefined && !opts.brief?.trim()`, call `reviseTarget(state.bookDir(bookId), index, chapterNumber)`. If it is defined and `openIssues === 0`:
   - with `--json`, log `JSON.stringify({ chapterNumber, changed: false, observations: current }, null, 2)`;
   - otherwise log one line per current finding, `` `  ${code}: ${summary}` ``, then `"  No open issue: nothing revised. Use --mode or --brief to act on a finding."`, and when `stale > 0`, `` `  ${stale} findings are for an earlier text and are not shown.` `` (ruling Q1);
   - with `--notify`, send the revise notification as above, with the entry's `wordCount` and `current.length`;
   - then `return`, so the exit code is 0.
   Otherwise the mode is `opts.mode ?? target?.mode ?? DEFAULT_REVISE_MODE`, as today. The `--mode` help text becomes `Revise mode: spot-fix, polish, rewrite, rework, anti-detect (default: from the chapter's open issues; with none, nothing is revised unless --brief is given)`.
-- [ ] C-9, the same edit in both skill copies:
+- [x] C-9, the same edit in both skill copies:
   - Line 25: replace the sentence from `Without \`--mode\`` to the end of the cell with `Without \`--mode\` and \`--brief\` the open issues pick spot-fix (all local) or rework (one structural); a chapter with no open issue is left unchanged and its saved findings are printed`.
   - Line 64: `- When the review lists a \`voice-drift\` or \`craft-note\` observation, tell the user and quote it. Suggest a revise with \`--brief\` naming the passage (for voice drift, also the guide rule), or \`--context\` for the next chapters. Neither note starts a revision on its own. Never revise on your own.`
-- [ ] Run both test files, the G-7 gate, `revise-mode.test.ts` (cli), `token-usage-skill-gate.test.ts` and `project-bootstrap.test.ts`. Graduate the three marked G-7 tests. Planted violation: skip the early exit, and they fail. Revert.
-- [ ] Run `pnpm check`; expect PASS. Commit `feat: bare revise changes nothing without issues`.
+- [x] Run both test files, the G-7 gate, `revise-mode.test.ts` (cli), `token-usage-skill-gate.test.ts` and `project-bootstrap.test.ts`. Graduate the three marked G-7 tests. Planted violation: skip the early exit, and they fail. Revert.
+- [x] Run `pnpm check`; expect PASS. Commit `feat: bare revise changes nothing without issues`.
 
 ### Task 13: Token gate and trial run sheet
 

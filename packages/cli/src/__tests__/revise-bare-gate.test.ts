@@ -68,19 +68,19 @@ describe("narrative-audits gate, G-7", () => {
   beforeEach(() => { calls.length = 0; logMock.mockClear(); });
   afterAll(async () => { await Promise.all(roots.map((r) => rm(r, { recursive: true, force: true }))); });
 
-  markedGateTest("G-7: a bare revise without an open issue makes no tool call", async () => {
+  gateTest("G-7: a bare revise without an open issue makes no tool call", async () => {
     const { calls: made } = await run(NOTES(), ["tide", "1"]);
     const observed = { calls: made };
     gateAssertions(() => expect(observed).toEqual({ calls: [] }));
   });
 
-  markedGateTest("G-7: it logs both codes", async () => {
+  gateTest("G-7: it logs both codes", async () => {
     const { logged } = await run(NOTES(), ["tide", "1"]);
     const observed = { codes: [logged.includes("voice-drift"), logged.includes("craft-note")] };
     gateAssertions(() => expect(observed).toEqual({ codes: [true, true] }));
   });
 
-  markedGateTest("G-7: it says nothing was revised", async () => {
+  gateTest("G-7: it says nothing was revised", async () => {
     const { logged } = await run(NOTES(), ["tide", "1"]);
     const observed = { nothing: logged.includes("nothing revised") };
     gateAssertions(() => expect(observed).toEqual({ nothing: true }));
