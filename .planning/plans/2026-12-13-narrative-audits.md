@@ -46,12 +46,12 @@ Shared literals in the core gate file. They are written out in the file, not imp
   - `G-1: range headings still work` (unmarked): `{ headings: h(currentVolumeSections(RANGE, 3)) }` equals `{ headings: ["Volume 2 · B", "Chapters 3–4 · c"] }`
   - `G-1: a later number in a heading is not a chapter range` (marked): `{ headings: h(currentVolumeSections(DAYS, 3)) }` equals `{ headings: ["Volume 2 · B", "Chapter 3 · c", "Chapter 4 · d"] }`
 - Fails today with:
-  - `G-1: en chapter 3 gets volume 2`: written by Task 1.
-  - `G-1: en chapter 2 gets volume 1`: written by Task 1.
-  - `G-1: zh chapter 3 gets volume 2`: written by Task 1.
-  - `G-1: zh chapter 2 gets volume 1`: written by Task 1.
-  - `G-1: range headings still work`: written by Task 1.
-  - `G-1: a later number in a heading is not a chapter range`: written by Task 1.
+  - `G-1: en chapter 3 gets volume 2`: received all six headings.
+  - `G-1: en chapter 2 gets volume 1`: received all six headings.
+  - `G-1: zh chapter 3 gets volume 2`: received all six headings.
+  - `G-1: zh chapter 2 gets volume 1`: received all six headings.
+  - `G-1: range headings still work`: holds today.
+  - `G-1: a later number in a heading is not a chapter range`: received Volume 1 (`Days 3–7` counted as covering chapter 3).
 - Planted violation: `coversChapter` returning `false` always makes every test get all sections. For the unmarked one in Task 1, the same violation makes it fail.
 - Differs from the spec wording: no.
 
@@ -65,10 +65,10 @@ Shared literals in the core gate file. They are written out in the file, not imp
   - `G-2: the draft holds the memo once` (marked): `{ memo: count(draftUser, "MEMO-MARKER") }` equals `{ memo: 1 }`
   - `G-2: the settle request holds neither paragraph marker` (unmarked): `{ markers: [count(settle, "FIRST-PARA-MARKER"), count(settle, "LAST-PARA-MARKER")] }` equals `{ markers: [0, 0] }`
 - Fails today with:
-  - `G-2: the draft holds the previous chapter's last paragraph once`: written by Task 1.
-  - `G-2: the draft does not hold the previous chapter's first paragraph`: written by Task 1.
-  - `G-2: the draft holds the memo once`: written by Task 1.
-  - `G-2: the settle request holds neither paragraph marker`: written by Task 1.
+  - `G-2: the draft holds the previous chapter's last paragraph once`: received `{ last: 0 }`.
+  - `G-2: the draft does not hold the previous chapter's first paragraph`: holds today.
+  - `G-2: the draft holds the memo once`: received `{ memo: 2 }`.
+  - `G-2: the settle request holds neither paragraph marker`: holds today.
 - Planted violation: today's writer shows `MEMO-MARKER` twice and no previous-chapter text. For the unmarked tests in Task 1: temporarily append `{ source: "runtime/previous_chapter#1", reason: "x", excerpt: PREV_BODY, protection: "protected" }` to `input.contextPackage` at the top of `writeChapter`. Both unmarked tests must then fail. Revert.
 - Differs from the spec wording: no.
 
@@ -85,13 +85,13 @@ Shared literals in the core gate file. They are written out in the file, not imp
   - `G-3: the planner does not see the previous chapter's first paragraph` (marked): `{ first: count(message, "FIRST-PARA-MARKER") }` equals `{ first: 0 }`
   - `G-3: a stale craft note is not shown` (unmarked, stale variant): `{ craft: count(staleMessage, "CRAFT-MARKER") }` equals `{ craft: 0 }`
 - Fails today with:
-  - `G-3: the planner sees the book rules once`: written by Task 1.
-  - `G-3: the planner sees the previous craft note once`: written by Task 1.
-  - `G-3: the planner sees chapter 2's type once`: written by Task 1.
-  - `G-3: the planner sees chapter 2's mood once`: written by Task 1.
-  - `G-3: the planner sees the previous chapter's last paragraph once`: written by Task 1.
-  - `G-3: the planner does not see the previous chapter's first paragraph`: written by Task 1.
-  - `G-3: a stale craft note is not shown`: written by Task 1.
+  - `G-3: the planner sees the book rules once`: received `{ rules: 0 }`.
+  - `G-3: the planner sees the previous craft note once`: received `{ craft: 0 }`.
+  - `G-3: the planner sees chapter 2's type once`: received `{ type: 0 }`.
+  - `G-3: the planner sees chapter 2's mood once`: received `{ mood: 0 }`.
+  - `G-3: the planner sees the previous chapter's last paragraph once`: holds today.
+  - `G-3: the planner does not see the previous chapter's first paragraph`: received `{ first: 1 }`.
+  - `G-3: a stale craft note is not shown`: holds today.
 - Planted violation: today the planner gets the whole of chapter 2 (both markers) and none of the other four. For the unmarked tests in Task 1: (a) in `planChapter`, temporarily push the `runtime/previous_chapter` entry twice, and the last-paragraph test fails with `{ last: 2 }`; (b) temporarily append an entry whose excerpt is every observation summary of chapter 2 in `chapters/index.json`, with no hash check, and the stale test fails. Revert both.
 - Differs from the spec wording: no.
 
@@ -110,12 +110,12 @@ Shared literals in the core gate file. They are written out in the file, not imp
     - `G-4c: two craft findings fold to one craft-note` (marked): `{ codes: craft.map((o) => o.code) }` equals `{ codes: ["craft-note"] }`
     - `G-4c: it is an observation without repair scope` (marked): `{ shape: craft.map((o) => ({ assessment: o.assessment, repairScope: o.repairScope ?? null })) }` equals `{ shape: [{ assessment: "observation", repairScope: null }] }`
 - Fails today with:
-  - `G-4a: the auditor gets the book rules`: written by Task 1.
-  - `G-4b: an en full audit asks for a craft note`: written by Task 1.
-  - `G-4b: a zh full audit asks for a craft note`: written by Task 1.
-  - `G-4b: a scoped re-review does not ask for one`: written by Task 1.
-  - `G-4c: two craft findings fold to one craft-note`: written by Task 1.
-  - `G-4c: it is an observation without repair scope`: written by Task 1.
+  - `G-4a: the auditor gets the book rules`: received `{ rules: [] }`.
+  - `G-4b: an en full audit asks for a craft note`: received `{ craft: false }`.
+  - `G-4b: a zh full audit asks for a craft note`: received `{ craft: false }`.
+  - `G-4b: a scoped re-review does not ask for one`: holds today.
+  - `G-4c: two craft findings fold to one craft-note`: received `["craft-note", "craft-note-2"]`.
+  - `G-4c: it is an observation without repair scope`: received two entries, each `issue` with `repairScope: "local"`.
 - Planted violation: today the package has no rules entry, the prompt has no craft instruction, and both findings come back as issues. For the unmarked test in Task 1: temporarily append ` craft-note` to `RE_REVIEW_PROMPT`; it fails. Revert.
 - Differs from the spec wording: (c) the second finding's code is `craft-note-2`, not `craft-note`. The review tool keeps one finding per code ("Resubmitting the same code replaces that finding", `agents/base.ts:142`), and C-5 folds every code with the `craft-note` prefix. The 2026-12-11 voice-drift gate did the same.
 
@@ -127,8 +127,8 @@ Shared literals in the core gate file. They are written out in the file, not imp
   - `G-5: the length repair holds the style guide` (marked): `{ style: repair.includes("STYLE-MARKER") }` equals `{ style: true }`
   - `G-5: the length repair holds the book rules` (marked): `{ rules: repair.includes("RULES-MARKER") }` equals `{ rules: true }`
 - Fails today with:
-  - `G-5: the length repair holds the style guide`: written by Task 1.
-  - `G-5: the length repair holds the book rules`: written by Task 1.
+  - `G-5: the length repair holds the style guide`: received `{ style: false }`.
+  - `G-5: the length repair holds the book rules`: received `{ rules: false }`.
 - Planted violation: today the repair request holds only the length-check note, with neither marker.
 - Differs from the spec wording: no.
 
@@ -142,10 +142,10 @@ Shared literals in the core gate file. They are written out in the file, not imp
   - `G-6: en prompt with a protagonist is unchanged` (unmarked): `{ prompt: buildWriterSystemPrompt(book("en"), WITH_HERO, "", "") }` equals `{ prompt: HERO_EN }`
   - `G-6: zh prompt with a protagonist is unchanged` (unmarked): the same with `book("zh")` and `HERO_ZH`
 - Fails today with:
-  - `G-6: en prompt has prohibitions without a protagonist`: written by Task 1.
-  - `G-6: zh prompt has prohibitions without a protagonist`: written by Task 1.
-  - `G-6: en prompt with a protagonist is unchanged`: written by Task 1.
-  - `G-6: zh prompt with a protagonist is unchanged`: written by Task 1.
+  - `G-6: en prompt has prohibitions without a protagonist`: received `{ has: false }`.
+  - `G-6: zh prompt has prohibitions without a protagonist`: received `{ has: false }`.
+  - `G-6: en prompt with a protagonist is unchanged`: holds today.
+  - `G-6: zh prompt with a protagonist is unchanged`: holds today.
 - Planted violation: today the marker is missing when there is no protagonist. For the unmarked tests in Task 1: temporarily add `## Book prohibitions\n…` whether or not there is a protagonist; both fail. Revert.
 - Differs from the spec wording: no.
 
@@ -163,11 +163,11 @@ Shared literals in the core gate file. They are written out in the file, not imp
   - Issue run: observations `[obs("f0", "issue", { repairScope: "local" })]`, then `revise(["tide", "1"])`.
     - `G-7: an open local issue still picks spot-fix` (unmarked): `{ calls }` equals `{ calls: ["spot-fix"] }`
 - Fails today with:
-  - `G-7: a bare revise without an open issue makes no tool call`: written by Task 2.
-  - `G-7: it logs both codes`: written by Task 2.
-  - `G-7: it says nothing was revised`: written by Task 2.
-  - `G-7: --mode rewrite still revises`: written by Task 2.
-  - `G-7: an open local issue still picks spot-fix`: written by Task 2.
+  - `G-7: a bare revise without an open issue makes no tool call`: received `calls: ["rewrite"]`.
+  - `G-7: it logs both codes`: received `[false, false]`.
+  - `G-7: it says nothing was revised`: received `nothing: false`.
+  - `G-7: --mode rewrite still revises`: holds today.
+  - `G-7: an open local issue still picks spot-fix`: holds today.
 - Planted violation: today the bare command calls the tool with mode `rewrite`. For the unmarked tests in Task 2: temporarily force `mode = "polish"` in `revise.ts`; both fail. Revert.
 - Differs from the spec wording: no. The new file is a setup detail, and the mocks are the same.
 
@@ -226,11 +226,11 @@ Checked 2026-12-13 on `6478ac03`:
 - Consumes: `currentVolumeSections` (`utils/volume-sections.ts:22`); `WriterAgent` (`agents/writer.ts`); `PlannerAgent` (`agents/planner.ts`); `buildPlannerUserMessage` (`agents/planner-prompts.ts`); `reviewChapterDraft` (`pipeline/chapter-review.ts:24`); `ContinuityAuditor` (`agents/continuity.ts`); `buildWriterSystemPrompt` (`agents/writer-prompts.ts:7`); `BookRulesSchema` (`models/book-rules.ts`); `readStoredChapterContent` (`pipeline/revise-mode.ts`); `chapterReviewContentHash` (`utils/chapter-review-hash.ts`); `StateManager.saveChapterIndexAt`; `createInitialRuntimeState`; `buildLengthSpec`; `createLLMClient`; `startModelStub`, `seedBookAtChapter3`, `stubClient`, `CHAPTER_BODIES` (`helpers/state-flag-book.ts`); `gateTest`, `markedGateTest`, `gateAssertions` (`helpers/gate.ts`).
 - Produces: the gate file, with the test names listed under G-1 to G-6.
 
-- [ ] Write every gate test of G-1 to G-6 as listed under "Goal gate", with the shared literals at the top of the file. Use `markedGateTest` for the tests marked there and `gateTest` for the others. Every setup step runs before the zone. Above each part's `describe`, quote the spec wording from the Goal gate section, word for word, as a comment.
-- [ ] Task 1 records `HERO_EN` and `HERO_ZH` from today's code before anything else changes: run a throwaway script that prints the two strings, paste them as literals, and delete the script.
-- [ ] Run `env -u HTTPS_PROXY -u https_proxy -u HTTP_PROXY -u http_proxy pnpm --filter @actalk/inkos-core exec vitest run src/__tests__/narrative-audits-gate.flow.test.ts`. Expect every marked test to pass as XFAIL (red inside its zone) and every unmarked one to pass. A setup failure (any error before the zone, or `Setup failure in marked gate test`) is repaired in setup only, until the test is red inside its zone. Record each marked test's failing line, the `received` of the zone, under "Fails today with", and "holds today" for the unmarked ones.
-- [ ] Run each planted violation named for the unmarked tests and see them fail. Revert each one.
-- [ ] Run `pnpm check`; expect PASS. Commit `test: add the narrative-audits goal gate (core)`.
+- [x] Write every gate test of G-1 to G-6 as listed under "Goal gate", with the shared literals at the top of the file. Use `markedGateTest` for the tests marked there and `gateTest` for the others. Every setup step runs before the zone. Above each part's `describe`, quote the spec wording from the Goal gate section, word for word, as a comment.
+- [x] Task 1 records `HERO_EN` and `HERO_ZH` from today's code before anything else changes: run a throwaway script that prints the two strings, paste them as literals, and delete the script.
+- [x] Run `env -u HTTPS_PROXY -u https_proxy -u HTTP_PROXY -u http_proxy pnpm --filter @actalk/inkos-core exec vitest run src/__tests__/narrative-audits-gate.flow.test.ts`. Expect every marked test to pass as XFAIL (red inside its zone) and every unmarked one to pass. A setup failure (any error before the zone, or `Setup failure in marked gate test`) is repaired in setup only, until the test is red inside its zone. Record each marked test's failing line, the `received` of the zone, under "Fails today with", and "holds today" for the unmarked ones.
+- [x] Run each planted violation named for the unmarked tests and see them fail. Revert each one.
+- [x] Run `pnpm check`; expect PASS. Commit `test: add the narrative-audits goal gate (core)`.
 
 ### Task 2: Goal gate in cli (G-7)
 
@@ -243,10 +243,10 @@ Checked 2026-12-13 on `6478ac03`:
 - Consumes: `reviseCommand` (`packages/cli/src/commands/revise.ts:22`); `StateManager`, `chapterReviewContentHash`, `ChapterMeta` (core index); the mocks of `revise-mode.test.ts:12-31`.
 - Produces: the gate file, with the test names listed under G-7.
 
-- [ ] Write the gate tests of G-7 as listed. Quote the spec wording above the `describe`.
-- [ ] Run `env -u … pnpm -C packages/cli exec vitest run src/__tests__/revise-bare-gate.test.ts`. Expect the three marked tests to be XFAIL, with `calls` received as `["rewrite"]` for the first, and the two unmarked tests to pass. Record the lines under G-7.
-- [ ] Run the planted violation (`mode = "polish"`) and see both unmarked tests fail. Revert.
-- [ ] Run `pnpm check`; expect PASS. Commit `test: add the bare-revise goal gate`.
+- [x] Write the gate tests of G-7 as listed. Quote the spec wording above the `describe`.
+- [x] Run `env -u … pnpm -C packages/cli exec vitest run src/__tests__/revise-bare-gate.test.ts`. Expect the three marked tests to be XFAIL, with `calls` received as `["rewrite"]` for the first, and the two unmarked tests to pass. Record the lines under G-7.
+- [x] Run the planted violation (`mode = "polish"`) and see both unmarked tests fail. Revert.
+- [x] Run `pnpm check`; expect PASS. Commit `test: add the bare-revise goal gate`.
 
 ### Task 3: Volume filter (Build step 1)
 
