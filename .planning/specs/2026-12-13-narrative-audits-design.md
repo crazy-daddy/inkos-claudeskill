@@ -79,6 +79,11 @@ Ids: `D-n` are the operator's decisions, `C-n` are my calls.
 - **D-5 Trial.** The gains are judged on 5 more chapters of the operator's existing long book on this branch: tokens per chapter against the ch 18–22 baseline (recorded in the project's token-usage notes, not in the repo) with `agg.py` (the operator's analysis script, kept with the project files outside the repo), quality by the operator's own reading plus the craft notes. No A/B. A run sheet goes to `.planning/plans/` with the plan, with placeholders for paths and the book id.
 - **D-6 Audits committed.** The two audits are committed unchanged under `.planning/research/2026-12-13-narrative-audits/` (done 2026-12-13).
 
+- **D-7 Craft rubric in the auditor's prompt.** The craft-note text of C-5 lives in `ContinuityAuditor`'s own system prompt, not in a Skill, as a recorded exception to "Specialized creative methods live in the applicable Skills" (`spec/creative-harness-v2.md`): a line in `inkos-long-writing` would reach the planner, writer and reviser too. Operator: "Q6: Yes".
+- **D-8 Golden prompt fixture.** The build regenerates only the auditor line of `packages/cli/src/__tests__/fixtures/german-prose-en-system-prompts.json` (read by `claude-code.flow.test.ts`, "English prompts are unchanged"); every other line stays pinned. Operator: "Q7: OK".
+- **D-9 Token-gate ceilings.** The writer and auditor ceilings of `token-usage-gate.flow.test.ts` (0.8 of the old prompt size) stay. The build runs the gate with the operator's fixture; if a ceiling is crossed it stops and asks the operator. Operator: "Q8: Try it first."
+- **D-10 Status marks unchanged.** `inkos status --chapters` and analytics keep counting every observation, the craft note included. Operator: "Q9: OK - one COULD think about another symbol for this kind of note - but let's first see how it goes".
+
 ### Calls
 
 - **C-1 Memo once.** `WriterAgent.buildGovernedUserPrompt` (`packages/core/src/agents/writer.ts:531`) also filters `entry.source !== "runtime/chapter_memo"` from `otherEntries`. The memo still reaches the writer through `renderMemoAsNarrativeBlock`.
@@ -121,6 +126,6 @@ Kinds of case (as the trace found them in the code): deterministic filter or con
 | Outline headings are written by `renderFoundationVolumes` (`Chapter N` / `Chapters N–M` / `第N章`) | a test book or the operator's book uses another heading form | leave other forms on today's fallback (all sections); note it in the report |
 | `chapter_summaries.json` rows carry `chapterType` and `mood` | rows are empty strings in real books | skip empty rows; if all are empty the trail entry is left out |
 | The added inputs keep a clean chapter's cost about flat (planner loses ~3k tokens of full chapter; writer +~800, rules +their size, craft +~300) | the trial's clean chapters cost more than ~10% over the ch 18–22 baseline | report to the operator; no code change in this build |
-<!-- harness-check: spec ok c652bc15 2026-12-13 -->
+<!-- harness-check: spec ok cda49327 2026-12-13 -->
 | Chapter N has no saved plan when the trial reaches it (a saved plan makes `resolveGovernedPlan` skip `planChapter` and the new planner entries) | `story/runtime/chapter-<NNNN>.intent.md` (four-digit chapter number) already exists for the first trial chapter | the run sheet tells the operator to delete that one file before the first trial chapter; no code change |
 | One `craft-note` observation fits under the auditor's output cap (`reviewOutputCap`: 8,192 on claude-code) | a trial or test audit comes back `review-unavailable` with an output-limit cause | report it to the operator with the audit's output size; no cap change in this build |
