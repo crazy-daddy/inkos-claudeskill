@@ -19,6 +19,39 @@ import {
 } from "../localization.js";
 import { sendCommandNotification } from "../notify-helper.js";
 
+interface NothingToReviseInput {
+  readonly target: NonNullable<Awaited<ReturnType<typeof reviseTarget>>>;
+  readonly opts: { readonly json?: boolean; readonly notify?: boolean };
+  readonly state: StateManager;
+  readonly bookId: string;
+  readonly language: CliLanguage;
+  readonly bookName: string;
+  readonly config: Awaited<ReturnType<typeof loadConfig>>;
+}
+
+async function reportNothingToRevise(input: NothingToReviseInput): Promise<void> {
+  const { target, opts, state, bookId, language, bookName, config } = input;
+  if (opts.json) {
+    log(JSON.stringify({ chapterNumber: target.chapterNumber, changed: false, observations: target.current }, null, 2));
+  } else {
+    for (const finding of target.current) log(`  ${finding.code}: ${finding.summary}`);
+    log("  No open issue: nothing revised. Use --mode or --brief to act on a finding.");
+    if (target.stale > 0) log(`  ${target.stale} findings are for an earlier text and are not shown.`);
+  }
+  if (opts.notify) {
+    const entry = (await state.loadChapterIndex(bookId)).find((chapter) => chapter.number === target.chapterNumber);
+    await sendCommandNotification({
+      title: formatNotifyCommandTitle(language, "revise", bookName, true),
+      body: formatNotifyReviseBody(language, {
+        chapterNumber: target.chapterNumber,
+        changed: false,
+        wordCount: entry?.wordCount ?? 0,
+        observationCount: target.current.length,
+      }),
+    }, config);
+  }
+}
+
 export const reviseCommand = new Command("revise")
   .description("Revise a chapter from user direction and review observations")
   .argument("[book-id]", "Book ID (auto-detected if only one book)")
@@ -59,25 +92,7 @@ export const reviseCommand = new Command("revise")
         ? await reviseTarget(state.bookDir(bookId), await state.loadChapterIndex(bookId), chapterNumber)
         : undefined;
       if (target && target.openIssues === 0) {
-        if (opts.json) {
-          log(JSON.stringify({ chapterNumber: target.chapterNumber, changed: false, observations: target.current }, null, 2));
-        } else {
-          for (const finding of target.current) log(`  ${finding.code}: ${finding.summary}`);
-          log("  No open issue: nothing revised. Use --mode or --brief to act on a finding.");
-          if (target.stale > 0) log(`  ${target.stale} findings are for an earlier text and are not shown.`);
-        }
-        if (opts.notify) {
-          const entry = (await state.loadChapterIndex(bookId)).find((chapter) => chapter.number === target.chapterNumber);
-          await sendCommandNotification({
-            title: formatNotifyCommandTitle(language, "revise", notifyBookName, true),
-            body: formatNotifyReviseBody(language, {
-              chapterNumber: target.chapterNumber,
-              changed: false,
-              wordCount: entry?.wordCount ?? 0,
-              observationCount: target.current.length,
-            }),
-          }, config);
-        }
+        await reportNothingToRevise({ target, opts, state, bookId, language, bookName: notifyBookName, config });
         return;
       }
       const mode = (opts.mode as ReviseMode | undefined) ?? target?.mode ?? DEFAULT_REVISE_MODE;
