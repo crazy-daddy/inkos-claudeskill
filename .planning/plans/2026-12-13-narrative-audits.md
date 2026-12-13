@@ -33,6 +33,7 @@ Shared literals in the core gate file. They are written out in the file, not imp
 - `SETTLE_ARGS = { postSettlement: "The key is returned.", changeIds: [], title: "Return", characters: "Mara", events: "The key is returned.", stateChanges: "", hookActivity: "", mood: "calm", chapterType: "resolution" }` (copied from `chapter-revision-recovery.flow.test.ts:121`).
 - `writerBook(root, rulesMd)`: `mkdir story`, writes `story/book_rules.json` = `{"version":"2","prohibitions":[],"enableFullCastTracking":false,"allowedDeviations":[]}` and `story/book_rules.md` = `rulesMd`, then runs `createInitialRuntimeState({ bookDir: root, language: "en" })`.
 - `EN_BOOK(chapterWordCount)` = `{ id: "work", title: "Return", genre: "general", platform: "other", status: "active", targetChapters: 3, chapterWordCount, language: "en", createdAt: NOW, updatedAt: NOW }`.
+  - Setup repair (Task 1, recorded at the final review): the gate file's `EN_BOOK` uses `id: "story", title: "Story"`, which matches the `id: "story"` that G-3 already passes to `planChapter`. No assertion reads the id or title.
 
 ### G-1 Volume filter
 
@@ -69,6 +70,7 @@ Shared literals in the core gate file. They are written out in the file, not imp
   - `G-2: the draft does not hold the previous chapter's first paragraph`: holds today.
   - `G-2: the draft holds the memo once`: holds today (graduated in Task 8; was received `{ memo: 2 }`; violation: `writer.ts` before Task 8, which keeps the memo entry in the context block).
   - `G-2: the settle request holds neither paragraph marker`: holds today.
+- Setup repair (Task 1, recorded at the final review): the setup also writes `lastAppliedChapter: 1` into `story/state/manifest.json`, because the settler of chapter 2 refuses to run without an applied chapter 1. It runs before the zone and changes no assertion, case or input.
 - Planted violation: today's writer shows `MEMO-MARKER` twice and no previous-chapter text. For the unmarked tests in Task 1: temporarily append `{ source: "runtime/previous_chapter#1", reason: "x", excerpt: PREV_BODY, protection: "protected" }` to `input.contextPackage` at the top of `writeChapter`. Both unmarked tests must then fail. Revert.
 - Differs from the spec wording: no.
 
@@ -109,6 +111,7 @@ Shared literals in the core gate file. They are written out in the file, not imp
   - (c) Setup: a fresh stub, `seedBookAtChapter3(root)`, `stub.reviewFindings([{ code: "craft-note", assessment: "issue", repairScope: "local" }, { code: "craft-note-2", assessment: "issue", repairScope: "local" }])`, `result = await auditor.auditChapter(bookDir, CHAPTER_BODIES[2], 3, "general", { language: "en", contextPackage: { chapter: 3, selectedContext: [] } })`, and `craft = result.observations.filter((o) => o.code.startsWith("craft-note"))`.
     - `G-4c: two craft findings fold to one craft-note` (marked): `{ codes: craft.map((o) => o.code) }` equals `{ codes: ["craft-note"] }`
     - `G-4c: it is an observation without repair scope` (marked): `{ shape: craft.map((o) => ({ assessment: o.assessment, repairScope: o.repairScope ?? null })) }` equals `{ shape: [{ assessment: "observation", repairScope: null }] }`
+- Setup repair (Task 1, recorded at the final review): part (b) calls `stub.reviewFindings(null)` where this section says `stub.reviewFindings([])`. Part (b) asserts only on the system prompts sent, never on the findings returned, so the zone sees the same input.
 - Fails today with:
   - `G-4a: the auditor gets the book rules`: holds today (graduated in Task 6; was received `{ rules: [] }`; violation: `withBookRules` returns the package unchanged).
   - `G-4b: an en full audit asks for a craft note`: holds today (graduated in Task 11; was received `{ craft: false }`; violation: the C-5 craft text removed from both full-audit prompts).
