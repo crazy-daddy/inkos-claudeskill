@@ -46,12 +46,12 @@ Shared literals in the core gate file. They are written out in the file, not imp
   - `G-1: range headings still work` (unmarked): `{ headings: h(currentVolumeSections(RANGE, 3)) }` equals `{ headings: ["Volume 2 · B", "Chapters 3–4 · c"] }`
   - `G-1: a later number in a heading is not a chapter range` (marked): `{ headings: h(currentVolumeSections(DAYS, 3)) }` equals `{ headings: ["Volume 2 · B", "Chapter 3 · c", "Chapter 4 · d"] }`
 - Fails today with:
-  - `G-1: en chapter 3 gets volume 2`: received all six headings.
-  - `G-1: en chapter 2 gets volume 1`: received all six headings.
-  - `G-1: zh chapter 3 gets volume 2`: received all six headings.
-  - `G-1: zh chapter 2 gets volume 1`: received all six headings.
+  - `G-1: en chapter 3 gets volume 2`: holds today (graduated in Task 3; was received all six headings; violation: today's `volume-sections.ts` restored, which returns all six headings).
+  - `G-1: en chapter 2 gets volume 1`: holds today (graduated in Task 3; was received all six headings; violation: today's `volume-sections.ts` restored, which returns all six headings).
+  - `G-1: zh chapter 3 gets volume 2`: holds today (graduated in Task 3; was received all six headings; violation: today's `volume-sections.ts` restored, which returns all six headings).
+  - `G-1: zh chapter 2 gets volume 1`: holds today (graduated in Task 3; was received all six headings; violation: today's `volume-sections.ts` restored, which returns all six headings).
   - `G-1: range headings still work`: holds today.
-  - `G-1: a later number in a heading is not a chapter range`: received Volume 1 (`Days 3–7` counted as covering chapter 3).
+  - `G-1: a later number in a heading is not a chapter range`: holds today (graduated in Task 3; was received Volume 1 (`Days 3–7` counted as covering chapter 3); violation: today's `volume-sections.ts` restored, which returns all six headings).
 - Planted violation: `coversChapter` returning `false` always makes every test get all sections. For the unmarked one in Task 1, the same violation makes it fail.
 - Differs from the spec wording: no.
 
@@ -259,11 +259,11 @@ Checked 2026-12-13 on `6478ac03`:
 - Consumes: `currentVolumeSections` as it is.
 - Produces: no new export. Module-private `chapterLabel(heading: string): { first: number; last: number } | undefined`.
 
-- [ ] Write the failing tests in `volume-sections.test.ts`: `currentVolumeSections(s("Volume 1 · A", "Chapter 1 · a", "Volume 2 · B", "Chapter 2 · b"), 2)` equals `s("Volume 2 · B", "Chapter 2 · b")`; `s("Volume 1", "Chapter 10 · x", "Volume 2", "Chapter 1 · y")` for chapter 1 gives `s("Volume 2", "Chapter 1 · y")`; `s("第1卷", "第3—4章", "第2卷", "第5章")` for chapter 4 gives `s("第1卷", "第3—4章")`; and a legacy heading with no anchored label (`"Part one, Chapters 3–4"` inside volume 1) still covers chapter 3 through today's search.
-- [ ] Run `env -u HTTPS_PROXY -u https_proxy -u HTTP_PROXY -u http_proxy pnpm --filter @actalk/inkos-core exec vitest run src/__tests__/volume-sections.test.ts`; expect FAIL with `AssertionError` on the single-chapter cases (all sections returned).
-- [ ] Implement `chapterLabel`. English: `/^chapters?\s+(\d+)(?:\s*[–—-]\s*(\d+))?/i`. Chinese: `/^第\s*(\d+)(?:\s*[–—-]\s*(\d+))?\s*章/`. It returns `{ first, last: second ?? first }`. `coversChapter` uses the label when there is one and ignores the rest of the heading. Only a heading with no label falls back to today's `CHAPTER_RANGE`. Update the file comment.
-- [ ] Run `volume-sections.test.ts` and the G-1 gate tests. Expect the marked G-1 tests to XPASS. Graduate them by removing the marker only. Planted violation: `coversChapter` returns `false` always, and the G-1 tests fail; revert.
-- [ ] Run `pnpm check`; expect PASS. Commit `fix: volume filter reads single-chapter headings`.
+- [x] Write the failing tests in `volume-sections.test.ts`: `currentVolumeSections(s("Volume 1 · A", "Chapter 1 · a", "Volume 2 · B", "Chapter 2 · b"), 2)` equals `s("Volume 2 · B", "Chapter 2 · b")`; `s("Volume 1", "Chapter 10 · x", "Volume 2", "Chapter 1 · y")` for chapter 1 gives `s("Volume 2", "Chapter 1 · y")`; `s("第1卷", "第3—4章", "第2卷", "第5章")` for chapter 4 gives `s("第1卷", "第3—4章")`; and a legacy heading with no anchored label (`"Part one, Chapters 3–4"` inside volume 1) still covers chapter 3 through today's search.
+- [x] Run `env -u HTTPS_PROXY -u https_proxy -u HTTP_PROXY -u http_proxy pnpm --filter @actalk/inkos-core exec vitest run src/__tests__/volume-sections.test.ts`; expect FAIL with `AssertionError` on the single-chapter cases (all sections returned).
+- [x] Implement `chapterLabel`. English: `/^chapters?\s+(\d+)(?:\s*[–—-]\s*(\d+))?/i`. Chinese: `/^第\s*(\d+)(?:\s*[–—-]\s*(\d+))?\s*章/`. It returns `{ first, last: second ?? first }`. `coversChapter` uses the label when there is one and ignores the rest of the heading. Only a heading with no label falls back to today's `CHAPTER_RANGE`. Update the file comment.
+- [x] Run `volume-sections.test.ts` and the G-1 gate tests. Expect the marked G-1 tests to XPASS. Graduate them by removing the marker only. Planted violation: `coversChapter` returns `false` always, and the G-1 tests fail; revert.
+- [x] Run `pnpm check`; expect PASS. Commit `fix: volume filter reads single-chapter headings`.
 
 ### Task 4: The previous craft note reaches the planner (second demonstration)
 

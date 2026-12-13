@@ -99,19 +99,19 @@ describe("narrative-audits gate, G-1", () => {
   const RANGE = s("Volume 1 · A", "Chapters 1–2 · a", "Volume 2 · B", "Chapters 3–4 · c");
   const DAYS = s("Volume 1 · A", "Chapter 1 · Days 3–7", "Chapter 2 · b", "Volume 2 · B", "Chapter 3 · c", "Chapter 4 · d");
 
-  markedGateTest("G-1: en chapter 3 gets volume 2", () => {
+  gateTest("G-1: en chapter 3 gets volume 2", () => {
     const actual = { headings: h(currentVolumeSections(EN, 3)) };
     gateAssertions(() => expect(actual).toEqual({ headings: ["Volume 2 · B", "Chapter 3 · c", "Chapter 4 · d"] }));
   });
-  markedGateTest("G-1: en chapter 2 gets volume 1", () => {
+  gateTest("G-1: en chapter 2 gets volume 1", () => {
     const actual = { headings: h(currentVolumeSections(EN, 2)) };
     gateAssertions(() => expect(actual).toEqual({ headings: ["Volume 1 · A", "Chapter 1 · a", "Chapter 2 · b"] }));
   });
-  markedGateTest("G-1: zh chapter 3 gets volume 2", () => {
+  gateTest("G-1: zh chapter 3 gets volume 2", () => {
     const actual = { headings: h(currentVolumeSections(ZH, 3)) };
     gateAssertions(() => expect(actual).toEqual({ headings: ["第2卷 · B", "第3章 · c", "第4章 · d"] }));
   });
-  markedGateTest("G-1: zh chapter 2 gets volume 1", () => {
+  gateTest("G-1: zh chapter 2 gets volume 1", () => {
     const actual = { headings: h(currentVolumeSections(ZH, 2)) };
     gateAssertions(() => expect(actual).toEqual({ headings: ["第1卷 · A", "第1章 · a", "第2章 · b"] }));
   });
@@ -119,7 +119,7 @@ describe("narrative-audits gate, G-1", () => {
     const actual = { headings: h(currentVolumeSections(RANGE, 3)) };
     gateAssertions(() => expect(actual).toEqual({ headings: ["Volume 2 · B", "Chapters 3–4 · c"] }));
   });
-  markedGateTest("G-1: a later number in a heading is not a chapter range", () => {
+  gateTest("G-1: a later number in a heading is not a chapter range", () => {
     const actual = { headings: h(currentVolumeSections(DAYS, 3)) };
     gateAssertions(() => expect(actual).toEqual({ headings: ["Volume 2 · B", "Chapter 3 · c", "Chapter 4 · d"] }));
   });

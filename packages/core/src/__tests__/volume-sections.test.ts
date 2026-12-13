@@ -28,4 +28,17 @@ describe("currentVolumeSections", () => {
     const zh = s("第一卷 起点", "第1-40章", "第二卷 收获", "第41-55章");
     expect(currentVolumeSections(zh, 45)).toEqual(s("第二卷 收获", "第41-55章"));
   });
+
+  it("reads a single-chapter heading as that chapter only", () => {
+    expect(currentVolumeSections(s("Volume 1 · A", "Chapter 1 · a", "Volume 2 · B", "Chapter 2 · b"), 2)).toEqual(s("Volume 2 · B", "Chapter 2 · b"));
+    expect(currentVolumeSections(s("Volume 1", "Chapter 10 · x", "Volume 2", "Chapter 1 · y"), 1)).toEqual(s("Volume 2", "Chapter 1 · y"));
+  });
+
+  it("reads a Chinese range label and ignores later numbers", () => {
+    expect(currentVolumeSections(s("第1卷", "第3—4章", "第2卷", "第5章"), 4)).toEqual(s("第1卷", "第3—4章"));
+  });
+
+  it("falls back to the unanchored search for a legacy heading", () => {
+    expect(currentVolumeSections(s("Volume 1", "Part one, Chapters 3–4", "Volume 2", "Chapter 5"), 3)).toEqual(s("Volume 1", "Part one, Chapters 3–4"));
+  });
 });
