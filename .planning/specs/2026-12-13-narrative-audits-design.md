@@ -1,5 +1,7 @@
 # Narrative-quality audits (AGY + Codex) follow-up: design
 
+Status: APPROVED by the operator 2026-12-13 08:59 UTC ("approved").
+
 ## Goal (verbatim)
 
 Original request (2026-12-13):
@@ -132,4 +134,4 @@ Kinds of case (as the trace found them in the code): deterministic filter or con
 | The added inputs keep a clean chapter's cost about flat (planner loses ~3k tokens of full chapter; writer +~800, rules +their size, craft +~300) | the trial's clean chapters cost more than ~10% over the ch 18–22 baseline | report to the operator; no code change in this build |
 | Chapter N has no saved plan when the trial reaches it (a saved plan makes `resolveGovernedPlan` skip `planChapter` and the new planner entries) | `story/runtime/chapter-<NNNN>.intent.md` (four-digit chapter number) already exists for the first trial chapter | the run sheet tells the operator to delete that one file before the first trial chapter; no code change |
 | One `craft-note` observation fits under the auditor's output cap (`reviewOutputCap`: 8,192 on claude-code) | a trial or test audit comes back `review-unavailable` with an output-limit cause | report it to the operator with the audit's output size; no cap change in this build |
-<!-- harness-check: spec ok 95de330d 2026-12-13 -->
+<!-- harness-check: spec ok c8dfb57c 2026-12-13 -->
