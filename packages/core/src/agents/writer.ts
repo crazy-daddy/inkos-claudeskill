@@ -14,6 +14,7 @@ import type { ChapterIntent, ChapterMemo, ContextPackage } from "../models/input
 import type { LengthSpec } from "../models/length-governance.js";
 import type { ChapterMeta } from "../models/chapter.js";
 import type { RuntimeStateDelta } from "../models/runtime-state.js";
+import { readPreviousChapterTail } from "../utils/planning-materials.js";
 import { buildLengthSpec, countChapterLength, assertChapterLength, chapterLengthDelivery } from "../utils/length-metrics.js";
 import {
   buildRuntimeStateArtifacts,
@@ -148,8 +149,11 @@ export class WriterAgent extends BaseAgent {
       resolvedLengthSpec,
     );
 
+    // Read here, not added to contextPackage: the settler, auditor and length repair must not get it.
+    const previousChapterTail = await readPreviousChapterTail(bookDir, chapterNumber, resolvedLengthSpec.countingMode);
     const creativeUserPrompt = this.buildGovernedUserPrompt({
       chapterNumber,
+      previousChapterTail,
       chapterMemo: input.chapterMemo,
       chapterIntentData: input.chapterIntentData,
       contextPackage: input.contextPackage,
@@ -519,6 +523,7 @@ export class WriterAgent extends BaseAgent {
     readonly externalContext?: string;
     readonly lengthSpec: LengthSpec;
     readonly language?: "zh" | "en";
+    readonly previousChapterTail?: string;
   }): string {
     const language = params.language ?? "zh";
     // The user's steering docs (author_intent = long-term direction, current_focus =
@@ -541,6 +546,12 @@ export class WriterAgent extends BaseAgent {
     const lengthRequirementBlock = this.buildLengthRequirementBlock(params.lengthSpec, params.language ?? "zh");
     const chapterContextBlock = this.buildChapterContextBlock(params.externalContext, language);
     const briefNarrative = renderMemoAsNarrativeBlock(params.chapterMemo, params.chapterIntentData, language);
+    const tail = params.previousChapterTail;
+    const previousTailBlock = tail
+      ? (language === "en"
+          ? `## Previous chapter ending\nContinue from this point. Do not retell it.\n\n${tail}\n`
+          : `## 上一章结尾\n从这里接着写，不要复述。\n\n${tail}\n`)
+      : "";
 
     if (params.language === "en") {
       return `Write chapter ${params.chapterNumber}.
@@ -548,7 +559,7 @@ export class WriterAgent extends BaseAgent {
 ${chapterContextBlock}
 
 ${userDirectionBlock}
-${briefNarrative}
+${previousTailBlock}${briefNarrative}
 
 ## Selected Context
 ${contextSections || "(none)"}
@@ -562,7 +573,7 @@ ${lengthRequirementBlock}
 ${chapterContextBlock}
 
 ${userDirectionBlock}
-${briefNarrative}
+${previousTailBlock}${briefNarrative}
 
 ## 已选上下文
 ${contextSections || "(无)"}

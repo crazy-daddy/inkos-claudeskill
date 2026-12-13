@@ -7,6 +7,8 @@ import { ChapterSummariesStateSchema } from "../models/runtime-state.js";
 import { CRAFT_NOTE_CODE } from "../agents/continuity.js";
 import { readStoredChapterContent } from "../pipeline/revise-mode.js";
 import { chapterReviewContentHash } from "./chapter-review-hash.js";
+import type { LengthCountingMode } from "../models/length-governance.js";
+import { countChapterLength, resolveLengthCountingMode } from "./length-metrics.js";
 
 export interface PlanningSeedMaterials {
   readonly authorIntent: string;
@@ -24,9 +26,13 @@ async function readFileOrDefault(path: string): Promise<string> {
   }
 }
 
-async function readPreviousEndingExcerpt(
+const TAIL_MINIMUM: Record<LengthCountingMode, number> = { en_words: 600, zh_chars: 1000 };
+
+/** The previous chapter's ending: whole paragraphs from the end until the minimum length, at most the whole body. */
+export async function readPreviousChapterTail(
   bookDir: string,
   chapterNumber: number,
+  countingMode: LengthCountingMode,
 ): Promise<string | undefined> {
   const previousChapter = chapterNumber - 1;
   if (previousChapter < 1) {
@@ -50,7 +56,13 @@ async function readPreviousEndingExcerpt(
     if (!body) {
       return undefined;
     }
-    return body;
+    const paragraphs = body.split(/\n\s*\n/);
+    const taken: string[] = [];
+    for (let i = paragraphs.length - 1; i >= 0; i--) {
+      taken.unshift(paragraphs[i]!);
+      if (countChapterLength(taken.join("\n\n"), countingMode) >= TAIL_MINIMUM[countingMode]) break;
+    }
+    return taken.join("\n\n");
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
     throw error;
@@ -60,6 +72,7 @@ async function readPreviousEndingExcerpt(
 export async function loadPlanningSeedMaterials(params: {
   readonly bookDir: string;
   readonly chapterNumber: number;
+  readonly language: "zh" | "en";
 }): Promise<PlanningSeedMaterials> {
   const storyDir = join(params.bookDir, "story");
   const sourcePaths = {
@@ -75,7 +88,7 @@ export async function loadPlanningSeedMaterials(params: {
   ] = await Promise.all([
     readFileOrDefault(sourcePaths.authorIntent),
     readFileOrDefault(sourcePaths.currentFocus),
-    readPreviousEndingExcerpt(params.bookDir, params.chapterNumber),
+    readPreviousChapterTail(params.bookDir, params.chapterNumber, resolveLengthCountingMode(params.language)),
     readFileOrDefault(sourcePaths.brief),
   ]);
 

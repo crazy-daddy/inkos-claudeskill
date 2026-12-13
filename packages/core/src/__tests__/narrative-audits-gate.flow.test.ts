@@ -151,7 +151,7 @@ describe("narrative-audits gate, G-2", () => {
     settle = JSON.stringify(requests.find((r) => r.tool === "submit_runtime_state_delta")!.messages);
   });
 
-  markedGateTest("G-2: the draft holds the previous chapter's last paragraph once", () => {
+  gateTest("G-2: the draft holds the previous chapter's last paragraph once", () => {
     const actual = { last: count(draftUser, "LAST-PARA-MARKER") };
     gateAssertions(() => expect(actual).toEqual({ last: 1 }));
   });
@@ -246,7 +246,7 @@ describe("narrative-audits gate, G-3", () => {
     const actual = { last: count(message, "LAST-PARA-MARKER") };
     gateAssertions(() => expect(actual).toEqual({ last: 1 }));
   });
-  markedGateTest("G-3: the planner does not see the previous chapter's first paragraph", () => {
+  gateTest("G-3: the planner does not see the previous chapter's first paragraph", () => {
     const actual = { first: count(message, "FIRST-PARA-MARKER") };
     gateAssertions(() => expect(actual).toEqual({ first: 0 }));
   });

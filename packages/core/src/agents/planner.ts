@@ -62,6 +62,7 @@ export class PlannerAgent extends BaseAgent {
     const seedMaterials = await loadPlanningSeedMaterials({
       bookDir: input.bookDir,
       chapterNumber: input.chapterNumber,
+      language: input.book.language,
     });
     // `book create --brief` saves the same text as brief.md and author_intent.md,
     // so drop repeated parts before they reach the goal.
@@ -90,7 +91,7 @@ export class PlannerAgent extends BaseAgent {
       seedMaterials.previousEndingExcerpt
         ? {
             source: `runtime/previous_chapter#${input.chapterNumber - 1}`,
-            reason: "Previous chapter text required for chapter transition planning.",
+            reason: "Ending of the previous chapter, for the chapter transition.",
             excerpt: seedMaterials.previousEndingExcerpt,
             protection: "protected",
           }

@@ -65,7 +65,7 @@ Shared literals in the core gate file. They are written out in the file, not imp
   - `G-2: the draft holds the memo once` (marked): `{ memo: count(draftUser, "MEMO-MARKER") }` equals `{ memo: 1 }`
   - `G-2: the settle request holds neither paragraph marker` (unmarked): `{ markers: [count(settle, "FIRST-PARA-MARKER"), count(settle, "LAST-PARA-MARKER")] }` equals `{ markers: [0, 0] }`
 - Fails today with:
-  - `G-2: the draft holds the previous chapter's last paragraph once`: received `{ last: 0 }`.
+  - `G-2: the draft holds the previous chapter's last paragraph once`: holds today (graduated in Task 7; was received `{ last: 0 }`; violation: `readPreviousChapterTail` returns undefined).
   - `G-2: the draft does not hold the previous chapter's first paragraph`: holds today.
   - `G-2: the draft holds the memo once`: received `{ memo: 2 }`.
   - `G-2: the settle request holds neither paragraph marker`: holds today.
@@ -90,7 +90,7 @@ Shared literals in the core gate file. They are written out in the file, not imp
   - `G-3: the planner sees chapter 2's type once`: holds today (graduated in Task 5; was received `{ type: 0 }`; violation: `readRecentChapterTrail` returns undefined for every chapter).
   - `G-3: the planner sees chapter 2's mood once`: holds today (graduated in Task 5; was received `{ mood: 0 }`; violation: `readRecentChapterTrail` returns undefined for every chapter).
   - `G-3: the planner sees the previous chapter's last paragraph once`: holds today.
-  - `G-3: the planner does not see the previous chapter's first paragraph`: received `{ first: 1 }`.
+  - `G-3: the planner does not see the previous chapter's first paragraph`: holds today (graduated in Task 7; was received `{ first: 1 }`; violation: `readPreviousChapterTail` returns the whole body).
   - `G-3: a stale craft note is not shown`: holds today.
 - Planted violation: today the planner gets the whole of chapter 2 (both markers) and none of the other four. For the unmarked tests in Task 1: (a) in `planChapter`, temporarily push the `runtime/previous_chapter` entry twice, and the last-paragraph test fails with `{ last: 2 }`; (b) temporarily append an entry whose excerpt is every observation summary of chapter 2 in `chapters/index.json`, with no hash check, and the stale test fails. Revert both.
 - Differs from the spec wording: no.
@@ -346,23 +346,23 @@ Checked 2026-12-13 on `6478ac03`:
 - Consumes: `countChapterLength`, `resolveLengthCountingMode` (`utils/length-metrics.ts:18,33`); `LengthCountingMode` (`models/length-governance.ts:4`); `appendPlannerEntries` (Task 4).
 - Produces: `export async function readPreviousChapterTail(bookDir: string, chapterNumber: number, countingMode: LengthCountingMode): Promise<string | undefined>` in `utils/planning-materials.ts`, which replaces `readPreviousEndingExcerpt`. `loadPlanningSeedMaterials(params: { bookDir: string; chapterNumber: number; language: "zh" | "en" })`. The parameter `previousChapterTail?: string` on `buildGovernedUserPrompt`.
 
-- [ ] Write the failing test cases in `planning-materials.test.ts`:
+- [x] Write the failing test cases in `planning-materials.test.ts`:
   - On `PREV_BODY` (copy the literal), for chapter 2 in `en_words` → the result ends with paragraph 39, holds no paragraph 0, starts at a paragraph boundary, counts at least 600 words, and dropping its first paragraph leaves fewer than 600.
   - A 3-paragraph, 90-word chapter → the whole body.
   - One 2,000-word paragraph → that paragraph whole.
   - A zh chapter of 30 paragraphs of 50 Han characters in `zh_chars` → the last 20 paragraphs (1,000 characters).
   - Chapter 1 → `undefined`; no chapters folder → `undefined`.
   - The title line is never part of the tail.
-- [ ] Write the failing test in `writer-previous-tail.flow.test.ts`. Use G-2's setup with a zh book (`language: "zh"`, a chapter 1 of 30 paragraphs of 50 Han characters, with markers `首段标记` in the first paragraph and `末段标记` in the last). The draft user message contains `## 上一章结尾` and `从这里接着写，不要复述。`, contains `末段标记` once and does not contain `首段标记`. The `## 上一章结尾` block comes before the memo's `## 目标` heading.
-- [ ] Run `planning-materials.test.ts` and `writer-previous-tail.flow.test.ts`; expect FAIL with `readPreviousChapterTail is not a function` and, for the writer, `expected … to contain '## 上一章结尾'`.
-- [ ] Implement:
+- [x] Write the failing test in `writer-previous-tail.flow.test.ts`. Use G-2's setup with a zh book (`language: "zh"`, a chapter 1 of 30 paragraphs of 50 Han characters, with markers `首段标记` in the first paragraph and `末段标记` in the last). The draft user message contains `## 上一章结尾` and `从这里接着写，不要复述。`, contains `末段标记` once and does not contain `首段标记`. The `## 上一章结尾` block comes before the memo's `## 目标` heading.
+- [x] Run `planning-materials.test.ts` and `writer-previous-tail.flow.test.ts`; expect FAIL with `readPreviousChapterTail is not a function` and, for the writer, `expected … to contain '## 上一章结尾'`.
+- [x] Implement:
   - `readPreviousChapterTail` keeps today's file read: the first `chapters/NNNN*.md`, the title line dropped, trimmed. It splits on `/\n\s*\n/` and takes whole paragraphs from the end until `countChapterLength(tail, mode)` reaches 600 for `en_words` or 1,000 for `zh_chars`, or the paragraphs run out. It joins them with `"\n\n"`.
   - `loadPlanningSeedMaterials` passes `resolveLengthCountingMode(params.language)`.
   - `planChapter` passes `language: input.book.language`, and the previous-chapter entry's reason becomes `"Ending of the previous chapter, for the chapter transition."`.
   - `writeChapter` reads `readPreviousChapterTail(bookDir, chapterNumber, resolvedLengthSpec.countingMode)` and passes it to `buildGovernedUserPrompt`. It never adds it to `contextPackage`.
   - `buildGovernedUserPrompt` renders `## Previous chapter ending\nContinue from this point. Do not retell it.\n\n<tail>\n` in English, or `## 上一章结尾\n从这里接着写，不要复述。\n\n<tail>\n` in Chinese, between `userDirectionBlock` and `briefNarrative`. It renders nothing when the tail is undefined.
-- [ ] Run both files and the G-2 and G-3 gate tests. Graduate `G-2: the draft holds the previous chapter's last paragraph once` and `G-3: the planner does not see the previous chapter's first paragraph`. Planted violations: the tail returns the whole body, and both G-2/G-3 first-paragraph tests fail; adding the tail to `contextPackage` makes `G-2: the settle request holds neither paragraph marker` fail. Revert both.
-- [ ] Run `pnpm check`; expect PASS. Commit `feat: continue from the previous chapter's ending`.
+- [x] Run both files and the G-2 and G-3 gate tests. Graduate `G-2: the draft holds the previous chapter's last paragraph once` and `G-3: the planner does not see the previous chapter's first paragraph`. Planted violations: the tail returns the whole body, and both G-2/G-3 first-paragraph tests fail; adding the tail to `contextPackage` makes `G-2: the settle request holds neither paragraph marker` fail. Revert both.
+- [x] Run `pnpm check`; expect PASS. Commit `feat: continue from the previous chapter's ending`.
 
 ### Task 8: The writer reads the memo once
 

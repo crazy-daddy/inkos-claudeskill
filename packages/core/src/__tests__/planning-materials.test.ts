@@ -3,10 +3,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { StateManager } from "../state/manager.js";
-import { readPreviousCraftNote, readRecentChapterTrail } from "../utils/planning-materials.js";
+import { readPreviousChapterTail, readPreviousCraftNote, readRecentChapterTrail } from "../utils/planning-materials.js";
 import { chapterReviewContentHash } from "../utils/chapter-review-hash.js";
 import { readStoredChapterContent } from "../pipeline/revise-mode.js";
 import type { ChapterMeta } from "../models/chapter.js";
+import { countChapterLength } from "../utils/length-metrics.js";
 
 const NOW = "2026-01-01T00:00:00.000Z";
 const BODY = "The keeper watched the lamp.\n";
@@ -126,5 +127,63 @@ describe("readRecentChapterTrail", () => {
   it("returns undefined for chapter 1", async () => {
     const dir = await trailBook(seven());
     expect(await readRecentChapterTrail(dir, 1)).toBeUndefined();
+  });
+});
+
+describe("readPreviousChapterTail", () => {
+  const roots: string[] = [];
+  afterEach(async () => {
+    await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
+  });
+
+  const PARAS = Array.from({ length: 40 }, (_, i) =>
+    [i === 0 ? "FIRST-PARA-MARKER" : i === 39 ? "LAST-PARA-MARKER" : `Para${i}`, ...Array(49).fill("word")].join(" "));
+  const PREV_BODY = PARAS.join("\n\n");
+
+  async function bookWith(chapter1?: string): Promise<string> {
+    const root = await mkdtemp(join(tmpdir(), "planning-tail-"));
+    roots.push(root);
+    if (chapter1 !== undefined) {
+      await mkdir(join(root, "chapters"), { recursive: true });
+      await writeFile(join(root, "chapters/0001_One.md"), `# Chapter 1: One\n\n${chapter1}\n`);
+    }
+    return root;
+  }
+
+  it("takes whole paragraphs from the end until 600 words", async () => {
+    const tail = (await readPreviousChapterTail(await bookWith(PREV_BODY), 2, "en_words"))!;
+    expect(tail.endsWith(PARAS[39]!)).toBe(true);
+    expect(tail).not.toContain("FIRST-PARA-MARKER");
+    expect(tail.startsWith("Para28")).toBe(true);
+    expect(countChapterLength(tail, "en_words")).toBeGreaterThanOrEqual(600);
+    const dropped = tail.split("\n\n").slice(1).join("\n\n");
+    expect(countChapterLength(dropped, "en_words")).toBeLessThan(600);
+  });
+
+  it("returns the whole body of a short chapter", async () => {
+    const body = Array.from({ length: 3 }, (_, i) => `P${i} ${Array(29).fill("word").join(" ")}`).join("\n\n");
+    expect(await readPreviousChapterTail(await bookWith(body), 2, "en_words")).toBe(body);
+  });
+
+  it("returns a single long paragraph whole", async () => {
+    const body = Array(2000).fill("word").join(" ");
+    expect(await readPreviousChapterTail(await bookWith(body), 2, "en_words")).toBe(body);
+  });
+
+  it("counts Han characters for zh_chars", async () => {
+    const paras = Array.from({ length: 30 }, (_, i) => String(i % 10).repeat(50).replace(/\d/g, "字"));
+    const tail = (await readPreviousChapterTail(await bookWith(paras.join("\n\n")), 2, "zh_chars"))!;
+    expect(tail.split("\n\n")).toHaveLength(20);
+    expect(countChapterLength(tail, "zh_chars")).toBe(1000);
+  });
+
+  it("is undefined for chapter 1 and without a chapters folder", async () => {
+    expect(await readPreviousChapterTail(await bookWith(PREV_BODY), 1, "en_words")).toBeUndefined();
+    expect(await readPreviousChapterTail(await bookWith(), 2, "en_words")).toBeUndefined();
+  });
+
+  it("never includes the title line", async () => {
+    const tail = await readPreviousChapterTail(await bookWith("Only paragraph."), 2, "en_words");
+    expect(tail).toBe("Only paragraph.");
   });
 });
