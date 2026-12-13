@@ -501,8 +501,20 @@ None: one wave.
 
 <!-- harness-check: plan ok d05532c2 spec c8dfb57c 2026-12-13 -->
 
-## Build state
+## Result
 
-- Wave base: `ccc875526864ee1807704f3c4188f825090014a5`
-- Paused after Task 8
-- Date: 2026-12-13
+Result: done
+Goal gate: green: all 7 parts hold, no marker left in either gate file; planted violation: fails as expected (each part's violation was planted at its graduation: G-1 to G-4a in Tasks 3-7, G-4b/G-4c, G-5, G-6 and G-7 in Tasks 9-12, each reported XFAIL and removed; not planted a second time at the end)
+Checks: `pnpm check` stages run by hand at 308086a9: passed. The one sandbox timing test in `claude-code-usage-ledger.test.ts` ("a killed silent run…") is left out by name, as for the whole build; every other test of that file ran.
+Fallbacks fired: none
+Blocks: none
+Deviations from the plan:
+- D-9 skipped: no fixture here; the operator runs it on their PC (ruling Q2). The run sheet carries the command.
+- The per-task `pnpm check` of Tasks 9-13 was replaced by each task's own tests and the touched suites; the full check ran after Task 13 and again after the review fixes, both green.
+- Task 1 gate setup repairs, found by the final review and recorded under the shared literals, G-2 and G-4: `EN_BOOK` id/title `story`/`Story`; G-2 writes `lastAppliedChapter: 1`; G-4 (b) uses `reviewFindings(null)`. None changes an assertion, case or input.
+- Review fixes outside the tasks: `readPreviousChapterTail` also splits on single newlines when a chapter has no blank lines (`fix: split a tail on single newlines too`); the bare-revise exit moved to `reportNothingToRevise` in `packages/cli/src/commands/revise.ts`.
+- The run sheet names the build branch `claude/project-thread-1cwoyu`, which continues `claude/project-thread-4etoiy` from Task 9.
+Review: ready, 1 cycle (full, then re-review), rejected findings: "EN_BOOK difference not recorded" (re-review): it is recorded under the shared literals.
+Known gaps: none
+Needs the operator: run the D-9 token gate and the five trial chapters with `.planning/plans/2026-12-13-narrative-audits-run.md`; the PR to master merges only after you judge the trial chapters.
+Questions about this build: a fresh session with this plan's path.
